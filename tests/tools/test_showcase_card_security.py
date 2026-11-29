@@ -14,10 +14,11 @@ Covers two issues raised on review of the initial subtitle-style fix:
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
-from pathlib import PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
 
@@ -28,6 +29,7 @@ from tools.video.showcase_card import (
     _validate_int_range,
     _write_drawtext_textfile,
     _safe_filter_path,
+    _font_filter_path,
 )
 
 requires_ffmpeg = pytest.mark.skipif(
@@ -45,6 +47,38 @@ def _make_clip(path, w: int = 320, h: int = 240, d: int = 1) -> None:
         capture_output=True, check=True,
     )
 
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows system-font resolution")
+def test_resolves_installed_windows_fonts_before_ffmpeg(tmp_path, monkeypatch):
+    fonts_dir = tmp_path / "Fonts"
+    fonts_dir.mkdir()
+    title_font = fonts_dir / "segoeuib.ttf"
+    subtitle_font = fonts_dir / "segoeui.ttf"
+    title_font.write_bytes(b"font")
+    subtitle_font.write_bytes(b"font")
+    monkeypatch.setenv("WINDIR", str(tmp_path))
+
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    output = tmp_path / "showcase.mp4"
+    commands = []
+    tool = ShowcaseCard()
+
+    def fake_run(command, **kwargs):
+        commands.append(list(command))
+        if command[0] == "ffprobe":
+            return subprocess.CompletedProcess(command, 0, stdout="320,240\n", stderr="")
+        Path(command[-1]).write_bytes(b"rendered")
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    tool.run_command = fake_run
+    result = tool.execute({"input_path": str(source), "output_path": str(output), "title": "Title", "subtitle": "Subtitle", "watermark": "Watermark"})
+    assert result.success, result.error
+    vf = commands[1][commands[1].index("-vf") + 1]
+    title_path = _safe_filter_path(title_font)
+    subtitle_path = _safe_filter_path(subtitle_font)
+    assert f"fontfile='{title_path}'" in vf
+    assert f"fontfile='{subtitle_path}'" in vf
 
 # --- Unit tests: pure validation logic, no FFmpeg needed ------------------
 
@@ -178,7 +212,8 @@ def test_textfile_path_punctuation_preserves_rendered_frame(tmp_path, directory)
     special = _write_drawtext_textfile(tmp_path / directory, text)
 
     def frame(path):
-        vf = f"drawtext=textfile='{_safe_filter_path(path)}':expansion=none:fontcolor=white:fontsize=24"
+        font_path = _font_filter_path("segoeui.ttf")
+        vf = f"drawtext=textfile='{_safe_filter_path(path)}':expansion=none:fontfile='{font_path}':fontcolor=white:fontsize=24"
         return subprocess.run(
             ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=640x160:d=0.1",
              "-vf", vf, "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-"],

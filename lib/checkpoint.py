@@ -37,6 +37,15 @@ CANONICAL_STAGE_ARTIFACTS = {
     "edit": "edit_decisions",
     "compose": "render_report",
     "publish": "publish_log",
+    "adaptation": "short_drama_outline",
+    "characters": "short_drama_characters",
+    "art": "short_drama_art",
+    "drama_script": "short_drama_script",
+    "reference_assets": "short_drama_reference_assets",
+    "staging": "short_drama_staging",
+    "storyboard": "short_drama_storyboard",
+    "drama_edit": "short_drama_edit_decisions",
+    "drama_compose": "short_drama_render_report",
 }
 
 # Additional artifacts that may be produced alongside canonical ones.

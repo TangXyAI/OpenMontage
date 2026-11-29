@@ -232,12 +232,12 @@ def test_two_shot_pipeline_with_fake_comfyui(tmp_path, monkeypatch, comfy_server
     for asset in ("hero", "place"):
         (root / "assets" / "images" / f"{asset}.png").write_bytes(b"png")
         catalog.put_asset(asset, "character" if asset == "hero" else "location", asset, f"assets/images/{asset}.png")
-    graph = {"1": {"inputs": {"image": "old"}}, "2": {"inputs": {"image": "old"}}, "9": {"inputs": {}}}
+    graph = {"1": {"inputs": {"image": "old"}}, "2": {"inputs": {"image": "old"}}, "5": {"class_type": "MiniMaxH3ReferenceToVideo", "inputs": {"prompt": "old", "ref_images.ref_image_0": ["1", 0], "ref_images.ref_image_1": ["2", 0]}}, "9": {"inputs": {}}}
     for shot in ("shot-1", "shot-2"):
         catalog.link_assets(shot, ["hero", "place"])
         for take in ("take-1", "take-2"):
             output = root / "assets" / "video" / f"{shot}-{take}.mp4"
-            inputs = reviewed_h3_inputs({"prompt": shot, "operation": "reference_to_video", "model_family": "minimax_h3_local", "workflow_json": json.dumps(graph), "output_node": "9", "output_path": str(output), "reference_images": {"hero": str(root / "assets/images/hero.png"), "place": str(root / "assets/images/place.png")}, "workflow_bindings": {"reference_images.hero": [{"node": "1", "input": "image"}], "reference_images.place": [{"node": "2", "input": "image"}]}})
+            inputs = reviewed_h3_inputs({"prompt": shot, "operation": "reference_to_video", "model_family": "minimax_h3_local", "workflow_json": json.dumps(graph), "output_node": "9", "output_path": str(output), "reference_images": {"hero": str(root / "assets/images/hero.png"), "place": str(root / "assets/images/place.png")}, "workflow_bindings": {"reference_images.hero": [{"node": "1", "input": "image"}], "reference_images.place": [{"node": "2", "input": "image"}], "prompt": [{"node": "5", "input": "prompt"}]}})
             result = tool.execute(inputs)
             assert result.success, result.error
             catalog.add_take(shot, take, str(output), 1, {"seed": result.seed, "workflow_provenance": result.data["workflow_provenance"]})

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openmontage/artifacts/short_drama_characters",
+  "title": "Short Drama Character Bible",
+  "description": "Native novel-characters payload; text profiles and prompts only.",
+  "type": "object",
+  "required": ["source", "lang", "summary", "characters"],
+  "properties": {
+    "source": { "type": "string", "minLength": 1 },
+    "lang": { "type": "string", "minLength": 1 },
+    "summary": { "type": "string", "minLength": 1 },
+    "ui": { "type": "object" },
+    "characters": { "type": "array", "items": { "type": "object", "required": ["name", "aliases", "importance", "oneLiner", "persona", "image", "voice"], "properties": { "id": { "type": "string" }, "name": { "type": "string", "minLength": 1 }, "aliases": { "type": "array", "items": { "type": "string" } }, "importance": { "type": "string", "enum": ["protagonist", "major", "supporting", "minor"] }, "oneLiner": { "type": "string", "minLength": 1 }, "persona": { "type": "object" }, "image": { "type": "object", "required": ["prompt", "sheet"], "properties": { "prompt": { "type": "string" }, "promptLocal": { "type": "string" }, "negativePrompt": { "type": "string" }, "tags": { "type": "array", "items": { "type": "string" } }, "sheet": { "type": "string" } }, "additionalProperties": true }, "voice": { "type": "object" } }, "additionalProperties": true } }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openmontage/artifacts/short_drama_script",
+  "title": "Short Drama Screenplay",
+  "description": "Native novel-script payload with per-episode action/dialogue beats.",
+  "type": "object",
+  "required": ["source", "episodes"],
+  "properties": {
+    "source": { "type": "string", "minLength": 1 },
+    "params": { "type": "object" },
+    "episodes": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["ep", "targetSeconds", "hook", "cliff", "beatsClaimed", "scenes", "hookBeat"], "properties": { "ep": { "type": "integer", "minimum": 1 }, "targetSeconds": { "type": "number", "exclusiveMinimum": 0 }, "hook": { "type": "string" }, "cliff": { "type": "string" }, "beatsClaimed": { "type": "array", "items": { "type": "string" } }, "hookBeat": { "type": "array", "prefixItems": [{ "type": "integer", "minimum": 1 }, { "type": "integer", "minimum": 1 }], "minItems": 2, "maxItems": 2 }, "scenes": { "type": "array", "items": { "type": "object", "required": ["sceneId", "characters", "flow"], "properties": { "sceneId": { "type": "string", "pattern": "^S[0-9]{2}$" }, "lighting": { "type": "string" }, "characters": { "type": "array", "items": { "type": "string" } }, "props": { "type": "array", "items": { "type": "string" } }, "flow": { "type": "array", "items": { "oneOf": [{ "type": "object", "required": ["action"], "properties": { "action": { "type": "string", "minLength": 1 } }, "additionalProperties": true }, { "type": "object", "required": ["speaker", "line"], "properties": { "speaker": { "type": "string" }, "line": { "type": "string", "minLength": 1 }, "delivery": { "type": "string" } }, "additionalProperties": true }] } } }, "additionalProperties": true } } }, "additionalProperties": true } }
+  },
+  "additionalProperties": true
+}

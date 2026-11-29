@@ -36,7 +36,7 @@ def test_proposal_presents_model_menu_and_logs_choice():
 
 def test_asset_director_enforces_assets_then_model_then_takes():
     text = (PIPELINE / "asset-director.md").read_text(encoding="utf-8").lower()
-    for phrase in ("asset sheets", "stress test", "360", "video character card", "model and route", "take budget"):
+    for phrase in ("asset_sheets", "stress test", "360", "video character card", "model and route", "take budget"):
         assert phrase in text
 
 

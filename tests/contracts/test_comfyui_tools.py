@@ -843,11 +843,25 @@ class TestCustomWorkflowContract:
         )
 
     def test_video_custom_workflow_path_loads_utf8_and_uses_output_node(self, tmp_path):
+        from tests.h3_prompt_review_test_helpers import reviewed_h3_inputs
+
+        reviewed = reviewed_h3_inputs({
+            "prompt": "test",
+            "workflow_model": "MiniMax-H3",
+            "model_family": "minimax_h3_local",
+        })
         workflow = {
+            "11": {
+                "class_type": "MiniMaxH3ImageToVideo",
+                "inputs": {"prompt": reviewed["prompt"]},
+            },
             "20": {
-                "inputs": {"text": "\u955c\u5934\u7f13\u6162\u63a8\u8fdb"},
+                "inputs": {
+                    "text": "\u955c\u5934\u7f13\u6162\u63a8\u8fdb",
+                    "video": ["11", 0],
+                },
                 "class_type": "SaveVideo",
-            }
+            },
         }
         workflow_path = tmp_path / "workflow.json"
         workflow_path.write_text(
@@ -866,16 +880,12 @@ class TestCustomWorkflowContract:
 
         tool._client.generate = fake_generate
 
-        from tests.h3_prompt_review_test_helpers import reviewed_h3_inputs
-
-        result = tool.execute(reviewed_h3_inputs({
-            "prompt": "test",
+        reviewed.update({
             "workflow_path": str(workflow_path),
             "output_node": "20",
-            "workflow_model": "MiniMax-H3",
-            "model_family": "minimax_h3_local",
             "output_path": str(tmp_path / "video.mp4"),
-        }))
+        })
+        result = tool.execute(reviewed)
 
         assert result.success is True
         assert seen == {"workflow": workflow, "output_node": "20"}
@@ -2166,6 +2176,13 @@ N/A"""
         "video_ref_loader": {
             "class_type": "LoadVideo",
             "inputs": {"video": "old.mp4"},
+        },
+        "11": {
+            "class_type": "MiniMaxH3ReferenceToVideo",
+            "inputs": {
+                "prompt": prompt,
+                "ref_videos.video_0": ["video_ref_loader", 0],
+            },
         },
         "42": {"class_type": "SaveVideo", "inputs": {"video": ["video_ref_loader", 0]}},
     }

@@ -63,7 +63,7 @@ def test_changed_prompt_invalidates_previous_review_hash():
     report = build_h3_prompt_review(
         prompt, "reference_to_video", passed_checks(), reference_labels=["<Picture 1>"]
     )
-    altered = prompt.replace("No visible text or subtitles.", "No signs or generated subtitles.")
+    altered = prompt.replace("The camera holds a medium close shot", "The camera holds a tight close shot")
     errors = validate_h3_prompt_review(
         altered, "reference_to_video", report, expected_reference_labels=["<Picture 1>"]
     )
@@ -126,7 +126,7 @@ def test_reference_content_change_invalidates_h3_prompt_review(tmp_path):
 def test_cjk_descriptive_prose_is_blocked_but_dialogue_literal_is_allowed():
     prompt = ref2va_prompt().replace("Meng in approved wardrobe", "孟晚棠 in approved wardrobe")
     findings = static_prompt_findings(prompt, "reference_to_video", ["<Picture 1>"])
-    assert any("non-English descriptive text" in finding for finding in findings)
+    assert any("descriptive prose must be English" in finding for finding in findings)
 
 
 def test_every_h3_route_requires_review_before_dispatch():

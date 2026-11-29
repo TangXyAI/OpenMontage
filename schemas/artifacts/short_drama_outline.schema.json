@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openmontage/artifacts/short_drama_outline",
+  "title": "Short Drama Outline",
+  "description": "Native novel-outline payload for the short-drama pipeline.",
+  "type": "object",
+  "required": ["source", "params", "adaptation", "characters", "scenes", "beats", "episodes"],
+  "properties": {
+    "source": { "type": "string", "minLength": 1 },
+    "lang": { "type": "string" },
+    "params": { "type": "object", "required": ["episodes", "minutesPerEpisode", "genre", "adaptMode"], "properties": { "episodes": { "type": "integer", "minimum": 1 }, "minutesPerEpisode": { "type": "number", "exclusiveMinimum": 0 }, "genre": { "type": "string", "minLength": 1 }, "adaptMode": { "type": "string", "enum": ["忠实", "抽核", "借壳"] }, "preferences": { "type": "array", "items": { "type": "string" } }, "thresholds": { "type": "object" } }, "additionalProperties": true },
+    "adaptation": { "type": "object", "required": ["core", "keep", "cut", "merge", "risks"], "properties": { "core": { "type": "string", "minLength": 1 }, "keep": { "type": "array", "minItems": 1 }, "cut": { "type": "array" }, "merge": { "type": "array" }, "risks": { "type": "array" } }, "additionalProperties": true },
+    "characters": { "type": "array", "items": { "type": "object", "required": ["id", "name", "role", "from", "tier"], "properties": { "id": { "type": "string", "pattern": "^C[0-9]{2}$" }, "name": { "type": "string" }, "role": { "type": "string" }, "arc": { "type": "string" }, "from": { "type": "array", "minItems": 1, "items": { "type": "string" } }, "tier": { "type": "string", "enum": ["lead", "support", "functional"] } }, "additionalProperties": true } },
+    "scenes": { "type": "array", "items": { "type": "object", "required": ["id", "name", "primary"], "properties": { "id": { "type": "string", "pattern": "^S[0-9]{2}$" }, "name": { "type": "string" }, "primary": { "type": "boolean" }, "reusePlan": { "type": "string" } }, "additionalProperties": true } },
+    "props": { "type": "array", "items": { "type": "object", "required": ["id", "name", "function"], "properties": { "id": { "type": "string", "pattern": "^P[0-9]{2}$" }, "name": { "type": "string" }, "function": { "type": "string" }, "beatIds": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": true } },
+    "beats": { "type": "array", "items": { "type": "object", "required": ["id", "type", "episode", "setup", "payoff"], "properties": { "id": { "type": "string", "pattern": "^B[0-9]{2}$" }, "type": { "type": "string" }, "weight": { "type": "string", "enum": ["major", "minor"] }, "episode": { "type": "integer", "minimum": 1 }, "setup": { "type": "string" }, "payoff": { "type": "string" } }, "additionalProperties": true } },
+    "episodes": { "type": "array", "items": { "type": "object", "required": ["ep", "synopsis", "hook", "suspense", "sceneIds", "characterIds"], "properties": { "ep": { "type": "integer", "minimum": 1 }, "synopsis": { "type": "string" }, "hook": { "type": "string" }, "suspense": { "type": "string" }, "sceneIds": { "type": "array", "items": { "type": "string" } }, "characterIds": { "type": "array", "items": { "type": "string" } }, "propIds": { "type": "array", "items": { "type": "string" } }, "crowdPlan": { "type": "string" }, "warnings": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": true } }
+  },
+  "additionalProperties": true
+}

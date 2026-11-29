@@ -1,0 +1,431 @@
+name: short-drama
+version: "1.0"
+description: >
+  End-to-end multi-episode AI short-drama production from source story through adaptation,
+  character/art bibles, screenplay, image-grounded staging, shot-level video generation,
+  episode edit, and final episode renders. Uses a dedicated local Singularity V2 Ref2VA
+  route by default when the installed workflow and hardware are ready.
+category: cinematic
+stability: beta
+default_checkpoint_policy: guided
+
+orchestration:
+  mode: executive-producer
+  skill: pipelines/short-drama/executive-producer
+  max_revisions_per_stage: 3
+  max_send_backs: 5
+
+extensions:
+  custom_scripts: true
+  custom_playbooks: true
+  custom_skills: true
+  custom_tools: false
+
+required_skills:
+  - pipelines/short-drama/executive-producer
+  - pipelines/short-drama/idea-director
+  - pipelines/short-drama/adaptation-director
+  - pipelines/short-drama/characters-director
+  - pipelines/short-drama/art-director
+  - pipelines/short-drama/drama-script-director
+  - pipelines/short-drama/proposal-director
+  - pipelines/short-drama/reference-assets-director
+  - pipelines/short-drama/staging-director
+  - pipelines/short-drama/storyboard-director
+  - pipelines/short-drama/assets-director
+  - pipelines/short-drama/edit-director
+  - pipelines/short-drama/compose-director
+  - meta/reviewer
+  - meta/checkpoint-protocol
+  - meta/animation-runtime-selector
+  - core/hyperframes
+  - creative/video-model-selection
+  - creative/narrative-consistency
+  - creative/minimax-h3-prompt-authoring
+  - creative/minimax-h3-prompt-review
+  - minimax-h3
+  - comfyui
+  - ffmpeg
+  - video-edit
+  - video-toolkit
+  - remotion
+  - remotion-best-practices
+
+production_modes:
+  - name: singularity_v2_local
+    description: >
+      Character-led short-drama generation with the user's selected local MiniMax H3
+      Singularity V2 Ref2VA checkpoint and API-format ComfyUI workflow. Block if the
+      selected variant, workflow, server, nodes, or hardware are not ready; never
+      substitute another model automatically. The approved identity_refmod strategy requires
+      comfyui_refmod; explicitly approved text_only uses native scene references.
+    required_tools:
+      - comfyui_video
+    optional_tools:
+      - image_selector
+      - tts_selector
+      - music_gen
+      - audio_mixer
+      - comfyui_refmod
+      - video_compose
+    agent_skills:
+      - minimax-h3
+      - comfyui
+    best_for:
+      - Reference-conditioned multi-episode character-led short drama
+      - One local H3 MP4 per storyboard cut
+
+compatible_playbooks:
+  recommended:
+    - anime-ghibli
+  also_works:
+    - clean-professional
+    - premium-minimalist
+  custom_allowed: true
+
+stages:
+  - name: idea
+    skill: pipelines/short-drama/idea-director
+    produces:
+      - brief
+    tools_available: []
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - Source story and source paths are explicit
+      - Episode count, per-episode duration, genre, audience, language, and aspect ratio are captured
+      - 4-5 directions are distinct when the brief remains open
+    success_criteria:
+      - Schema-valid brief with short_drama metadata
+      - User-approved creative scope before adaptation
+
+  - name: adaptation
+    skill: pipelines/short-drama/adaptation-director
+    required_artifacts_in:
+      - brief
+    produces:
+      - short_drama_outline
+    tools_available: []
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - Outline covers the requested episode count and duration
+      - Character, scene, beat, prop, hook, and suspense references are coherent
+      - Adaptation choices have source evidence where required
+    success_criteria:
+      - Schema-valid short_drama_outline
+      - Upstream outline quality gates pass
+
+  - name: characters
+    skill: pipelines/short-drama/characters-director
+    required_artifacts_in:
+      - short_drama_outline
+    produces:
+      - short_drama_characters
+    tools_available: []
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - Stable character identity and IDs match the outline
+      - Profiles and image/voice prompts preserve source evidence
+      - No generated images are mixed into the character bible
+    success_criteria:
+      - Schema-valid short_drama_characters
+      - Upstream character quality gates pass
+
+  - name: art
+    skill: pipelines/short-drama/art-director
+    required_artifacts_in:
+      - short_drama_outline
+      - short_drama_characters
+    produces:
+      - short_drama_art
+    tools_available: []
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - Location and prop IDs reconcile with outline and character bible
+      - Scene prompts preserve continuity anchors and contain no people
+      - Lighting states are useful for the actual episode plan
+    success_criteria:
+      - Schema-valid short_drama_art
+      - Upstream art quality gates pass
+
+  - name: drama_script
+    skill: pipelines/short-drama/drama-script-director
+    required_artifacts_in:
+      - brief
+      - short_drama_outline
+      - short_drama_characters
+      - short_drama_art
+    produces:
+      - short_drama_script
+    tools_available: []
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - Dialogue speakers, scenes, locations, props, and lighting reconcile upstream
+      - Per-episode runtime and cold-open hook constraints pass
+      - Action and dialogue beats remain structured and separate
+    success_criteria:
+      - Schema-valid short_drama_script
+      - Upstream screenplay quality gates pass
+
+  - name: proposal
+    skill: pipelines/short-drama/proposal-director
+    required_artifacts_in:
+      - brief
+      - short_drama_outline
+      - short_drama_characters
+      - short_drama_art
+      - short_drama_script
+    produces:
+      - proposal_packet
+      - decision_log
+    tools_available:
+      - video_selector
+      - image_selector
+      - tts_selector
+      - music_gen
+      - video_compose
+      - music_library
+      - freesound_music
+      - pixabay_music
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - Three production treatments preserve the approved story while differing visually
+      - Singularity V2 Ref2VA route, workflow readiness, full model stack, and hardware limits are explicit
+      - Cost, music, voiceover, runtime, and composition mode are presented before image generation
+      - No model substitution is implied by a fallback field
+    success_criteria:
+      - Schema-valid proposal_packet with approved production plan
+      - Singularity V2 route decision recorded before any media generation
+      - Music plan and both available composition runtimes presented
+
+
+  - name: reference_assets
+    skill: pipelines/short-drama/reference-assets-director
+    required_artifacts_in:
+      - short_drama_outline
+      - short_drama_art
+      - proposal_packet
+    optional_artifacts_in:
+      - short_drama_characters
+    produces:
+      - short_drama_reference_assets
+    optional_tools:
+      - image_selector
+    tools_available:
+      - image_selector
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - Every scene has a planned or supplied location image before staging
+      - The exact image batch and cost are approved before generation
+      - Character-reference images are optional and derive only from the approved character bible
+      - Character identity-conditioning strategy is approved in proposal
+      - Generated images are reviewed and approved before staging
+    success_criteria:
+      - Schema-valid short_drama_reference_assets with a location-image record for every art scene
+      - Every location image entering staging has status approved
+      - Approved source paths and hashes are registered in the project NarrativeAssets catalog
+    sub_stages:
+      - name: image_batch_plan
+        description: "Approve the exact location-sheet and optional character-reference image batch before generation"
+        condition: reference_image_batch_ready
+        human_approval_default: true
+        tools_available: [image_selector]
+        review_focus:
+          - Exact scene/character counts, selected image tools/models, and estimated cost are visible
+          - User-provided images are identified and do not incur generation cost
+      - name: location_sheet_sample
+        description: "Review one representative generated or supplied scene sheet before continuing the remaining image batch"
+        condition: location_sheet_sample_needed
+        human_approval_default: true
+        tools_available: [image_selector]
+        review_focus:
+          - Scene geometry and visual anchors match the approved art bible
+          - The image is empty of people and usable for image-grounded staging
+      - name: character_anchor_confirmation
+        description: "Approve the character-reference anchor before generating derived views when requested"
+        condition: character_references_requested
+        human_approval_default: true
+        tools_available: [image_selector]
+        review_focus:
+          - The front full-body anchor matches the approved text-only character bible
+          - Derived character views will use only the approved anchor
+
+  - name: staging
+    skill: pipelines/short-drama/staging-director
+    required_artifacts_in:
+      - short_drama_outline
+      - short_drama_art
+      - short_drama_script
+      - short_drama_reference_assets
+    optional_artifacts_in:
+      - short_drama_characters
+    produces:
+      - short_drama_staging
+    tools_available: []
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - Every scene is grounded in an approved location image
+      - Every character and object location maps to the visible scene geometry
+      - Cast, extras, posture, facing, and side assignments reconcile with screenplay
+    success_criteria:
+      - Schema-valid short_drama_staging with readFrom=picture for every location
+      - Upstream staging quality gates pass
+      - Approved image hashes and staging locations match one-to-one
+
+
+  - name: storyboard
+    skill: pipelines/short-drama/storyboard-director
+    required_artifacts_in:
+      - short_drama_outline
+      - short_drama_characters
+      - short_drama_art
+      - short_drama_script
+      - short_drama_staging
+      - short_drama_reference_assets
+    produces:
+      - short_drama_storyboard
+    tools_available: []
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - Every script beat is assigned once to an ordered cut
+      - Approved staging blocking appears in each scene's first segment
+      - Segment/cut timing, dialogue, H3 structure, and references reconcile
+    success_criteria:
+      - Schema-valid short_drama_storyboard
+      - Upstream storyboard quality gates pass
+
+  - name: assets
+    skill: pipelines/short-drama/assets-director
+    required_artifacts_in:
+      - proposal_packet
+      - short_drama_storyboard
+      - short_drama_reference_assets
+      - short_drama_script
+      - short_drama_staging
+    optional_artifacts_in:
+      - short_drama_characters
+      - short_drama_art
+    produces:
+      - asset_manifest
+    required_tools:
+      - comfyui_video
+    optional_tools:
+      - comfyui_refmod
+      - tts_selector
+      - music_library
+      - freesound_music
+      - pixabay_music
+      - music_gen
+      - audio_mixer
+    tools_available:
+      - comfyui_video
+      - comfyui_refmod
+      - tts_selector
+      - music_library
+      - freesound_music
+      - pixabay_music
+      - music_gen
+      - audio_mixer
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - The selected Singularity V2 route, workflow hash, checkpoint, and embedded LoRA match the approved proposal
+      - If identity_refmod was approved, comfyui_refmod and the project source catalog are ready; otherwise only the approved native Ref2VA image path is used
+      - Every storyboard cut maps to one per-shot MP4 and exact reviewed prompt
+      - RefMods are ordered, current, and scoped to the cut's approved assets
+      - Native audio contains only in-scene dialogue; TTS is limited to voiceover
+      - The sample and full asset batch each pass their approval gates
+    success_criteria:
+      - Schema-valid asset_manifest with one video asset per storyboard cut
+      - All submitted H3 prompts have current h3_prompt_review evidence
+      - Project RefMod bindings match the selected workflow variant and approved catalog sources
+      - No unapproved route/model substitution
+    sub_stages:
+      - name: shot_batch_plan
+        description: "Approve exact per-shot count, local model stack, frame/duration parameters, resources, and cost before video generation"
+        condition: short_drama_shot_batch_ready
+        human_approval_default: true
+        tools_available: [comfyui_video]
+        review_focus:
+          - One independent output path is listed for each storyboard cut
+          - The Singularity V2 API workflow, checkpoint, LoRA, and resource risks are visible
+      - name: sample_shot
+        description: "Generate and review one approved cut before the remaining shot batch"
+        condition: short_drama_sample_shot_ready
+        human_approval_default: true
+        tools_available: [comfyui_video]
+        review_focus:
+          - Exact prompt and reference hashes match h3_prompt_review
+          - Visual action, identity, native dialogue, and duration match the approved cut
+
+  - name: drama_edit
+    skill: pipelines/short-drama/edit-director
+    required_artifacts_in:
+      - asset_manifest
+      - short_drama_storyboard
+      - short_drama_script
+      - proposal_packet
+    produces:
+      - short_drama_edit_decisions
+      - asset_manifest
+    required_tools:
+      - video_trimmer
+    optional_tools:
+      - audio_mixer
+      - subtitle_gen
+      - video_stitch
+    tools_available:
+      - video_trimmer
+      - audio_mixer
+      - subtitle_gen
+      - video_stitch
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - Each storyboard cut has exactly one trimmed delivered MP4 and retains its raw source
+      - Each episode EDL references only its own trimmed asset IDs in storyboard order
+      - Every source resolves in the updated asset_manifest and project-relative paths exist
+      - The pipeline-local edit inventory validator rejects duplicates, omissions, or cross-episode paths
+      - Proposal-locked runtime, renderer family, composition mode, and audio plan are preserved
+    success_criteria:
+      - Schema-valid short_drama_edit_decisions and updated asset_manifest
+      - Every episode timeline matches its approved shot order and duration
+
+  - name: drama_compose
+    skill: pipelines/short-drama/compose-director
+    required_artifacts_in:
+      - short_drama_edit_decisions
+      - asset_manifest
+      - proposal_packet
+    produces:
+      - short_drama_render_report
+      - final_review
+    required_tools:
+      - video_compose
+    optional_tools:
+      - frame_sampler
+      - visual_qa
+    tools_available:
+      - video_compose
+      - frame_sampler
+      - visual_qa
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - One separate master is rendered for each episode from its own approved EDL
+      - Runtime, renderer family, and composition mode match the approved proposal
+      - Every episode receives an actual technical, visual, and audio review
+      - Review-frame evidence is copied to a unique project path per episode
+      - Aggregate final_review passes only when all episode reviews pass
+    success_criteria:
+      - Schema-valid short_drama_render_report and standard final_review
+      - The pipeline-local render inventory validator confirms each episode and aggregate status
+      - All episode masters and delivered per-shot MP4s are listed under the project workspace

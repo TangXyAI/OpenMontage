@@ -31,6 +31,15 @@ ARTIFACT_NAMES = [
     "final_review",
     "character_qa_report",
     "video_analysis_brief",
+    "short_drama_outline",
+    "short_drama_characters",
+    "short_drama_art",
+    "short_drama_script",
+    "short_drama_reference_assets",
+    "short_drama_staging",
+    "short_drama_storyboard",
+    "short_drama_edit_decisions",
+    "short_drama_render_report",
 ]
 
 

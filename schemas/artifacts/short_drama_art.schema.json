@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openmontage/artifacts/short_drama_art",
+  "title": "Short Drama Art Bible",
+  "description": "Native novel-art payload containing location and narrative-prop bibles.",
+  "type": "object",
+  "required": ["source", "scenes", "props"],
+  "properties": {
+    "source": { "type": "string", "minLength": 1 },
+    "lang": { "type": "string" },
+    "scenes": { "type": "array", "items": { "type": "object", "required": ["id", "name", "primary", "summary", "anchors", "lighting", "image", "usage"], "properties": { "id": { "type": "string", "pattern": "^S[0-9]{2}$" }, "name": { "type": "string", "minLength": 1 }, "primary": { "type": "boolean" }, "summary": { "type": "string" }, "anchors": { "type": "array", "minItems": 1 }, "lighting": { "type": "array", "minItems": 1 }, "image": { "type": "object" }, "usage": { "type": "object" } }, "additionalProperties": true } },
+    "props": { "type": "array", "items": { "type": "object", "required": ["id", "name", "summary", "image", "usage"], "properties": { "id": { "type": "string", "pattern": "^P[0-9]{2}$" }, "name": { "type": "string" }, "scale": { "type": "string" }, "summary": { "type": "string" }, "anchors": { "type": "array" }, "states": { "type": "array" }, "relatedScenes": { "type": "array" }, "carriedBy": { "type": "array" }, "image": { "type": "object" }, "usage": { "type": "object" } }, "additionalProperties": true } }
+  },
+  "additionalProperties": true
+}

@@ -98,8 +98,8 @@ def test_selector_passes_h3_bindings_and_multiple_images(comfy_server, tmp_path,
     monkeypatch.setattr(selector, "_providers", lambda: [tool])
     for name in ("hero.png", "place.png"):
         (tmp_path / name).write_bytes(b"png")
-    workflow = {"1": {"inputs": {"image": "old"}}, "2": {"inputs": {"image": "old"}}, "3": {"inputs": {"text": "old", "seed": 9}}, "4": {"inputs": {"link": ["3", 0]}}, "9": {"inputs": {}}}
-    inputs = reviewed_h3_inputs({"prompt": "run", "seed": 0, "model_family": "minimax_h3_local", "operation": "reference_to_video", "workflow_json": json.dumps(workflow), "output_node": "9", "output_path": str(tmp_path / "out.mp4"), "reference_images": {"hero": str(tmp_path / "hero.png"), "place": str(tmp_path / "place.png")}, "workflow_bindings": {"reference_images.hero": [{"node": "1", "input": "image"}], "reference_images.place": [{"node": "2", "input": "image"}], "prompt": [{"node": "3", "input": "text"}], "seed": [{"node": "3", "input": "seed"}]}})
+    workflow = {"1": {"inputs": {"image": "old"}}, "2": {"inputs": {"image": "old"}}, "3": {"inputs": {"text": "old", "seed": 9}}, "4": {"inputs": {"link": ["3", 0]}}, "5": {"class_type": "MiniMaxH3ReferenceToVideo", "inputs": {"prompt": "old", "ref_images.ref_image_0": ["1", 0], "ref_images.ref_image_1": ["2", 0]}}, "9": {"inputs": {}}}
+    inputs = reviewed_h3_inputs({"prompt": "run", "seed": 0, "model_family": "minimax_h3_local", "operation": "reference_to_video", "workflow_json": json.dumps(workflow), "output_node": "9", "output_path": str(tmp_path / "out.mp4"), "reference_images": {"hero": str(tmp_path / "hero.png"), "place": str(tmp_path / "place.png")}, "workflow_bindings": {"reference_images.hero": [{"node": "1", "input": "image"}], "reference_images.place": [{"node": "2", "input": "image"}], "prompt": [{"node": "3", "input": "text"}, {"node": "5", "input": "prompt"}], "seed": [{"node": "3", "input": "seed"}]}})
     result = selector.execute(inputs)
     assert result.success, result.error
     sent = state["prompts"][0]
@@ -120,7 +120,7 @@ def test_resume_uses_existing_prompt_without_upload_or_submit(comfy_server, tmp_
     monkeypatch.setattr(tool._client, "_wait", timeout)
     ref = tmp_path / "ref.png"
     ref.write_bytes(b"png")
-    inputs = reviewed_h3_inputs({"prompt": "run", "model_family": "minimax_h3_local", "operation": "reference_to_video", "workflow_json": json.dumps({"1": {"inputs": {"image": "old"}}, "9": {"inputs": {}}}), "output_node": "9", "output_path": str(tmp_path / "out.mp4"), "reference_image_path": str(ref), "workflow_bindings": {"reference_image_path": [{"node": "1", "input": "image"}]}})
+    inputs = reviewed_h3_inputs({"prompt": "run", "model_family": "minimax_h3_local", "operation": "reference_to_video", "workflow_json": json.dumps({"1": {"inputs": {"image": "old"}}, "5": {"class_type": "MiniMaxH3ReferenceToVideo", "inputs": {"prompt": "old", "ref_images.ref_image_0": ["1", 0]}}, "9": {"inputs": {}}}), "output_node": "9", "output_path": str(tmp_path / "out.mp4"), "reference_image_path": str(ref), "workflow_bindings": {"reference_image_path": [{"node": "1", "input": "image"}], "prompt": [{"node": "5", "input": "prompt"}]}})
     first = tool.execute(inputs)
     assert not first.success and first.data["prompt_id"] == "p1"
     assert first.data["resume_context"]["workflow_provenance"]["workflow_hash_sha256"]
@@ -159,7 +159,7 @@ def test_transport_failure_after_submit_retains_resume_context(comfy_server, tmp
     else:
         monkeypatch.setattr(tool._client, "_wait", lambda prompt_id, **kwargs: tool._client.poll(prompt_id, timeout=1, interval=0))
         monkeypatch.setattr(tool._client, "download", lambda *args, **kwargs: (_ for _ in ()).throw(requests.ReadTimeout("lost")))
-    inputs = reviewed_h3_inputs({"prompt": "run", "model_family": "minimax_h3_local", "workflow_json": json.dumps({"9": {"inputs": {}}}), "output_node": "9", "output_path": str(tmp_path / "out.mp4")})
+    inputs = reviewed_h3_inputs({"prompt": "run", "model_family": "minimax_h3_local", "workflow_json": json.dumps({"5": {"class_type": "MiniMaxH3ImageToVideo", "inputs": {"prompt": "old"}}, "9": {"inputs": {}}}), "workflow_bindings": {"prompt": [{"node": "5", "input": "prompt"}]}, "output_node": "9", "output_path": str(tmp_path / "out.mp4")})
     result = tool.execute(inputs)
     assert not result.success
     assert result.data["prompt_id"] == "p1"
