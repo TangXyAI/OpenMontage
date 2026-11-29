@@ -63,6 +63,12 @@ class MiniMaxFalVideo(BaseTool):
                 "type": "object",
                 "description": "Required before all MiniMax H3 submissions; must match the exact prompt hash.",
             },
+            "shot_policy": {
+                "type": "string",
+                "enum": ["multi_shot", "single_shot"],
+                "default": "multi_shot",
+                "description": "Use single_shot when one storyboard cut must produce one continuous MP4.",
+            },
             "operation": {
                 "type": "string",
                 "enum": ["text_to_video", "image_to_video", "reference_to_video"],

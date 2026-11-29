@@ -98,6 +98,12 @@ class AtlasVideo(BaseTool):
                 "type": "object",
                 "description": "Required when model is MiniMax H3; hash-bound OpenMontage H3 prompt review.",
             },
+            "shot_policy": {
+                "type": "string",
+                "enum": ["multi_shot", "single_shot"],
+                "default": "multi_shot",
+                "description": "Use single_shot when one storyboard cut must produce one continuous MP4.",
+            },
             "model": {
                 "type": "string",
                 "default": _DEFAULT_MODEL,

@@ -35,15 +35,29 @@ const ASPECT_RATIOS = {
 };
 const NATIVE_BINDINGS = {
   prompt: [{ node: "11", input: "prompt" }],
-  duration: [{ node: "17", input: "value" }],
+  num_frames: [{ node: "11", input: "length" }],
   seed: [{ node: "233", input: "seed" }],
   "reference_images.location": [{ node: "214", input: "image" }],
 };
 const PROJECT_REFMOD_BINDINGS = {
   prompt: [{ node: "11", input: "prompt" }],
-  duration: [{ node: "17", input: "value" }],
+  num_frames: [{ node: "11", input: "length" }],
   seed: [{ node: "233", input: "seed" }],
 };
+
+export function singularityFrameContract(requestSeconds) {
+  if (!Number.isInteger(requestSeconds) || requestSeconds < 3 || requestSeconds > 14) {
+    fail("Singularity V2 request_seconds must be an integer from 3 through 14 so the aligned clip stays within the 15-second H3 limit.");
+  }
+  const roundedFrames = Math.max(5, Math.round(requestSeconds * 24));
+  const numFrames = roundedFrames + (5 - (roundedFrames % 17) + 17) % 17;
+  return {
+    request_seconds: requestSeconds,
+    num_frames: numFrames,
+    frame_rate: 24,
+    effective_duration_seconds: numFrames / 24,
+  };
+}
 
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
@@ -238,6 +252,9 @@ export async function prepareSingularityWorkflow({
     fail("Ref2VA prompt input must be a string or the expected primitive prompt link.");
   }
   ref2va.inputs.prompt = "";
+  ref2va.inputs.length = singularityFrameContract(3).num_frames;
+  delete workflow["17"];
+  delete workflow["19"];
   sceneImage.inputs.image = "";
   unet.inputs.unet_name = path.basename(String(variantRoute.checkpoint_name));
   resolution.inputs.aspect_ratio = ASPECT_RATIOS[aspectRatio];
@@ -318,6 +335,11 @@ function parseArgs(argv) {
 
 async function main(argv) {
   const args = parseArgs(argv);
+  if (args["frame-count-seconds"] !== undefined) {
+    const seconds = Number(args["frame-count-seconds"]);
+    process.stdout.write(JSON.stringify(singularityFrameContract(seconds)) + "\n");
+    return;
+  }
   const route = {
     workflow: args["source-workflow"], workflow_format: args["workflow-format"], runnable: args["runnable"] === "true",
     checkpoint_name: args["checkpoint-name"], variant_id: args["variant-id"], route_id: args["variant-id"],

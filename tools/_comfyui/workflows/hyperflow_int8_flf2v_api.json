@@ -45,7 +45,7 @@
         "21",
         0
       ],
-      "prompt": "One continuous shot that moves naturally from the first frame to the last frame, with smooth camera motion and matching ambient sound.",
+      "prompt": "How the reference pictures align with the target video \u2014 Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot 1) aligns with the 5.17-second mark of the target video.\n\nintegrated_multimodal_description: [Shot 1] Live-action product cinematography begins with the gaming mouse in the exact position and framing shown in <Picture 1>. The camera makes a smooth, small-amplitude arc around the desk as the mouse's green indicator lights brighten and the frame gradually settles into the final angle, lighting and composition shown in <Picture 2> at 5.17 seconds.\n\noverall_soundscape: A quiet room tone continues beneath a soft switch click and the faint rustle of leaves.\n\nnon_diegetic_music: N/A",
       "width": 1344,
       "height": 768,
       "length": 124

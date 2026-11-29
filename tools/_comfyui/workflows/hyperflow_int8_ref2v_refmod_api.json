@@ -49,7 +49,7 @@
         "21",
         0
       ],
-      "prompt": "<Picture 1> walks slowly through the scene of <Picture 2>, looks around and smiles; the camera follows at shoulder height, footsteps and soft ambient sound fill the space.",
+      "prompt": "subject_definitions:\n<Subject 1> is the red-suited young hero shown in <Picture 1>, including the approved suit colors and silhouette.\n<Subject 2> is the mechanical dragon shown in <Picture 2>, including its armored body and lightning accents.\n\nsummary:\nReference-to-video: create one continuous 5.17-second shot of <Subject 1> facing <Subject 2>, preserving both referenced designs.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - retain the suit colors, silhouette and facial appearance from <Picture 1>.\n<Subject 2> (appears in [Shot 1]): fully_preserved - retain the armor shape and lightning accents from <Picture 2>.\n\n\ndetailed_description:\n[Shot 1] At dusk on a rain-darkened rooftop, <Subject 1> from <Picture 1> faces <Subject 2> from <Picture 2> across a few meters of wet concrete. The hero plants both feet and raises one hand while the mechanical dragon lowers its head and releases a brief blue electrical glow between its jaws. The camera slowly pushes in from a medium-wide two-shot, keeping both figures visible as rain beads on their surfaces.\n\noverall_soundscape:\nRain taps across the rooftop while the dragon's servos whirr and a short electrical crackle rises, then fades.\n\nnon_diegetic_music:\nN/A",
       "width": 1344,
       "height": 768,
       "length": 124,
@@ -229,7 +229,7 @@
         "refmod_loader_1",
         0
       ],
-      "prompt": "",
+      "prompt": "subject_definitions:\n<Subject 1> is the red-suited young hero shown in <Picture 1>, including the approved suit colors and silhouette.\n<Subject 2> is the mechanical dragon shown in <Picture 2>, including its armored body and lightning accents.\n\nsummary:\nReference-to-video: create one continuous 5.17-second shot of <Subject 1> facing <Subject 2>, preserving both referenced designs.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - retain the suit colors, silhouette and facial appearance from <Picture 1>.\n<Subject 2> (appears in [Shot 1]): fully_preserved - retain the armor shape and lightning accents from <Picture 2>.\n\n\ndetailed_description:\n[Shot 1] At dusk on a rain-darkened rooftop, <Subject 1> from <Picture 1> faces <Subject 2> from <Picture 2> across a few meters of wet concrete. The hero plants both feet and raises one hand while the mechanical dragon lowers its head and releases a brief blue electrical glow between its jaws. The camera slowly pushes in from a medium-wide two-shot, keeping both figures visible as rain beads on their surfaces.\n\noverall_soundscape:\nRain taps across the rooftop while the dragon's servos whirr and a short electrical crackle rises, then fades.\n\nnon_diegetic_music:\nN/A",
       "reference_fps": 24.0,
       "max_total_tokens": 0,
       "vae": [

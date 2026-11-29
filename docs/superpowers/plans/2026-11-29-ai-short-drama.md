@@ -20,9 +20,8 @@
 - `characters` 只产出文字设定与提示词；`reference_assets` 将获批提示词生成图片，不重写人物设定。
 - 每个 storyboard 切点生成独立 MP4；每集另合成一条成片。
 - Singularity V2 Ref2VA 是首选路线，使用 `comfyui_video`、`model_family="minimax_h3_local"`、`operation="reference_to_video"` 和显式 API 格式工作流。工作流不可运行时阻塞，不自动替换变体。
-- RefMod 的实际 conditioning 必须经过 `MiniMaxH3RefModTextEncode` 接入 `SelfLiftH3Sampler.positive`；若存在 `ConditioningZeroOut`，同一编码输出还必须进入 sampler 的 
-egative` 分支。
-- 每条本机 H3 提交提示词都必须通过 OpenMontage 的 H3 prompt review，且审查哈希绑定实际提示词和参考素材。
+- RefMod 的实际 conditioning 必须经过 `MiniMaxH3RefModTextEncode` 接入 `SelfLiftH3Sampler.positive`；若存在 `ConditioningZeroOut`，同一编码输出还必须进入 sampler 的 `negative` 分支。
+- 每条本机 H3 提交提示词都必须通过 OpenMontage 的 H3 prompt review，且审查哈希绑定实际提示词、参考素材、有效帧数、时长和 single-shot 策略。
 - 角色对白使用 H3 原生音频；TTS 只用于旁白。
 - 本计划不包含实际媒体生成；生产生成仍由 pipeline 在人工审批后执行。
 
@@ -45,13 +44,7 @@ egative` 分支。
 
 **步骤：**
 
-- [x] 将 
-ovel-outline`、
-ovel-characters`、
-ovel-art`、
-ovel-script`、
-ovel-staging`、
-ovel-storyboard`、`character-refs` 按原目录结构复制到新目录。
+- [x] 将 `novel-outline`、`novel-characters`、`novel-art`、`novel-script`、`novel-staging`、`novel-storyboard`、`character-refs` 按原目录结构复制到新目录。
 - [x] 保留 Apache-2.0 许可证和上游来源说明；不编辑 `D:\AI\shuohao-skills`。
 - [x] 在 README 中记录 Node.js 18+、无 npm 依赖，以及七个 vendored `scripts/selftest.mjs` 入口，供后续授权的验证流程使用；本任务不运行自测。
 
@@ -90,16 +83,16 @@ ovel-storyboard`、`character-refs` 按原目录结构复制到新目录。
 **接口：**
 - 输入：`variant_route`、项目 ID/root、该项目的 aspect ratio。
 - 输出：native-ref2va 与 project-refmod 两个项目级 `workflow_path`、`output_node="243"`、各自 `workflow_bindings` 和 workflow provenance。
-- 每镜的 prompt、整数 request duration、seed、场景参考图或 RefMods 由 assets 导演按所选 workflow variant 传给 `comfyui_video`，不得在同一图中混用 native H3 image 和 project RefMods。
+- 每镜的 prompt、对齐后的 `num_frames`、`frame_rate=24`、seed、场景参考图或 RefMods 由 assets 导演按所选 workflow variant 传给 `comfyui_video`，不得在同一图中混用 native H3 image 和 project RefMods。
 
 **步骤：**
 
 - [x] 使用现有 API 图 `G:\ComfyUI\Shared\workflows\MiniMaxH3\04_综合流程\一采到二采\minimax_h3_singularity_V2_r2va.api.json` 作为来源，复制到 `projects/<project_id>/workflows/singularity-v2-ref2va-api.json`；不修改 ComfyUI 源图。其他机器若只有 UI 图，则提示导出 API 格式并阻塞；不自动改用别的变体。
 - [x] 编写确定性 helper：验证 H3 prompt、场景图、整数时长公式、sampler positive/negative、模型/LoRA/upscaler、视频与音频解码、MP4 保存的精确节点连接；不匹配时阻塞。生成 native-ref2va 与移除 native 图像输入的 project-refmod 两个原子项目副本，不覆盖所选源图。
 - [x] 画幅枚举映射来自 ComfyUI `ResolutionSelector`：`16:9` 映射 `16:9 (Widescreen)`，`9:16` 映射 `9:16 (Portrait Widescreen)`；其他值报错。
-- [x] native-ref2va 绑定：`prompt → 11.prompt`、`duration → 17.value`、`seed → 233.seed`、`reference_images.location → 214.image`；project-refmod 不绑定 native reference；两图固定 `output_node="243"`。
-- [x] 
-- [x] `node 19` 保留原有 `17k+5` 帧换算表达式；不重写采样链或 Ref2VA/RefMod 图线。
+- [x] native-ref2va 绑定：`prompt → 11.prompt`、`num_frames → 11.length`、`seed → 233.seed`、`reference_images.location → 214.image`；project-refmod 不绑定 native reference；两图固定 `output_node="243"`。
+- [x] 源图校验并记录 `node 19` 的 `17k+5` 换算式；生成副本将对齐后的整数帧数直接绑定到 H3 节点，并移除仅用于源图换算的 `node 17/19`。
+- [x] helper 提供 `--frame-count-seconds N`，按 3–14 秒整数请求时长输出 `num_frames`、24 fps 和有效时长，供逐镜 H3 review 与生成共用；拒绝 15 秒请求，因为公式输出的有效时长将超过 15 秒审核上限。
 - [x] helper 确认源图已有可供 `refmod_workflow.py` 注入的 SelfLift positive 与 ConditioningZeroOut negative 分支；实际 RefMods 绑定由 Task 6 的 `comfyui_video` 调用执行。
 
 

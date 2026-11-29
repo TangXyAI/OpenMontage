@@ -89,6 +89,12 @@ class VideoSelector(BaseTool):
                 "type": "object",
                 "description": "Required by MiniMax H3 routes; pass the hash-bound review report through unchanged.",
             },
+            "shot_policy": {
+                "type": "string",
+                "enum": ["multi_shot", "single_shot"],
+                "default": "multi_shot",
+                "description": "Pass through to MiniMax H3 routes to enforce one MP4 per storyboard cut when required.",
+            },
             "preferred_provider": {
                 "type": "string",
                 "description": "Provider name or 'auto'. Valid values are discovered at runtime from the registry.",

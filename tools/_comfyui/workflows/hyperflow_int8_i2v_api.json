@@ -41,7 +41,7 @@
         "20",
         0
       ],
-      "prompt": "The scene comes alive: leaves drift down through the light, the camera glides forward along the path, and birdsong and a gentle breeze fill the air.",
+      "prompt": "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\nintegrated_multimodal_description: [Shot 1] Live-action product cinematography begins from the composition of <Picture 1>, a black gaming mouse on a clean desk. The camera makes a slow, small-amplitude arc around the mouse as its green indicator lights brighten and a few leaves drift softly through the background light. Keep the mouse centered and its shape, finish and position consistent throughout the shot.\n\noverall_soundscape: A soft room tone continues under a faint switch click and a gentle breeze moving the leaves.\n\nnon_diegetic_music: N/A",
       "width": 1344,
       "height": 768,
       "length": 124

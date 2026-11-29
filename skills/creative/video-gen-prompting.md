@@ -281,6 +281,8 @@ Models that support audio generation (LTX-2, Sora 2, VEO 3) respond to:
 
 Put dialogue in quotation marks: `Character says: "Hello world."`
 
+**MiniMax H3 exception:** this generic quotation rule does not apply to H3. Use the H3 authoring contract and encode spoken or sung words as `<d>[Language] exact words</d>` with the speaker ID outside the tag.
+
 ## What to Avoid
 
 > **Replace emotional adjectives with the visual cause of the emotion.**

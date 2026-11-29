@@ -13,7 +13,7 @@ Load a dedicated authoring skill before prompt drafting so the generation contex
 - Ref2VA prompts use the official six-section order; base modes use the official alignment instruction and three core fields.
 - Reject misplaced dialogue/`<d>` blocks across all prompt fields, missing speaker IDs or language tags, invalid shot order/cut syntax, unquoted CJK screen text, unresolved or mismatched reference labels, malformed or missing required fields, and mode/duration contradictions.
 - Require evidence for each semantic review dimension: identity/subject, scene geometry, action start/end state, framing/camera, reference roles, dialogue/audio, visible-text policy, and instruction conflicts.
-- The tool recalculates the prompt hash and static lints before submitting. Missing, stale, failed, or unresolved critical review blocks the job before network/API/GPU submission.
+- The tool recalculates the prompt, reference and generation-context hashes; checks the effective duration/frame count and shot policy; and statically lints before submitting. Missing, stale, failed, or unresolved critical review blocks the job before network/API/GPU submission.
 - For ComfyUI, verify after bindings and RefMod transforms that the final H3 graph contains the exact reviewed prompt on an H3 prompt input; do not accept a disconnected top-level prompt argument.
 - Resume existing in-flight jobs using their stored original review/provenance; do not resubmit them.
 - Apply to direct MiniMax H3, fal H3, Runway Hailuo 3, Atlas H3 reference-video, and ComfyUI H3 local/partner entry points. Leave non-H3 models unchanged.

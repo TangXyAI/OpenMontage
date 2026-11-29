@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from lib.h3_prompt_review import REQUIRED_CHECKS, build_h3_prompt_review, reference_context_sha256
+from lib.h3_prompt_review import (
+    REQUIRED_CHECKS,
+    build_h3_prompt_review,
+    effective_duration_seconds,
+    generation_context_sha256,
+    reference_context_sha256,
+)
 
 
 def reviewed_h3_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
@@ -47,7 +53,8 @@ def reviewed_h3_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
                 details.append(f"Preserve {name} from {label}.")
             else:
                 definitions.append(f"{label} is the approved {kind.lower()} reference.")
-                retention.append(f"{label}: reference - use only its timing and style cues.")
+                marker = "weak_reference" if kind == "Video" else "reference"
+                retention.append(f"{label}: {marker} - use only its designated timing, style or sound cues.")
                 details.append(f"Follow {label} only for its designated reference role.")
         data["prompt"] = (
             "subject_definitions:\n" + "\n".join(definitions) + "\n\n"
@@ -61,7 +68,12 @@ def reviewed_h3_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
         if operation == "image_to_video":
             alignment = "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\n"
         elif operation == "first_last_frame_to_video":
-            alignment = "How the reference pictures align with the target video — Picture 1 aligns with 0.00 seconds; Picture 2 aligns with the final frame.\n\n"
+            duration = effective_duration_seconds(data) or 5.0
+            alignment = (
+                "How the reference pictures align with the target video — "
+                "Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; "
+                f"Picture 2 (from Shot 1) aligns with the {duration:.2f}-second mark of the target video.\n\n"
+            )
         details = " ".join(f"Anchor to {label}." for label in labels)
         data["prompt"] = (
             alignment + "integrated_multimodal_description: [Shot 1] " + details + " " + original + "\n\n"
@@ -75,6 +87,9 @@ def reviewed_h3_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
     data["h3_prompt_review"] = build_h3_prompt_review(
         data["prompt"], operation, checks, reference_labels=labels,
         reference_context_hash=reference_context_sha256(data),
+        generation_context_hash=generation_context_sha256(data),
+        duration_seconds=effective_duration_seconds(data),
+        shot_policy=data.get("shot_policy", "multi_shot"),
     )
     if data["h3_prompt_review"]["status"] != "pass":
         raise AssertionError(data["h3_prompt_review"]["static_findings"])

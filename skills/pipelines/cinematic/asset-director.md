@@ -269,9 +269,9 @@ For every MiniMax H3/Hailuo 3 call, including local/HyperFlow ComfyUI, ComfyUI P
 
 1. Before drafting, load `skills/creative/minimax-h3-prompt-authoring.md` and include its **Drafting Directive** and operation-specific rules in the prompt-writing context.
 2. Generate the final H3 prompt from the approved shot specification; do not copy authoring meta-instructions into the provider's prompt text.
-3. Load `skills/creative/minimax-h3-prompt-review.md` and run `lib.h3_prompt_review.static_prompt_findings(prompt, operation, expected_reference_labels)`; fix all findings and rerun after every edit.
+3. Load `skills/creative/minimax-h3-prompt-review.md` and run `lib.h3_prompt_review.static_prompt_findings(prompt, operation, expected_reference_labels, duration_seconds=..., shot_policy=...)`; fix all findings and rerun after every edit.
 4. Complete all semantic checklist items with evidence tied to the shot spec and actual references. Check reference geography, dialogue placement, audio plan, frame-count duration, visible-text policy, object state, wardrobe, camera mechanics, and contradictions.
-5. Build `h3_prompt_review` with `build_h3_prompt_review(...)` and pass it unchanged beside the exact prompt to the generator. The tool recalculates the prompt hash and static findings; missing, stale, or failed reports block submission.
+5. Build `h3_prompt_review` with `build_h3_prompt_review(...)`, including reference and generation-context hashes, effective duration, and shot policy; pass it unchanged beside the exact prompt to the generator. The tool recalculates the prompt, reference, duration/frame-count and shot-policy bindings plus static findings; missing, stale, or failed reports block submission.
 6. Store the report with the take and include the exact prompt, prompt hash, workflow hash, reference IDs, seed and output path in the asset provenance.
 
 Ref2VA dialogue belongs in `detailed_description`; `overall_soundscape` is for ambience, physical and non-verbal sound. Avoid negative prompt lists that name unwanted text; if captions must be absent, use a dialogue-free visual prompt and review separately muxed audio before selection. Do not assume a negative subtitle phrase suppressed burned-in text.

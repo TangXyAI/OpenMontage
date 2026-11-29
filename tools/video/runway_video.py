@@ -143,6 +143,12 @@ class RunwayVideo(BaseTool):
                 "type": "object",
                 "description": "Required when model=hailuo3; hash-bound OpenMontage H3 prompt review.",
             },
+            "shot_policy": {
+                "type": "string",
+                "enum": ["multi_shot", "single_shot"],
+                "default": "multi_shot",
+                "description": "Use single_shot when one storyboard cut must produce one continuous MP4.",
+            },
             "operation": {
                 "type": "string",
                 "enum": ["text_to_video", "image_to_video", "video_to_video"],

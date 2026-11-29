@@ -172,7 +172,7 @@ non_diegetic_music: N/A
 
 
 def test_first_last_frame_requires_both_boundary_frames():
-    prompt = """How the reference pictures align with the target video — Picture 1 aligns with 0.00 seconds; Picture 2 aligns with the 6.00-second mark.
+    prompt = """How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot 1) aligns with the 6.00-second mark of the target video.
 
 integrated_multimodal_description: [Shot 1] The video begins from <Picture 1> and the action reaches <Picture 2> at the end: a car stops and a curtain shifts once.
 overall_soundscape: Rain and distant traffic.

@@ -55,7 +55,14 @@ def _h3_success_task(task_id="task-h3"):
 
 
 def _h3_prompt_review(prompt: str, operation: str, reference_labels=(), reference_inputs=None):
-    from lib.h3_prompt_review import REQUIRED_CHECKS, build_h3_prompt_review, reference_context_sha256
+    from lib.h3_prompt_review import (
+        REQUIRED_CHECKS,
+        build_h3_prompt_review,
+        effective_duration_seconds,
+        generation_context_sha256,
+        reference_context_sha256,
+    )
+    review_inputs = dict(reference_inputs or {})
 
     checks = {
         name: {
@@ -66,7 +73,9 @@ def _h3_prompt_review(prompt: str, operation: str, reference_labels=(), referenc
     }
     report = build_h3_prompt_review(
         prompt, operation, checks, reference_labels=list(reference_labels),
-        reference_context_hash=reference_context_sha256(reference_inputs or {}),
+        reference_context_hash=reference_context_sha256(review_inputs),
+        generation_context_hash=generation_context_sha256(review_inputs),
+        duration_seconds=effective_duration_seconds(review_inputs),
     )
     assert report["status"] == "pass", report["static_findings"]
     return report
