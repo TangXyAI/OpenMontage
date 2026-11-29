@@ -208,6 +208,7 @@ def test_two_shot_pipeline_with_fake_comfyui(tmp_path, monkeypatch, comfy_server
     from lib.checkpoint import init_project
     from tests.contracts.test_phase0_contracts import sample_artifact
     from tools.video.comfyui_video import ComfyUIVideo
+    from tests.h3_prompt_review_test_helpers import reviewed_h3_inputs
 
     root = init_project("film", title="Film", pipeline_type="cinematic", pipeline_dir=tmp_path)
     write_checkpoint(tmp_path, "film", "research", "completed", {"research_brief": sample_artifact("research_brief")}, pipeline_type="cinematic")
@@ -236,7 +237,8 @@ def test_two_shot_pipeline_with_fake_comfyui(tmp_path, monkeypatch, comfy_server
         catalog.link_assets(shot, ["hero", "place"])
         for take in ("take-1", "take-2"):
             output = root / "assets" / "video" / f"{shot}-{take}.mp4"
-            result = tool.execute({"prompt": shot, "model_family": "minimax_h3_local", "workflow_json": json.dumps(graph), "output_node": "9", "output_path": str(output), "reference_images": {"hero": str(root / "assets/images/hero.png"), "place": str(root / "assets/images/place.png")}, "workflow_bindings": {"reference_images.hero": [{"node": "1", "input": "image"}], "reference_images.place": [{"node": "2", "input": "image"}]}})
+            inputs = reviewed_h3_inputs({"prompt": shot, "operation": "reference_to_video", "model_family": "minimax_h3_local", "workflow_json": json.dumps(graph), "output_node": "9", "output_path": str(output), "reference_images": {"hero": str(root / "assets/images/hero.png"), "place": str(root / "assets/images/place.png")}, "workflow_bindings": {"reference_images.hero": [{"node": "1", "input": "image"}], "reference_images.place": [{"node": "2", "input": "image"}]}})
+            result = tool.execute(inputs)
             assert result.success, result.error
             catalog.add_take(shot, take, str(output), 1, {"seed": result.seed, "workflow_provenance": result.data["workflow_provenance"]})
     catalog = NarrativeAssets(root)

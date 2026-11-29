@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openmontage/tools/h3_prompt_review",
+  "title": "MiniMax H3 Prompt Review Report",
+  "type": "object",
+  "required": ["version", "status", "operation", "prompt_sha256", "reference_labels", "reference_context_sha256", "reviewer", "static_findings", "checks", "findings"],
+  "properties": {
+    "version": {"type": "string", "const": "1.0"},
+    "status": {"type": "string", "enum": ["pass", "revise"]},
+    "operation": {"type": "string", "enum": ["text_to_video", "image_to_video", "first_last_frame_to_video", "reference_to_video", "video_to_video", "video_to_video_reference", "video_to_video_edit", "video_edit"]},
+    "prompt_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "reference_labels": {"type": "array", "items": {"type": "string"}},
+    "reference_context_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "reviewer": {"type": "string", "minLength": 1},
+    "static_findings": {"type": "array", "items": {"type": "string"}},
+    "checks": {
+      "type": "object",
+      "required": ["mode_and_duration", "subject_and_identity", "references_and_labels", "scene_geometry", "action_and_state", "framing_and_camera", "dialogue_and_audio", "visible_text_and_overlays", "constraints_and_contradictions"],
+      "properties": {
+        "mode_and_duration": {"$ref": "#/$defs/check"},
+        "subject_and_identity": {"$ref": "#/$defs/check"},
+        "references_and_labels": {"$ref": "#/$defs/check"},
+        "scene_geometry": {"$ref": "#/$defs/check"},
+        "action_and_state": {"$ref": "#/$defs/check"},
+        "framing_and_camera": {"$ref": "#/$defs/check"},
+        "dialogue_and_audio": {"$ref": "#/$defs/check"},
+        "visible_text_and_overlays": {"$ref": "#/$defs/check"},
+        "constraints_and_contradictions": {"$ref": "#/$defs/check"}
+      },
+      "additionalProperties": false
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["severity", "message", "proposed_fix", "status"],
+        "properties": {
+          "severity": {"type": "string", "enum": ["critical", "suggestion", "nitpick"]},
+          "message": {"type": "string", "minLength": 1},
+          "proposed_fix": {"type": "string", "minLength": 1},
+          "status": {"type": "string", "enum": ["open", "resolved", "accepted"]}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "$defs": {
+    "check": {
+      "type": "object",
+      "required": ["status", "evidence"],
+      "properties": {
+        "status": {"type": "string", "enum": ["pass", "not_applicable", "fail"]},
+        "evidence": {"type": "string", "minLength": 12}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

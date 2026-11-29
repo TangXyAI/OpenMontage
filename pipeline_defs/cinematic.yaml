@@ -50,6 +50,8 @@ required_skills:
   - meta/animation-runtime-selector
   - creative/narrative-consistency
   - creative/video-model-selection
+  - creative/minimax-h3-prompt-authoring
+  - creative/minimax-h3-prompt-review
 
 production_modes:
   - name: source_led

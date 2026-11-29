@@ -168,7 +168,9 @@ def _validate_refs(refs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return normalized
 
 
-def _find_conditioning_path(workflow: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+def _find_conditioning_path(
+    workflow: dict[str, Any],
+) -> tuple[str, list[tuple[str, dict[str, Any], str, tuple[str, int]]]]:
     h3_nodes = [
         str(node_id)
         for node_id, node in workflow.items()
@@ -196,21 +198,37 @@ def _find_conditioning_path(workflow: dict[str, Any]) -> tuple[str, dict[str, An
             continue
         if node.get("class_type") in {_APPLY_NODE, _TEXT_ENCODE_NODE}:
             continue
-        conditioning = _connection(node["inputs"].get("conditioning"))
-        if conditioning and conditioning[0] in ({h3_id} | conditioning_sources):
-            conditioning_consumers.append((str(node_id), node, conditioning))
+        for input_name in ("conditioning", "positive"):
+            connection = _connection(node["inputs"].get(input_name))
+            if connection and connection[0] in ({h3_id} | conditioning_sources):
+                conditioning_consumers.append(
+                    (str(node_id), node, input_name, connection)
+                )
     if len(conditioning_consumers) != 1:
-        raise ValueError(
-            "RefMod workflow requires exactly one Ref2VA conditioning consumer"
-        )
-    _sink_id, sink, connection = conditioning_consumers[0]
-    if connection[1] != 0:
+        # Singularity V2 graphs may fan the Ref2VA conditioning out to both a
+        # sampler's `positive` input and a ConditioningZeroOut node that
+        # supplies the sampler's `negative` input. Preserve both branches.
+        if not conditioning_consumers:
+            raise ValueError(
+                "RefMod workflow requires a Ref2VA conditioning consumer"
+            )
+    if any(connection[1] != 0 for _, _, _, connection in conditioning_consumers):
         raise ValueError("Ref2VA conditioning must use output 0")
-    return h3_id, sink
+    primary_consumers = [
+        item for item in conditioning_consumers
+        if item[1].get("class_type") != "ConditioningZeroOut"
+    ]
+    if not primary_consumers:
+        raise ValueError(
+            "Ref2VA conditioning must feed a guider or positive sampler input"
+        )
+    return h3_id, conditioning_consumers
 
 
 def _existing_text_encode(
-    workflow: dict[str, Any], h3_id: str, sink: dict[str, Any]
+    workflow: dict[str, Any],
+    h3_id: str,
+    sinks: list[tuple[str, dict[str, Any], str, tuple[str, int]]],
 ) -> tuple[str, str] | None:
     loaders = {
         str(node_id)
@@ -238,8 +256,13 @@ def _existing_text_encode(
 
     loader_id = next(iter(loaders))
     encoder_id = next(iter(encoders))
-    if _connection(sink["inputs"].get("conditioning")) != (encoder_id, 0):
-        raise ValueError("RefMod Text Encode output is not connected to the Ref2VA guider")
+    if any(
+        _connection(node["inputs"].get(input_name)) != (encoder_id, 0)
+        for _, node, input_name, _ in sinks
+    ):
+        raise ValueError(
+            "RefMod Text Encode output is not connected to every Ref2VA conditioning branch"
+        )
     loader = _node(workflow, loader_id, _LOADER_NODE)
     encoder = _node(workflow, encoder_id, _TEXT_ENCODE_NODE)
     h3_node = _node(workflow, h3_id, _REF2VA_NODE)
@@ -280,7 +303,7 @@ def build_refmod_workflow(
             "mapped assets per shot"
         )
     result = copy.deepcopy(workflow)
-    h3_id, sink = _find_conditioning_path(result)
+    h3_id, sinks = _find_conditioning_path(result)
     h3_node = _node(result, h3_id, _REF2VA_NODE)
     native_reference_inputs = [
         key
@@ -293,8 +316,10 @@ def build_refmod_workflow(
             "The installed H3 RefMod Text Encode cannot map project RefMods "
             "together with native image/motion references; choose one Ref2VA reference path"
         )
-    chain = _existing_text_encode(result, h3_id, sink)
-    if chain is None and _connection(sink["inputs"].get("conditioning")) != (h3_id, 0):
+    chain = _existing_text_encode(result, h3_id, sinks)
+    if chain is None and any(
+        connection != (h3_id, 0) for _, _, _, connection in sinks
+    ):
         raise ValueError(
             "RefMod workflow consumer is not connected to the Ref2VA conditioning node"
         )
@@ -346,5 +371,6 @@ def build_refmod_workflow(
     encoder["inputs"]["clip"] = copy.deepcopy(h3_node["inputs"]["clip"])
     encoder["inputs"]["vae"] = copy.deepcopy(h3_node["inputs"]["vae"])
     h3_node["inputs"]["prompt"] = ""
-    sink["inputs"]["conditioning"] = [encoder_id, 0]
+    for _, sink, input_name, _ in sinks:
+        sink["inputs"][input_name] = [encoder_id, 0]
     return result, [ref["asset_id"] for ref in normalized_refs]

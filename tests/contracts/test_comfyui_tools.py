@@ -866,14 +866,16 @@ class TestCustomWorkflowContract:
 
         tool._client.generate = fake_generate
 
-        result = tool.execute({
+        from tests.h3_prompt_review_test_helpers import reviewed_h3_inputs
+
+        result = tool.execute(reviewed_h3_inputs({
             "prompt": "test",
             "workflow_path": str(workflow_path),
             "output_node": "20",
             "workflow_model": "MiniMax-H3",
             "model_family": "minimax_h3_local",
             "output_path": str(tmp_path / "video.mp4"),
-        })
+        }))
 
         assert result.success is True
         assert seen == {"workflow": workflow, "output_node": "20"}
@@ -1719,6 +1721,21 @@ def _test_refmod(asset_id="hero-wet", index=1):
     }
 
 
+def _reviewed_ref2va_prompt(prompt, labels, reference_inputs=None):
+    from lib.h3_prompt_review import REQUIRED_CHECKS, build_h3_prompt_review, reference_context_sha256
+
+    checks = {
+        name: {"status": "pass", "evidence": f"Verified {name.replace('_', ' ')} against the test shot contract."}
+        for name in REQUIRED_CHECKS
+    }
+    review = build_h3_prompt_review(
+        prompt, "reference_to_video", checks, reference_labels=labels,
+        reference_context_hash=reference_context_sha256(reference_inputs or {}),
+    )
+    assert review["status"] == "pass", review["static_findings"]
+    return review
+
+
 def _write_test_refmod_loader(workspace, ref):
     loader_path = Path(workspace) / "models" / "refmods" / f"{ref['loader_name']}.safetensors"
     loader_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1966,8 +1983,26 @@ def test_custom_h3_graph_without_ref2va_conditioning_is_blocked(tmp_path):
 
     workspace = tmp_path / "comfy"
     _write_test_refmod_loader(workspace, _test_refmod())
+    prompt = """subject_definitions:
+<Subject 1> is the approved courier appearance in <Picture 1>.
+
+summary:
+[reference generation] One continuous H3 reference-to-video take.
+
+retention_analysis:
+<Subject 1> (appears in [Shot 1]): fully_preserved - preserve the approved appearance.
+
+detailed_description:
+[Shot 1] <Subject 1> from <Picture 1> walks through rain and holds at the alley door.
+
+overall_soundscape:
+Rain and distant traffic.
+
+non_diegetic_music:
+N/A"""
     result = tool.execute({
-        "prompt": "<Picture 1> walks through rain.",
+        "prompt": prompt,
+        "h3_prompt_review": _reviewed_ref2va_prompt(prompt, ["<Picture 1>"], {"refmod_assets": [_test_refmod("hero-wet", 1)]}),
         "model_family": "minimax_h3_hyperflow_local",
         "operation": "reference_to_video",
         "workflow_json": json.dumps({
@@ -2000,6 +2035,23 @@ def test_stock_local_h3_custom_ref2v_graph_can_apply_project_refmods(tmp_path):
         return [Path(dest)]
 
     tool._client.generate = generate
+    prompt = """subject_definitions:
+<Subject 1> is the approved hero appearance, referenced by <Picture 1>.
+
+summary:
+[reference generation] One continuous reference-to-video take.
+
+retention_analysis:
+<Subject 1> (appears in [Shot 1]): fully_preserved - preserve approved appearance.
+
+detailed_description:
+[Shot 1] <Subject 1> from <Picture 1> walks slowly through the alley and stops beneath a streetlamp. Keep the camera behind the subject and do not cross the axis.
+
+overall_soundscape:
+Quiet rain and distant traffic.
+
+non_diegetic_music:
+N/A"""
     workflow = {
         "1": {"class_type": "HyperFlowLoader", "inputs": {"unet_name": "local-h3.gguf"}},
         "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": "h3-clip.safetensors"}},
@@ -2009,7 +2061,7 @@ def test_stock_local_h3_custom_ref2v_graph_can_apply_project_refmods(tmp_path):
             "class_type": "MiniMaxH3ReferenceToVideo",
             "inputs": {
                 "clip": ["2", 0], "vae": ["3", 0], "audio_vae": ["4", 0],
-                "prompt": "<Picture 1> walks through the alley.",
+                "prompt": prompt,
                 "width": 960, "height": 544, "length": 73,
             },
         },
@@ -2019,7 +2071,10 @@ def test_stock_local_h3_custom_ref2v_graph_can_apply_project_refmods(tmp_path):
     }
 
     result = tool.execute({
-        "prompt": "<Picture 1> walks through the alley.",
+        "prompt": prompt,
+        "h3_prompt_review": _reviewed_ref2va_prompt(
+            prompt, ["<Picture 1>"], {"refmod_assets": [_test_refmod("hero-wet", 1)]}
+        ),
         "model_family": "minimax_h3_local",
         "operation": "reference_to_video",
         "workflow_json": json.dumps(workflow),
@@ -2090,6 +2145,23 @@ def test_custom_h3_workflow_uploads_native_motion_video_reference(tmp_path):
 
     tool._client.upload_input_file = upload_input_file
     tool._client.generate = generate
+    prompt = """subject_definitions:
+<Video 1> is the approved alley motion reference and controls only movement timing and camera rhythm.
+
+summary:
+[reference generation] One continuous Ref2VA take guided by <Video 1>.
+
+retention_analysis:
+<Video 1> (motion and camera rhythm): weak_reference - keep only the slow movement pace.
+
+detailed_description:
+[Shot 1] Follow the slow forward movement from <Video 1> while preserving the target scene's own characters and setting. No cuts or visible text.
+
+overall_soundscape:
+Quiet rain and distant street ambience.
+
+non_diegetic_music:
+N/A"""
     workflow = {
         "video_ref_loader": {
             "class_type": "LoadVideo",
@@ -2099,7 +2171,8 @@ def test_custom_h3_workflow_uploads_native_motion_video_reference(tmp_path):
     }
 
     result = tool.execute({
-        "prompt": "keep the motion from the reference clip",
+        "prompt": prompt,
+        "h3_prompt_review": _reviewed_ref2va_prompt(prompt, ["<Video 1>"], {"reference_videos": {"motion": str(motion_path)}}),
         "model_family": "minimax_h3_local",
         "operation": "reference_to_video",
         "workflow_json": json.dumps(workflow),

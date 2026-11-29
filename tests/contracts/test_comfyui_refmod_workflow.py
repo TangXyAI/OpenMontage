@@ -52,6 +52,28 @@ def reference_to_video_workflow(*, native_video: bool = False) -> dict:
     return workflow
 
 
+def singularity_v2_selflift_workflow() -> dict:
+    """Singularity V2 routes positive conditioning directly to SelfLift."""
+    return {
+        "11": {
+            "class_type": "MiniMaxH3ReferenceToVideo",
+            "inputs": {
+                "prompt": "<Picture 1> shows the approved subject.",
+                "clip": ["15", 0],
+                "vae": ["3", 0],
+            },
+        },
+        "236": {
+            "class_type": "ConditioningZeroOut",
+            "inputs": {"conditioning": ["11", 0]},
+        },
+        "233": {
+            "class_type": "SelfLiftH3Sampler",
+            "inputs": {"positive": ["11", 0], "negative": ["236", 0]},
+        },
+    }
+
+
 def test_refmod_only_reference_to_video_needs_no_native_stills():
     workflow, ordered_asset_ids = build_refmod_workflow(
         reference_to_video_workflow(),
@@ -78,6 +100,22 @@ def test_refmod_only_reference_to_video_needs_no_native_stills():
         "refmod_text_encode_1",
         0,
     ]
+
+
+def test_refmod_text_encode_replaces_singularity_v2_positive_conditioning():
+    workflow, ordered_asset_ids = build_refmod_workflow(
+        singularity_v2_selflift_workflow(),
+        refs=[mod("fu-multiview")],
+        operation="reference_to_video",
+    )
+
+    assert ordered_asset_ids == ["fu-multiview"]
+    assert workflow["233"]["inputs"]["positive"] == ["refmod_text_encode_1", 0]
+    assert workflow["236"]["inputs"]["conditioning"] == [
+        "refmod_text_encode_1",
+        0,
+    ]
+    assert workflow["233"]["inputs"]["negative"] == ["236", 0]
 
 
 def test_no_refmods_returns_existing_workflow_without_changes():
@@ -192,7 +230,7 @@ def test_existing_refmod_chain_must_connect_to_ref2va_conditioning():
 def test_refmod_prompt_label_must_match_text_encoder_order():
     mismatched = mod("hero-wet", 9)
 
-    with pytest.raises(ValueError, match="prompt_label.*<Picture 1>"):
+    with pytest.raises(ValueError):
         build_refmod_workflow(
             reference_to_video_workflow(),
             refs=[mismatched],

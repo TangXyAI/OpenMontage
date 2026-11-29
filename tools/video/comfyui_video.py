@@ -39,6 +39,11 @@ from tools._comfyui.metadata import (
     workflow_hash,
 )
 from tools._comfyui.h3_contracts import REFMOD_VIDEO_NODE_INPUT_REQUIREMENTS
+from lib.h3_prompt_review import (
+    h3_tool_review_errors,
+    h3_workflow_prompt_findings,
+    is_h3_request,
+)
 from tools.video._shared import probe_output
 
 _WORKFLOWS = Path(__file__).resolve().parent.parent / "_comfyui" / "workflows"
@@ -190,6 +195,10 @@ class ComfyUIVideo(BaseTool):
             "prompt": {
                 "type": "string",
                 "description": "Text prompt for video generation",
+            },
+            "h3_prompt_review": {
+                "type": "object",
+                "description": "Required for MiniMax H3/H3 HyperFlow operations. Hash-bound semantic and structural review report from lib.h3_prompt_review.",
             },
             "operation": {
                 "type": "string",
@@ -788,6 +797,15 @@ class ComfyUIVideo(BaseTool):
             if loader_error:
                 return ToolResult(success=False, error=loader_error)
 
+        # Validate the reviewed prompt before workflow binding can upload any
+        # reference media or construct a generation submission.
+        review_errors = h3_tool_review_errors(self.name, inputs)
+        if review_errors:
+            return ToolResult(
+                success=False,
+                error="MiniMax H3 prompt review blocked generation: " + "; ".join(review_errors),
+            )
+
         operation = inputs.get("operation", "text_to_video")
 
         if not custom_workflow and model_family == "wan2.2" and not resume_id:
@@ -919,6 +937,20 @@ class ComfyUIVideo(BaseTool):
                               inputs, custom_workflow, output_node, operation, workflow, model_family))
             if hyperflow_meta:
                 provenance.update(hyperflow_meta)
+            if (
+                not resume_id
+                and is_h3_request(self.name, inputs)
+                and inputs.get("h3_prompt_review")
+            ):
+                workflow_prompt_errors = h3_workflow_prompt_findings(
+                    workflow, str(inputs.get("prompt") or "")
+                )
+                if workflow_prompt_errors:
+                    raise ComfyUIError(
+                        "MiniMax H3 prompt review blocked generation: "
+                        + "; ".join(workflow_prompt_errors)
+                    )
+                provenance["h3_prompt_review"] = dict(inputs["h3_prompt_review"])
             paths = client.generate(
                 workflow,
                 output_node=output_node,
@@ -938,6 +970,7 @@ class ComfyUIVideo(BaseTool):
                     "prompt": inputs.get("prompt"), "output_node": output_node,
                     "hosted": model_family in partner_nodes and not custom_workflow,
                     "server_url": client.server_url,
+                    "h3_prompt_review": inputs.get("h3_prompt_review"),
                 })
             if exc.prompt_id:
                 error_msg = (
@@ -968,6 +1001,8 @@ class ComfyUIVideo(BaseTool):
             "hosted": resume_context.get("hosted") if resume_id else partner_execution,
             "network_required": resume_context.get("hosted") if resume_id else partner_execution,
         }
+        if is_h3_request(self.name, inputs) and inputs.get("h3_prompt_review"):
+            result_data["h3_prompt_review"] = dict(inputs["h3_prompt_review"])
         if partner_execution:
             result_data.update(
                 {

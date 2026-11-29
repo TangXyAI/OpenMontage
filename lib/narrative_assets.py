@@ -654,6 +654,9 @@ class NarrativeAssets:
                 for key in ("seed", "prompt", "model", "provider"):
                     if key in take["metadata"]:
                         item[key] = take["metadata"][key]
+                prompt_review = take.get("metadata", {}).get("h3_prompt_review")
+                if isinstance(prompt_review, Mapping):
+                    item["h3_prompt_review"] = dict(prompt_review)
                 workflow_provenance = take.get("metadata", {}).get("workflow_provenance")
                 if isinstance(workflow_provenance, Mapping):
                     bindings = workflow_provenance.get("refmod_assets")

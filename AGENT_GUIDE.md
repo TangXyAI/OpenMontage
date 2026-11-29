@@ -683,6 +683,14 @@ Reading order:
 
 **Layer 3 is not optional.** Every generation tool (video, image, TTS, music) has an `agent_skills` field listing its Layer 3 skills. These skills contain provider-specific prompt engineering, parameter tuning, and quality techniques. Read them before writing prompts. The difference between a generic prompt and a skill-informed prompt is the difference between "usable" and "cinematic."
 
+### Local MiniMax H3 RefMod conditioning check
+
+For custom Singularity V2 Ref2VA graphs that use `SelfLiftH3Sampler`, a successful RefMod loader log does **not** prove the references conditioned the generated video. `MiniMaxH3RefModTextEncode` must feed the sampler's `positive` input. If the graph creates a negative branch with `ConditioningZeroOut`, feed that node from the same Text Encode output and keep its output connected to the sampler's `negative` input. If the sampler's `positive` input still points to `MiniMaxH3ReferenceToVideo` after that node's prompt is cleared, stop: the shot can render while ignoring the prompt and RefMods. The graph builder fix is in `tools/_comfyui/refmod_workflow.py`; keep `tests/contracts/test_comfyui_refmod_workflow.py::test_refmod_text_encode_replaces_singularity_v2_positive_conditioning` as its regression test.
+
+### MiniMax H3 prompt authoring and review gates
+
+Before drafting a MiniMax H3/Hailuo 3 prompt, load `skills/creative/minimax-h3-prompt-authoring.md` and carry its drafting directive into the prompt-writing context. After drafting, read `skills/creative/minimax-h3-prompt-review.md`, complete its independent semantic checklist, build the `h3_prompt_review` report with `lib.h3_prompt_review`, and pass it with the exact prompt. Generator tools recompute the prompt hash, reference fingerprint, and structural checks; ComfyUI also verifies that the final bound workflow sends the reviewed prompt to an H3 prompt input. Missing, stale, failed, or unresolved critical reviews block submission. Do not bypass the gate through a provider selector or direct tool call. Resume of an already-submitted ComfyUI job reuses the original review context and does not create a new generation.
+
 Example: Before calling `kling_video`, read its `agent_skills` → `ai-video-gen` → get Kling-specific prompt structure, camera direction syntax, and quality keywords that the model responds to best.
 
 ### Layer 3 skills, by category

@@ -228,6 +228,47 @@ def test_static_navigation_invalid_route_and_active_takes(staged_backlot_server)
             browser.close()
 
 
+def test_scene_video_previews_switch_and_survive_rerender(staged_backlot_server):
+    """Scene preview changes are keyboard accessible and do not select a take."""
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        page = browser.new_page()
+        try:
+            def add_video_candidates(route):
+                response = route.fetch()
+                state = response.json()
+                card = state["storyboard"]["scenes"][0]
+                candidates = [
+                    {"id": f"take:shot-{i}:take-01", "path": f"assets/video/test-{i}.mp4",
+                     "type": "video", "exists": True}
+                    for i in (1, 2)
+                ]
+                card["takes"] = candidates
+                card["visual"] = candidates[-1]
+                route.fulfill(response=response, json=state)
+
+            page.route("**/api/project/the-last-lighthouse/state", add_video_candidates)
+            page.goto(staged_backlot_server + "/p/the-last-lighthouse?static=1", wait_until="networkidle")
+            scene = page.locator(".scene-card").first
+            first = scene.locator(".takes button.tk").first
+            first.click()
+            video = scene.locator(".thumb video")
+            assert video.get_attribute("src").endswith("/assets/video/test-1.mp4")
+            assert video.get_attribute("controls") is not None
+            assert video.evaluate("v => v.muted") is False
+            assert first.get_attribute("aria-pressed") == "true"
+            assert "shot-1" in scene.locator(".preview-label").inner_text()
+            page.locator(".theme-toggle").click()
+            assert scene.locator(".thumb video").get_attribute("src").endswith("/assets/video/test-1.mp4")
+            second = scene.locator(".takes button.tk").nth(1)
+            second.focus()
+            page.keyboard.press("Enter")
+            assert scene.locator(".thumb video").get_attribute("src").endswith("/assets/video/test-2.mp4")
+            assert second.get_attribute("aria-pressed") == "true"
+        finally:
+            browser.close()
+
+
 @pytest.mark.parametrize(
     ("project_id", "_pipeline_type", "stage", "artifact_name", "visible_text"),
     APPROVAL_CASES,

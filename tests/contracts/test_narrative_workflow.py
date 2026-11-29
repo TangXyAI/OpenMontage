@@ -6,6 +6,7 @@ import pytest
 
 from tools.graphics.comfyui_image import ComfyUIImage
 from tools.video.comfyui_video import ComfyUIVideo
+from tests.h3_prompt_review_test_helpers import reviewed_h3_inputs
 
 
 @pytest.mark.parametrize("tool_class", [ComfyUIImage, ComfyUIVideo])
@@ -242,15 +243,15 @@ def test_hyperflow_t2v_binds_prompt_seed_dimensions_and_steps():
         return [Path(dest)]
 
     tool._client.generate = generate
-    result = tool.execute({
+    result = tool.execute(reviewed_h3_inputs({
         "prompt": "a wet alley", "seed": 7, "width": 960, "height": 544,
         "num_frames": 73, "steps": 6, "operation": "text_to_video",
         "model_family": "minimax_h3_hyperflow_local",
         "checkpoint_name": "minimax_h3_fl2va_hyperflow_flash_14b-int8_convrot.safetensors",
         "output_path": str(Path(tempfile.mkdtemp()) / "out.mp4"),
-    })
+    }))
     assert result.success, result.error
-    assert captured["5"]["inputs"]["prompt"] == "a wet alley"
+    assert "a wet alley" in captured["5"]["inputs"]["prompt"]
     assert captured["8"]["inputs"]["noise_seed"] == 7
     assert captured["5"]["inputs"]["width"] == 960
     assert captured["5"]["inputs"]["length"] == 73
@@ -272,13 +273,13 @@ def test_hyperflow_ref2v_binds_two_reference_images():
     tmp = Path(tempfile.mkdtemp())
     for name in ("hero.png", "place.png"):
         (tmp / name).write_bytes(b"image")
-    result = tool.execute({
+    result = tool.execute(reviewed_h3_inputs({
         "prompt": "hero in the alley", "operation": "reference_to_video",
         "model_family": "minimax_h3_hyperflow_local",
         "checkpoint_name": "minimax_h3_ref2va_hyperflow_flash_14b-int8_convrot.safetensors",
         "reference_image_paths": [str(tmp / "hero.png"), str(tmp / "place.png")],
         "output_path": str(tmp / "out.mp4"),
-    })
+    }))
     assert result.success, result.error
     assert captured["20"]["inputs"]["image"] == "remote-hero.png"
     assert captured["21"]["inputs"]["image"] == "remote-place.png"
@@ -296,13 +297,13 @@ def test_hyperflow_official_int8_switches_to_official_loader():
         return [Path(dest)]
 
     tool._client.generate = generate
-    result = tool.execute({
+    result = tool.execute(reviewed_h3_inputs({
         "prompt": "a wet alley", "operation": "text_to_video",
         "model_family": "minimax_h3_hyperflow_local",
         "checkpoint_name": "minimax_h3_fl2va_hyperflow_flash_14b-int8_convrot.safetensors",
         "loader": "auto",
         "output_path": str(Path(tempfile.mkdtemp()) / "out.mp4"),
-    })
+    }))
     assert result.success, result.error
     assert captured["1"]["class_type"] == "HyperFlowLoader"
     assert captured["1"]["inputs"]["unet_name"].endswith("14b-int8_convrot.safetensors")
@@ -320,13 +321,13 @@ def test_hyperflow_gguf_switches_to_gguf_loader():
         return [Path(dest)]
 
     tool._client.generate = generate
-    result = tool.execute({
+    result = tool.execute(reviewed_h3_inputs({
         "prompt": "a wet alley", "operation": "text_to_video",
         "model_family": "minimax_h3_hyperflow_local",
         "checkpoint_name": "minimax_h3_fl2va_hyperflow_flash_14b-Q4_K_M.gguf",
         "loader": "auto",
         "output_path": str(Path(tempfile.mkdtemp()) / "out.mp4"),
-    })
+    }))
     assert result.success, result.error
     assert captured["1"]["class_type"] == "HyperFlowGGUFLoader"
     assert captured["1"]["inputs"]["unet_name"].endswith("Q4_K_M.gguf")

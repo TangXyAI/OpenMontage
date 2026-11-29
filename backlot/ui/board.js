@@ -19,6 +19,8 @@ let selectedStage = null;   // stage drawer open for this stage name
 let activeRender = 0;
 let replay = null;          // {t0, t1, t, playing} — replay mode when non-null
 let firstPaint = true;
+// Preview choices are local to this page; they never approve a production take.
+const scenePreviews = new Map();
 
 function applyTheme(theme) {
   currentTheme = theme === "light" ? "light" : "dark";
@@ -673,6 +675,10 @@ function sceneLabel(id) {
 }
 
 function sceneCard(s, card) {
+  const previewPath = scenePreviews.get(card.id);
+  const selectedPreview = card.takes.find((take) => take.path === previewPath);
+  if (selectedPreview) card = { ...card, visual: selectedPreview };
+  else if (previewPath) scenePreviews.delete(card.id);
   const dur = card.duration_seconds;
   const width = Math.max(132, Math.min(300, 70 + (dur || 3) * 26));
   const wrap = el("div", { class: "scene-card", style: `width:${width}px` });
@@ -699,13 +705,8 @@ function sceneCard(s, card) {
       v.quality_score != null ? `q ${v.quality_score}` : null].filter(Boolean).join(" · ");
     if (v.type === "video") {
       thumb = el("div", { class: "thumb approved" },
-        el("video", { src: mediaURL(s.project_id, v.path), muted: "", preload: "metadata", playsinline: "" }),
-        el("span", { class: "play" }, "▶"),
+        el("video", { src: mediaURL(s.project_id, v.path), controls: "", preload: "metadata", playsinline: "", "aria-label": "Selected video preview" }),
         badge ? el("span", { class: "badge" }, badge) : null);
-      thumb.onclick = () => {
-        const vid = thumb.querySelector("video");
-        if (vid.paused) vid.play(); else vid.pause();
-      };
     } else {
       const img = el("img", { src: thumbURL(s.project_id, v.path, 640), loading: "lazy", alt: "" });
       // A thumbnail that fails to load must never show a broken-image icon —
@@ -752,6 +753,11 @@ function sceneCard(s, card) {
         el("div", { class: "spec-shot" }, [card.framing, card.movement].filter(Boolean).join(" · ").slice(0, 70))));
   }
   wrap.append(thumb);
+  if (card.visual && card.takes.length > 1) {
+    const idParts = String(card.visual.id || "").split(":");
+    const label = idParts[0] === "take" && idParts[1] ? idParts[1] : (card.visual.id || card.visual.path.split("/").pop());
+    wrap.append(el("div", { class: "preview-label" }, `PREVIEW · ${label}`));
+  }
 
   // shot language chips
   const sl = card.shot_language;
@@ -771,8 +777,13 @@ function sceneCard(s, card) {
         || (t.path && t.path === card.visual.path)
         || (t.id && t.id === card.visual.id)
       );
-      const tk = el("span", { class: `tk${isActive ? " active" : ""}`, title: `take ${i + 1}` });
+      const label = t.id || `Take ${i + 1}`;
+      const tk = el("button", { type: "button", class: `tk${isActive ? " active" : ""}`, title: label,
+        "aria-label": `Preview ${label}`, "aria-pressed": isActive ? "true" : "false",
+        onclick: () => { scenePreviews.set(card.id, t.path); wrap.replaceWith(sceneCard(s, card)); } });
       if (t.exists && t.type === "image") tk.append(el("img", { src: thumbURL(s.project_id, t.path, 320), loading: "lazy", alt: "" }));
+      if (t.exists && t.type === "video") tk.append(el("video", { src: mediaURL(s.project_id, t.path), preload: "metadata", muted: "", playsinline: "", "aria-hidden": "true", tabindex: "-1" }));
+      tk.append(el("span", { class: "tk-number", "aria-hidden": "true" }, String(i + 1)));
       takes.append(tk);
     });
     takes.append(el("span", { class: "tk-label" }, `${card.takes.length} TAKES`));

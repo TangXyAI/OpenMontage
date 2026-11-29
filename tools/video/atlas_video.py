@@ -21,6 +21,7 @@ from tools.base_tool import (
     ToolStatus,
     ToolTier,
 )
+from lib.h3_prompt_review import h3_tool_review_errors
 
 _DEFAULT_MODEL = "bytedance/seedance-2.5/text-to-video"
 _DEFAULT_COST_PER_SECOND = 0.10
@@ -93,6 +94,10 @@ class AtlasVideo(BaseTool):
         "required": ["prompt"],
         "properties": {
             "prompt": {"type": "string"},
+            "h3_prompt_review": {
+                "type": "object",
+                "description": "Required when model is MiniMax H3; hash-bound OpenMontage H3 prompt review.",
+            },
             "model": {
                 "type": "string",
                 "default": _DEFAULT_MODEL,
@@ -352,6 +357,12 @@ class AtlasVideo(BaseTool):
         return resolved
 
     def execute(self, inputs: dict[str, Any]) -> ToolResult:
+        review_errors = h3_tool_review_errors(self.name, inputs)
+        if review_errors:
+            return ToolResult(
+                success=False,
+                error="MiniMax H3 prompt review blocked generation: " + "; ".join(review_errors),
+            )
         api_key = atlas_client.get_api_key()
         if not api_key:
             return ToolResult(success=False, error="ATLASCLOUD_API_KEY not set. " + self.install_instructions)
@@ -390,6 +401,7 @@ class AtlasVideo(BaseTool):
                 "operation": operation, "output": str(output_path), "output_path": str(output_path),
                 "prediction_id": prediction_id, "source_url": data["outputs"][0],
                 "format": output_path.suffix.lstrip("."), "request_params": payload, **probed,
+                **({"h3_prompt_review": dict(inputs["h3_prompt_review"])} if str(inputs.get("model", "")).startswith("minimax/h3/") else {}),
             },
             artifacts=[str(output_path)], cost_usd=self.estimate_cost(cost_inputs),
             duration_seconds=round(time.time() - started, 2), model=model,

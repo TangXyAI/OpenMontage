@@ -19,6 +19,7 @@ from tools.base_tool import (
     ToolStatus,
     ToolTier,
 )
+from lib.h3_prompt_review import h3_tool_review_errors
 
 
 class MiniMaxFalVideo(BaseTool):
@@ -58,6 +59,10 @@ class MiniMaxFalVideo(BaseTool):
         "required": ["prompt"],
         "properties": {
             "prompt": {"type": "string"},
+            "h3_prompt_review": {
+                "type": "object",
+                "description": "Required before all MiniMax H3 submissions; must match the exact prompt hash.",
+            },
             "operation": {
                 "type": "string",
                 "enum": ["text_to_video", "image_to_video", "reference_to_video"],
@@ -101,6 +106,12 @@ class MiniMaxFalVideo(BaseTool):
         return 120.0
 
     def execute(self, inputs: dict[str, Any]) -> ToolResult:
+        review_errors = h3_tool_review_errors(self.name, inputs)
+        if review_errors:
+            return ToolResult(
+                success=False,
+                error="MiniMax H3 prompt review blocked generation: " + "; ".join(review_errors),
+            )
         api_key = self._api_key()
         if not api_key:
             return ToolResult(
@@ -192,6 +203,7 @@ class MiniMaxFalVideo(BaseTool):
                 "model": endpoint,
                 "operation": operation,
                 "output": str(output_path),
+                "h3_prompt_review": dict(inputs["h3_prompt_review"]),
                 **probe_output(output_path),
             },
             artifacts=[str(output_path)],

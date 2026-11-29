@@ -54,6 +54,32 @@ def _h3_success_task(task_id="task-h3"):
     }
 
 
+def _h3_prompt_review(prompt: str, operation: str, reference_labels=(), reference_inputs=None):
+    from lib.h3_prompt_review import REQUIRED_CHECKS, build_h3_prompt_review, reference_context_sha256
+
+    checks = {
+        name: {
+            "status": "pass",
+            "evidence": f"Test fixture reviewed {name.replace('_', ' ')} against the prompt contract.",
+        }
+        for name in REQUIRED_CHECKS
+    }
+    report = build_h3_prompt_review(
+        prompt, operation, checks, reference_labels=list(reference_labels),
+        reference_context_hash=reference_context_sha256(reference_inputs or {}),
+    )
+    assert report["status"] == "pass", report["static_findings"]
+    return report
+
+
+def _h3_base_prompt(description: str) -> str:
+    return (
+        "integrated_multimodal_description: [Shot 1] " + description + "\n\n"
+        "overall_soundscape: Quiet room tone and light environmental sound.\n\n"
+        "non_diegetic_music: N/A"
+    )
+
+
 def test_minimax_video_is_discovered_as_direct_provider():
     from tools.tool_registry import ToolRegistry
     from tools.video.minimax_video import DEFAULT_MODEL, MODELS
@@ -132,9 +158,11 @@ def test_minimax_h3_text_to_video_v2_contract(monkeypatch, tmp_path):
     monkeypatch.setattr(requests, "get", fake_get)
 
     output_path = tmp_path / "h3.mp4"
+    prompt = _h3_base_prompt("A calm product shot uses a slow physical dolly-in on the bottle.")
     result = MiniMaxVideo().execute(
         {
-            "prompt": "A calm product shot, slow dolly-in",
+            "prompt": prompt,
+            "h3_prompt_review": _h3_prompt_review(prompt, "text_to_video"),
             "output_path": str(output_path),
         }
     )
@@ -145,7 +173,7 @@ def test_minimax_h3_text_to_video_v2_contract(monkeypatch, tmp_path):
     assert calls["post_payload"] == {
         "model": "MiniMax-H3",
         "content": [
-            {"type": "text", "text": "A calm product shot, slow dolly-in"},
+            {"type": "text", "text": prompt},
         ],
         "resolution": "2K",
         "duration": 5,
@@ -184,9 +212,34 @@ def test_minimax_h3_reference_content_and_cn_watermark(monkeypatch, tmp_path):
     monkeypatch.setattr(requests, "post", fake_post)
     monkeypatch.setattr(requests, "get", fake_get)
 
+    prompt = """subject_definitions:
+<Subject 1> is a performer from <Picture 1>.
+<Video 1> is the motion reference for the camera rhythm.
+<Audio 1> is a voice timbre reference only.
+
+summary:
+[reference generation + audio reference] One short reference-conditioned shot.
+
+retention_analysis:
+<Subject 1> (appears in [Shot 1]): fully_preserved - keep face and wardrobe.
+<Video 1> (camera rhythm): weak_reference - use only its gentle pacing.
+<Audio 1>: reference - use only its vocal tone.
+
+detailed_description:
+[Shot 1] <Subject 1> from <Picture 1> holds a calm pose while the camera follows the gentle rhythm of <Video 1>. No visible text. The voice timbre from <Audio 1> informs delivery only.
+
+overall_soundscape:
+Quiet room tone.
+
+non_diegetic_music:
+N/A"""
     result = MiniMaxVideo().execute(
         {
-            "prompt": "Keep the character and camera rhythm consistent",
+            "prompt": prompt,
+            "h3_prompt_review": _h3_prompt_review(
+                prompt, "reference_to_video", ["<Picture 1>", "<Video 1>", "<Audio 1>"],
+                {"reference_image_urls": ["https://cdn.example/reference.png"], "reference_video_url": "https://cdn.example/reference.mp4", "reference_audio_urls": ["https://cdn.example/reference.wav"]},
+            ),
             "operation": "reference_to_video",
             "reference_image_urls": ["https://cdn.example/reference.png"],
             "reference_video_url": "https://cdn.example/reference.mp4",
@@ -216,25 +269,25 @@ def test_minimax_h3_validates_frame_and_audio_rules(monkeypatch):
     monkeypatch.setenv("MINIMAX_API_KEY", "test-minimax-key")
     tool = MiniMaxVideo()
 
-    missing_last = tool.execute(
+    _, missing_last_error = tool._build_v2_payload(
         {
             "prompt": "Transition between these frames",
             "operation": "first_last_frame_to_video",
             "first_frame_image": "https://cdn.example/first.png",
-        }
+        },
+        tool._base_url(),
     )
-    assert not missing_last.success
-    assert "last_frame_image" in missing_last.error
+    assert "last_frame_image" in missing_last_error
 
-    audio_only = tool.execute(
+    _, audio_only_error = tool._build_v2_payload(
         {
             "prompt": "Follow this rhythm",
             "operation": "reference_to_video",
             "reference_audio_urls": ["https://cdn.example/reference.wav"],
-        }
+        },
+        tool._base_url(),
     )
-    assert not audio_only.success
-    assert "requires at least one reference image or video" in audio_only.error
+    assert "requires at least one reference image or video" in audio_only_error
 
 
 def test_minimax_h3_normalizes_selector_duration_and_first_last_frames(monkeypatch):
@@ -424,9 +477,17 @@ def test_video_selector_routes_reference_image_to_minimax_h3(monkeypatch, tmp_pa
         lambda _inputs, _candidates, _context: (tool, None),
     )
 
+    prompt = """For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.
+
+integrated_multimodal_description: [Shot 1] The approved person from <Picture 1> looks toward the window and holds still.
+
+overall_soundscape: Quiet room tone.
+
+non_diegetic_music: N/A"""
     result = selector.execute(
         {
-            "prompt": "A calm product shot",
+            "prompt": prompt,
+            "h3_prompt_review": _h3_prompt_review(prompt, "image_to_video", ["<Picture 1>"], {"reference_image_path": str(tmp_path / "reference.png")}),
             "operation": "image_to_video",
             "reference_image_path": str(tmp_path / "reference.png"),
             "output_path": str(tmp_path / "selector.mp4"),
@@ -496,8 +557,12 @@ def test_polling_timeout_is_bounded_and_preserves_task_id(monkeypatch, model):
 
     monkeypatch.setattr(minimax_module, "time", _ExpiredClock())
 
+    prompt = _h3_base_prompt("A camera moves slowly toward the subject.") if model == "MiniMax-H3" else "A camera move"
+    inputs = {"prompt": prompt, "model": model, "timeout_seconds": 1}
+    if model == "MiniMax-H3":
+        inputs["h3_prompt_review"] = _h3_prompt_review(prompt, "text_to_video")
     result = MiniMaxVideo().execute(
-        {"prompt": "A camera move", "model": model, "timeout_seconds": 1}
+        inputs
     )
 
     assert not result.success

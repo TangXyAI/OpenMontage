@@ -50,6 +50,34 @@ def _catalog_with_selected_shot(root, *, shot_id="s01-sh01", scene_id="s01", tak
     return catalog
 
 
+def test_selected_take_manifest_preserves_h3_prompt_review(tmp_path):
+    from lib.h3_prompt_review import REQUIRED_CHECKS, build_h3_prompt_review
+    from schemas.artifacts import validate_artifact
+
+    _write_media(tmp_path, "assets/video/h3.mp4")
+    prompt = (
+        "integrated_multimodal_description: [Shot 1] A car stops outside a mansion.\n"
+        "overall_soundscape: Quiet engine and rain.\n"
+        "non_diegetic_music: N/A"
+    )
+    checks = {
+        name: {"status": "pass", "evidence": f"Reviewed {name} against the approved shot spec."}
+        for name in REQUIRED_CHECKS
+    }
+    review = build_h3_prompt_review(prompt, "text_to_video", checks, reference_labels=[])
+    catalog = NarrativeAssets(tmp_path)
+    catalog.register_shot("s01-sh01", "s01")
+    catalog.add_take(
+        "s01-sh01", "h3-v1", "assets/video/h3.mp4", 6.0,
+        {"prompt": prompt, "h3_prompt_review": review},
+    )
+    catalog.select_take("s01-sh01", "h3-v1")
+
+    manifest = catalog.asset_manifest()
+    validate_artifact("asset_manifest", manifest)
+    assert manifest["assets"][0]["h3_prompt_review"] == review
+
+
 def test_character_sheet_requires_five_distinct_existing_images(tmp_path):
     paths = []
     for name in (

@@ -22,6 +22,24 @@
           "source_tool": { "type": "string" },
           "scene_id": { "type": "string" },
           "prompt": { "type": "string", "description": "Generation prompt if AI-generated" },
+          "h3_prompt_review": {
+            "type": "object",
+            "required": ["version", "status", "operation", "prompt_sha256", "reference_labels", "reference_context_sha256", "reviewer", "static_findings", "checks", "findings"],
+            "properties": {
+              "version": {"type": "string", "const": "1.0"},
+              "status": {"type": "string", "const": "pass"},
+              "operation": {"type": "string"},
+              "prompt_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "reference_labels": {"type": "array", "items": {"type": "string"}},
+              "reference_context_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "reviewer": {"type": "string", "minLength": 1},
+              "static_findings": {"type": "array", "maxItems": 0},
+              "checks": {"type": "object", "minProperties": 9},
+              "findings": {"type": "array"}
+            },
+            "additionalProperties": true,
+            "description": "Prompt review report tied to this exact selected H3 prompt."
+          },
           "seed": { "type": "integer", "description": "Seed if applicable" },
           "model": { "type": "string", "description": "Model used for generation" },
           "cost_usd": { "type": "number", "minimum": 0 },

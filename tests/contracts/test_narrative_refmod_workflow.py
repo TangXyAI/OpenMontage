@@ -15,6 +15,7 @@ from tools._comfyui.client import ComfyUIClient as RealComfyUIClient
 from tools.base_tool import ToolResult
 from tools.video.comfyui_refmod import ComfyUIRefMod
 from tools.video.comfyui_video import ComfyUIVideo
+from tests.h3_prompt_review_test_helpers import reviewed_h3_inputs
 
 
 SERVER_URL = "http://127.0.0.1:8290"
@@ -222,8 +223,7 @@ def _run_pilot(project: Path, workspace: Path, monkeypatch):
     shot_refmods = refreshed.refmods_for_shot(
         "s01-sh01", comfyui_workspace=workspace
     )
-    result = video_tool.execute(
-        {
+    inputs = reviewed_h3_inputs({
             "prompt": "<Picture 1> crosses <Picture 2> in falling rain.",
             "model_family": "minimax_h3_hyperflow_local",
             "operation": "reference_to_video",
@@ -234,8 +234,8 @@ def _run_pilot(project: Path, workspace: Path, monkeypatch):
             "comfyui_workspace": str(workspace),
             "seed": 12,
             "output_path": str(project / "assets" / "video" / "s01-sh01-take-01.mp4"),
-        }
-    )
+        })
+    result = video_tool.execute(inputs)
     if result.success:
         take_path = project / "assets" / "video" / "s01-sh01-take-01.mp4"
         take_path.parent.mkdir(parents=True, exist_ok=True)
@@ -345,8 +345,7 @@ def test_fl2va_keyframes_do_not_receive_refmods(tmp_path, monkeypatch):
     first.write_bytes(b"first")
     last.write_bytes(b"last")
 
-    result = ComfyUIVideo().execute(
-        {
+    result = ComfyUIVideo().execute(reviewed_h3_inputs({
             "prompt": "A runner moves from the doorway to the window.",
             "model_family": "minimax_h3_hyperflow_local",
             "operation": "first_last_frame_to_video",
@@ -357,8 +356,7 @@ def test_fl2va_keyframes_do_not_receive_refmods(tmp_path, monkeypatch):
             "server_url": SERVER_URL,
             "seed": 13,
             "output_path": str(tmp_path / "flf.mp4"),
-        }
-    )
+        }))
 
     assert result.success, result.error
     assert result.data["operation"] == "first_last_frame_to_video"
@@ -369,16 +367,14 @@ def test_hosted_h3_keeps_native_provider_path(tmp_path, monkeypatch):
     _patch_video_client(monkeypatch)
     RecordingComfyUIClient.workspace = tmp_path
 
-    result = ComfyUIVideo().execute(
-        {
+    result = ComfyUIVideo().execute(reviewed_h3_inputs({
             "prompt": "a rain-soaked alley",
             "model_family": "minimax_h3_api",
             "operation": "text_to_video",
             "server_url": SERVER_URL,
             "seed": 14,
             "output_path": str(tmp_path / "hosted.mp4"),
-        }
-    )
+        }))
 
     assert result.success, result.error
     assert result.data["hosted"] is True
@@ -407,8 +403,7 @@ def test_local_h3_refmod_blocks_when_selected_checkpoint_is_missing(
     loader_path.write_bytes(b"approved-mod")
     approved_hash = hashlib.sha256(b"approved-mod").hexdigest()
 
-    result = ComfyUIVideo().execute(
-        {
+    result = ComfyUIVideo().execute(reviewed_h3_inputs({
             "prompt": "<Picture 1> crosses the room.",
             "model_family": "minimax_h3_hyperflow_local",
             "operation": "reference_to_video",
@@ -427,8 +422,7 @@ def test_local_h3_refmod_blocks_when_selected_checkpoint_is_missing(
             "comfyui_workspace": str(workspace),
             "seed": 21,
             "output_path": str(tmp_path / "missing-stack.mp4"),
-        }
-    )
+        }))
 
     assert not result.success
     assert "minimax_h3_ref2va_hyperflow_flash_14b-Q4_K_M.gguf" in result.error

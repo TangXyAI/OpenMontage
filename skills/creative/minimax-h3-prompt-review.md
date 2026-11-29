@@ -1,0 +1,74 @@
+---
+name: minimax-h3-prompt-review
+description: "Use before every MiniMax H3 video submission to review prompt structure, references, dialogue/audio placement, timeline, camera, action states, visible-text policy, and contradictions."
+---
+
+# MiniMax H3 Prompt Review
+
+Every H3 video prompt must be reviewed against the source brief, shot spec, exact loaded references, operation, and requested duration before generation. The tool gate requires a review report whose SHA-256 matches the exact prompt string submitted.
+
+## Review sequence
+
+1. Identify the exact H3 operation: T2VA, I2VA, FL2VA, or Ref2VA.
+2. Run `lib.h3_prompt_review.static_prompt_findings(prompt, operation, expected_reference_labels)` and fix every returned issue. The check enforces the operation's field order, `[Shot 1]` opening, sequential shot numbers and cut-time syntax, dialogue field/tag placement, speaker ID/language tag, quoted CJK screen text, reference labels and unresolved placeholders. Do not rewrite only after constructing the review record; the report is bound to exact prompt bytes.
+3. Compare references with the shot's physical geography. For every `<Picture N>`, `<Video N>`, or `<Audio N>`, state its role and verify that the source images do not describe conflicting spaces, wardrobes, times, or prop states. If a reference image is a contact sheet, identify the exact panel used. For native ComfyUI R2V, verify that motion videos are prepared at 24 fps, image/video/audio labels follow loader order, linked video audio is mapped separately, and audio references guide timbre or sound rather than inventing dialogue. For project RefMods, use the actual `prompt_labels` returned by `catalog.refmods_for_shot()` in loader order.
+4. Review the prompt semantics against the shot spec:
+   - subject identity and wardrobe are anchored to the approved asset;
+   - scene geometry and camera viewpoint agree with the location map and all references;
+   - action has an observable start, sequence, and end state;
+   - camera movement is mechanically possible; when meaningful, specify motion type, amplitude and speed in natural prose;
+   - every speaker keeps a stable `(S1)` ID across shots; the ID, action and delivery stay outside `<d>`, while the tag contains the language and exact user-provided words and punctuation;
+   - voiceover uses `says in an off-screen voiceover` and confirms closed lips; dialogue continuing over a cut uses `<scenetrans>`, while truncated speech uses `<cutoff>`;
+   - dialogue, singing and diegetic music stay in the shot description; `overall_soundscape` holds ambient, physical and non-verbal sounds, while `non_diegetic_music` holds audience-only score;
+   - every visible sign, label, subtitle or other writing is quoted with English double quotes and preserves the original text and punctuation; dialogue and lyrics use their original language only inside `<d>`;
+   - do not use negative prompt lists to name unwanted content. For caption-free dialogue visuals, do not rely on `no subtitles`; prefer a dialogue-free visual prompt plus separately reviewed audio, then inspect a pilot;
+   - shot cuts use sequential `[Shot N]` headers, no timestamp on `[Shot 1]`, and strictly increasing `At MM:SS.mmm, the camera cuts to...` times; confirm every cut time is inside the requested duration;
+   - for ComfyUI H3, confirm `length` is interpreted as frames at 24 fps and aligns to the workflow's `17k+5` requirement; keep each generation segment within 15 seconds;
+   - `overall_soundscape` is one paragraph of 1–4 English sentences for ambience, physical sound and non-verbal human sound; `N/A` means complete silence. `non_diegetic_music` is 1–3 English sentences for audience-only score, or `N/A` when there is no score;
+   - no instruction conflicts with an approved reference, prop state, duration, one-take requirement, or no-cut instruction.
+5. Record one evidence sentence for each key in `REQUIRED_CHECKS`. Use `not_applicable` only with a reason. Any unresolved critical issue or unresolved suggestion means `status: revise`; do not call the generator.
+6. Build the report with `build_h3_prompt_review()` and `reference_context_sha256(inputs)`. Pass that report as `h3_prompt_review` to the generation tool. The tool recomputes the prompt hash, reference-content fingerprint and static checks; changing the prompt or a loaded reference invalidates the report.
+   For custom ComfyUI workflows, bind the final prompt to an H3 prompt input. Immediately before generation, OpenMontage confirms the post-binding workflow contains that exact reviewed prompt on a MiniMax/Hailuo/H3 node; a stale hard-coded workflow prompt is rejected.
+7. After generation, inspect first, quarter, middle, three-quarter, and final frames and play the complete video with audio. Record findings against the exact output path before selecting a take.
+
+Example report creation after completing the semantic review:
+
+```python
+from lib.h3_prompt_review import REQUIRED_CHECKS, build_h3_prompt_review, reference_context_sha256
+
+checks = {
+    name: {"status": "pass", "evidence": "Specific evidence from the shot spec and prompt."}
+    for name in REQUIRED_CHECKS
+}
+review = build_h3_prompt_review(
+    prompt,
+    operation,
+    checks,
+    reference_labels=expected_reference_labels,
+    reference_context_hash=reference_context_sha256(inputs),
+)
+if review["status"] != "pass":
+    raise ValueError(review["static_findings"])
+inputs["h3_prompt_review"] = review
+```
+
+The helper does not invent semantic evidence; replace the placeholder evidence with concrete observations before generation.
+
+## Report contents
+
+`h3_prompt_review` carries `version`, `status`, `operation`, `prompt_sha256`, `reference_labels`, `reference_context_sha256`, `reviewer`, `static_findings`, `checks`, and `findings`. The context fingerprint binds the review to the source images/RefMods, not just their numbered labels. The required semantic check keys are:
+
+`mode_and_duration`, `subject_and_identity`, `references_and_labels`, `scene_geometry`, `action_and_state`, `framing_and_camera`, `dialogue_and_audio`, `visible_text_and_overlays`, `constraints_and_contradictions`.
+
+## Project evidence and prevention rules
+
+- A “no subtitles” phrase did not prevent visible Chinese captions on project H3 clips that also included spoken lines. ComfyUI's H3 guide also warns that negative lists can introduce the unwanted concept. For caption-free visuals, keep the visual prompt dialogue-free, add separately reviewed audio after visual approval, and inspect a pilot before batching.
+- Multiple Mods that describe incompatible views can be fused into a physically inconsistent scene. Use one approved composition anchor for a complex establishing view or separate the viewpoints into cuts.
+- A prop-only reference does not establish an interaction state. For hand/prop inserts, reference the handwear and prop together and state the exact start/end states.
+- Repeating “no jewelry” in text did not prevent an unapproved bracelet in one character close-up. Keep unnecessary wrists out of frame and inspect all sampled frames.
+
+## References
+
+- [ComfyUI MiniMax H3 Prompt Guide](https://docs.comfy.org/zh/tutorials/video/minimax/minimax-h3-prompt-guide) — ComfyUI-specific timing, dialogue, screen-text, audio, and R2V workflow practices.
+- [MiniMax H3 Base Prompt Guide](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/docs/VIDEO_PROMPT_WRITING_GUIDE_base_en.md) — upstream T2VA/I2VA/FL2VA prompt format and shared shot, camera, dialogue, and audio conventions.
+- [MiniMax H3 Full-Reference Guide](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/docs/VIDEO_PROMPT_WRITING_GUIDE_ref_en.md) — upstream Ref2VA fields, label definitions, and retention analysis.

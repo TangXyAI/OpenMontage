@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import requests
+from tests.h3_prompt_review_test_helpers import reviewed_h3_inputs
 
 
 class _Response:
@@ -144,13 +145,11 @@ def test_fal_gemini_omni_and_minimax_h3_are_discovered_and_submit(
     }
 
     calls = _queue_mocks(monkeypatch)
-    minimax = MiniMaxFalVideo().execute(
-        {
+    minimax = MiniMaxFalVideo().execute(reviewed_h3_inputs({
             "prompt": "A dolly shot",
             "duration": 15,
             "output_path": str(tmp_path / "h3.mp4"),
-        }
-    )
+        }))
     assert minimax.success, minimax.error
     assert calls["posts"][0][0].endswith("/fal-ai/minimax/hailuo-03/text-to-video")
 
@@ -178,14 +177,15 @@ def test_runway_supports_all_three_current_model_identifiers(monkeypatch, tmp_pa
         ("gemini_omni_flash", 10),
         ("hailuo3", 15),
     ):
-        result = RunwayVideo().execute(
-            {
+        inputs = {
                 "prompt": "A cinematic shot",
                 "model": model,
                 "duration": duration,
                 "output_path": str(tmp_path / f"{model}.mp4"),
             }
-        )
+        if model == "hailuo3":
+            inputs = reviewed_h3_inputs(inputs)
+        result = RunwayVideo().execute(inputs)
         assert result.success, result.error
         assert calls["posts"][-1][1]["model"] == model
 
@@ -233,8 +233,7 @@ def test_runway_uses_each_models_official_request_shape(monkeypatch, tmp_path):
     assert payload["referenceAudio"] == [{"type": "audio", "uri": "https://audio"}]
     assert "resolution" not in payload
 
-    result = tool.execute(
-        {
+    result = tool.execute(reviewed_h3_inputs({
             "prompt": "Restyle the motion",
             "model": "hailuo3",
             "operation": "video_to_video",
@@ -243,8 +242,7 @@ def test_runway_uses_each_models_official_request_shape(monkeypatch, tmp_path):
             "video_url": "https://source",
             "reference_image_urls": ["https://image"],
             "output_path": str(tmp_path / "hailuo.mp4"),
-        }
-    )
+        }))
     assert result.success, result.error
     payload = calls["posts"][-1][1]
     assert payload["promptVideo"] == "https://source"

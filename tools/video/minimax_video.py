@@ -24,6 +24,7 @@ from tools.base_tool import (
     ToolStatus,
     ToolTier,
 )
+from lib.h3_prompt_review import h3_tool_review_errors
 
 REGION_BASE_URLS = {
     "global": "https://api.minimax.io",
@@ -109,6 +110,10 @@ class MiniMaxVideo(BaseTool):
         "required": [],
         "properties": {
             "prompt": {"type": "string", "maxLength": 7000},
+            "h3_prompt_review": {
+                "type": "object",
+                "description": "Required for MiniMax-H3. Hash-bound report from the OpenMontage H3 prompt-review gate.",
+            },
             "operation": {
                 "type": "string",
                 "enum": [
@@ -454,6 +459,12 @@ class MiniMaxVideo(BaseTool):
         return payload, None
 
     def execute(self, inputs: dict[str, Any]) -> ToolResult:
+        review_errors = h3_tool_review_errors(self.name, inputs)
+        if review_errors:
+            return ToolResult(
+                success=False,
+                error="MiniMax H3 prompt review blocked generation: " + "; ".join(review_errors),
+            )
         api_key = self._get_api_key()
         if not api_key:
             return ToolResult(
@@ -648,6 +659,8 @@ class MiniMaxVideo(BaseTool):
             "prompt": inputs.get("prompt", ""),
             "output": str(output_path),
         }
+        if model == "MiniMax-H3" and inputs.get("h3_prompt_review"):
+            data["h3_prompt_review"] = dict(inputs["h3_prompt_review"])
         if file_id:
             data["file_id"] = file_id
         if task_data:

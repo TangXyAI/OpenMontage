@@ -23,6 +23,7 @@ from tools.base_tool import (
     ToolStatus,
     ToolTier,
 )
+from lib.h3_prompt_review import h3_tool_review_errors
 
 _LEGACY_RATIO_MAP = {
     "16:9": "1280:720",
@@ -138,6 +139,10 @@ class RunwayVideo(BaseTool):
         "required": ["prompt"],
         "properties": {
             "prompt": {"type": "string"},
+            "h3_prompt_review": {
+                "type": "object",
+                "description": "Required when model=hailuo3; hash-bound OpenMontage H3 prompt review.",
+            },
             "operation": {
                 "type": "string",
                 "enum": ["text_to_video", "image_to_video", "video_to_video"],
@@ -237,6 +242,12 @@ class RunwayVideo(BaseTool):
         return _RUNTIME_SECONDS.get(model, 30.0)
 
     def execute(self, inputs: dict[str, Any]) -> ToolResult:
+        review_errors = h3_tool_review_errors(self.name, inputs)
+        if review_errors:
+            return ToolResult(
+                success=False,
+                error="MiniMax H3 prompt review blocked generation: " + "; ".join(review_errors),
+            )
         api_key = self._get_api_key()
         if not api_key:
             return ToolResult(
@@ -468,6 +479,7 @@ class RunwayVideo(BaseTool):
                 "output_path": str(output_path),
                 "task_id": task_id,
                 "format": "mp4",
+                **({"h3_prompt_review": dict(inputs["h3_prompt_review"])} if model == "hailuo3" else {}),
                 **probed,
             },
             artifacts=[str(output_path)],

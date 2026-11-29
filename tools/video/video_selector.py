@@ -85,6 +85,10 @@ class VideoSelector(BaseTool):
                 "description": "Required API host, e.g. fal.ai, atlascloud, replicate.",
             },
             "prompt": {"type": "string"},
+            "h3_prompt_review": {
+                "type": "object",
+                "description": "Required by MiniMax H3 routes; pass the hash-bound review report through unchanged.",
+            },
             "preferred_provider": {
                 "type": "string",
                 "description": "Provider name or 'auto'. Valid values are discovered at runtime from the registry.",
