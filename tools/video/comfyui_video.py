@@ -40,6 +40,7 @@ from tools._comfyui.metadata import (
 )
 from tools._comfyui.h3_contracts import REFMOD_VIDEO_NODE_INPUT_REQUIREMENTS
 from lib.h3_prompt_review import (
+    effective_frame_count,
     h3_tool_review_errors,
     h3_workflow_prompt_findings,
     is_h3_request,
@@ -199,6 +200,12 @@ class ComfyUIVideo(BaseTool):
             "h3_prompt_review": {
                 "type": "object",
                 "description": "Required for MiniMax H3/H3 HyperFlow operations. Hash-bound semantic and structural review report from lib.h3_prompt_review.",
+            },
+            "shot_policy": {
+                "type": "string",
+                "enum": ["multi_shot", "single_shot"],
+                "default": "multi_shot",
+                "description": "Use single_shot when one storyboard cut must produce one continuous MP4.",
             },
             "operation": {
                 "type": "string",
@@ -943,7 +950,9 @@ class ComfyUIVideo(BaseTool):
                 and inputs.get("h3_prompt_review")
             ):
                 workflow_prompt_errors = h3_workflow_prompt_findings(
-                    workflow, str(inputs.get("prompt") or "")
+                    workflow,
+                    str(inputs.get("prompt") or ""),
+                    expected_frame_count=effective_frame_count(inputs),
                 )
                 if workflow_prompt_errors:
                     raise ComfyUIError(

@@ -1721,8 +1721,17 @@ def _test_refmod(asset_id="hero-wet", index=1):
     }
 
 
-def _reviewed_ref2va_prompt(prompt, labels, reference_inputs=None):
-    from lib.h3_prompt_review import REQUIRED_CHECKS, build_h3_prompt_review, reference_context_sha256
+def _reviewed_ref2va_prompt(prompt, labels, reference_inputs=None, generation_inputs=None):
+    from lib.h3_prompt_review import (
+        REQUIRED_CHECKS,
+        build_h3_prompt_review,
+        effective_duration_seconds,
+        generation_context_sha256,
+        reference_context_sha256,
+    )
+
+    review_inputs = dict(generation_inputs or {})
+    review_inputs.update(reference_inputs or {})
 
     checks = {
         name: {"status": "pass", "evidence": f"Verified {name.replace('_', ' ')} against the test shot contract."}
@@ -1730,7 +1739,10 @@ def _reviewed_ref2va_prompt(prompt, labels, reference_inputs=None):
     }
     review = build_h3_prompt_review(
         prompt, "reference_to_video", checks, reference_labels=labels,
-        reference_context_hash=reference_context_sha256(reference_inputs or {}),
+        reference_context_hash=reference_context_sha256(review_inputs),
+        generation_context_hash=generation_context_sha256(review_inputs),
+        duration_seconds=effective_duration_seconds(review_inputs),
+        shot_policy=review_inputs.get("shot_policy", "multi_shot"),
     )
     assert review["status"] == "pass", review["static_findings"]
     return review
@@ -2002,7 +2014,12 @@ non_diegetic_music:
 N/A"""
     result = tool.execute({
         "prompt": prompt,
-        "h3_prompt_review": _reviewed_ref2va_prompt(prompt, ["<Picture 1>"], {"refmod_assets": [_test_refmod("hero-wet", 1)]}),
+        "h3_prompt_review": _reviewed_ref2va_prompt(
+            prompt,
+            ["<Picture 1>"],
+            {"refmod_assets": [_test_refmod("hero-wet", 1)]},
+            {"model_family": "minimax_h3_hyperflow_local", "operation": "reference_to_video"},
+        ),
         "model_family": "minimax_h3_hyperflow_local",
         "operation": "reference_to_video",
         "workflow_json": json.dumps({
@@ -2073,7 +2090,10 @@ N/A"""
     result = tool.execute({
         "prompt": prompt,
         "h3_prompt_review": _reviewed_ref2va_prompt(
-            prompt, ["<Picture 1>"], {"refmod_assets": [_test_refmod("hero-wet", 1)]}
+            prompt,
+            ["<Picture 1>"],
+            {"refmod_assets": [_test_refmod("hero-wet", 1)]},
+            {"model_family": "minimax_h3_local", "operation": "reference_to_video", "workflow_json": json.dumps(workflow)},
         ),
         "model_family": "minimax_h3_local",
         "operation": "reference_to_video",
@@ -2167,12 +2187,29 @@ N/A"""
             "class_type": "LoadVideo",
             "inputs": {"video": "old.mp4"},
         },
-        "42": {"class_type": "SaveVideo", "inputs": {"video": ["video_ref_loader", 0]}},
+        "5": {
+            "class_type": "MiniMaxH3ReferenceToVideo",
+            "inputs": {
+                "prompt": prompt,
+                "length": 73,
+                "ref_videos.ref_video_0": ["video_ref_loader", 0],
+            },
+        },
+        "42": {"class_type": "SaveVideo", "inputs": {"video": ["5", 0]}},
     }
 
     result = tool.execute({
         "prompt": prompt,
-        "h3_prompt_review": _reviewed_ref2va_prompt(prompt, ["<Video 1>"], {"reference_videos": {"motion": str(motion_path)}}),
+        "h3_prompt_review": _reviewed_ref2va_prompt(
+            prompt,
+            ["<Video 1>"],
+            {"reference_videos": {"motion": str(motion_path)}},
+            {
+                "model_family": "minimax_h3_local",
+                "operation": "reference_to_video",
+                "workflow_json": json.dumps(workflow),
+            },
+        ),
         "model_family": "minimax_h3_local",
         "operation": "reference_to_video",
         "workflow_json": json.dumps(workflow),

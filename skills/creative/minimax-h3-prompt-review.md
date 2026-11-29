@@ -9,8 +9,8 @@ Every H3 video prompt must be reviewed against the source brief, shot spec, exac
 
 ## Review sequence
 
-1. Identify the exact H3 operation: T2VA, I2VA, FL2VA, or Ref2VA.
-2. Run `lib.h3_prompt_review.static_prompt_findings(prompt, operation, expected_reference_labels)` and fix every returned issue. The check enforces the operation's field order, `[Shot 1]` opening, sequential shot numbers and cut-time syntax, dialogue field/tag placement, speaker ID/language tag, quoted CJK screen text, reference labels and unresolved placeholders. Do not rewrite only after constructing the review record; the report is bound to exact prompt bytes.
+1. Identify the exact supported H3 operation: T2VA, I2VA, FL2VA, or Ref2VA. L2VA is not currently executable through OpenMontage's H3 adapters.
+2. Run `lib.h3_prompt_review.static_prompt_findings(prompt, operation, expected_reference_labels, duration_seconds=..., shot_policy=...)` and fix every returned issue. The check enforces the operation's field order, exact first/last-frame alignment sentence and placement, `[Shot 1]` opening, sequential shot numbers and cut-time syntax, duration bounds, dialogue field/tag placement, speaker ID/language tag, quoted CJK screen text, reference labels and unresolved placeholders. Do not rewrite only after constructing the review record; the report is bound to exact prompt bytes.
 3. Compare references with the shot's physical geography. For every `<Picture N>`, `<Video N>`, or `<Audio N>`, state its role and verify that the source images do not describe conflicting spaces, wardrobes, times, or prop states. If a reference image is a contact sheet, identify the exact panel used. For native ComfyUI R2V, verify that motion videos are prepared at 24 fps, image/video/audio labels follow loader order, linked video audio is mapped separately, and audio references guide timbre or sound rather than inventing dialogue. For project RefMods, use the actual `prompt_labels` returned by `catalog.refmods_for_shot()` in loader order.
 4. Review the prompt semantics against the shot spec:
    - subject identity and wardrobe are anchored to the approved asset;
@@ -21,20 +21,28 @@ Every H3 video prompt must be reviewed against the source brief, shot spec, exac
    - voiceover uses `says in an off-screen voiceover` and confirms closed lips; dialogue continuing over a cut uses `<scenetrans>`, while truncated speech uses `<cutoff>`;
    - dialogue, singing and diegetic music stay in the shot description; `overall_soundscape` holds ambient, physical and non-verbal sounds, while `non_diegetic_music` holds audience-only score;
    - every visible sign, label, subtitle or other writing is quoted with English double quotes and preserves the original text and punctuation; dialogue and lyrics use their original language only inside `<d>`;
+   - Ref2VA `retention_analysis` contains each defined subject/source with the exact official visual or audio retention marker; audio copy is distinct from an audio reference;
    - do not use negative prompt lists to name unwanted content. For caption-free dialogue visuals, do not rely on `no subtitles`; prefer a dialogue-free visual prompt plus separately reviewed audio, then inspect a pilot;
    - shot cuts use sequential `[Shot N]` headers, no timestamp on `[Shot 1]`, and strictly increasing `At MM:SS.mmm, the camera cuts to...` times; confirm every cut time is inside the requested duration;
    - for ComfyUI H3, confirm `length` is interpreted as frames at 24 fps and aligns to the workflow's `17k+5` requirement; keep each generation segment within 15 seconds;
+   - for a short-drama cut, set `shot_policy="single_shot"` and verify there is exactly one `[Shot 1]` in the submitted prompt;
    - `overall_soundscape` is one paragraph of 1–4 English sentences for ambience, physical sound and non-verbal human sound; `N/A` means complete silence. `non_diegetic_music` is 1–3 English sentences for audience-only score, or `N/A` when there is no score;
    - no instruction conflicts with an approved reference, prop state, duration, one-take requirement, or no-cut instruction.
 5. Record one evidence sentence for each key in `REQUIRED_CHECKS`. Use `not_applicable` only with a reason. Any unresolved critical issue or unresolved suggestion means `status: revise`; do not call the generator.
-6. Build the report with `build_h3_prompt_review()` and `reference_context_sha256(inputs)`. Pass that report as `h3_prompt_review` to the generation tool. The tool recomputes the prompt hash, reference-content fingerprint and static checks; changing the prompt or a loaded reference invalidates the report.
+6. Build the report with `build_h3_prompt_review()`, `reference_context_sha256(inputs)`, `generation_context_sha256(inputs)`, the resolved `duration_seconds`, and `shot_policy`. Pass that report as `h3_prompt_review` to the generation tool. The tool recomputes prompt, reference and generation-context hashes and structural checks; changing the prompt, reference, frame count, duration, frame rate, frame geometry or shot policy invalidates the report. ComfyUI also verifies that the bound workflow uses the reviewed prompt and frame count.
    For custom ComfyUI workflows, bind the final prompt to an H3 prompt input. Immediately before generation, OpenMontage confirms the post-binding workflow contains that exact reviewed prompt on a MiniMax/Hailuo/H3 node; a stale hard-coded workflow prompt is rejected.
 7. After generation, inspect first, quarter, middle, three-quarter, and final frames and play the complete video with audio. Record findings against the exact output path before selecting a take.
 
 Example report creation after completing the semantic review:
 
 ```python
-from lib.h3_prompt_review import REQUIRED_CHECKS, build_h3_prompt_review, reference_context_sha256
+from lib.h3_prompt_review import (
+    REQUIRED_CHECKS,
+    build_h3_prompt_review,
+    effective_duration_seconds,
+    generation_context_sha256,
+    reference_context_sha256,
+)
 
 checks = {
     name: {"status": "pass", "evidence": "Specific evidence from the shot spec and prompt."}
@@ -46,6 +54,9 @@ review = build_h3_prompt_review(
     checks,
     reference_labels=expected_reference_labels,
     reference_context_hash=reference_context_sha256(inputs),
+    generation_context_hash=generation_context_sha256(inputs),
+    duration_seconds=effective_duration_seconds(inputs),
+    shot_policy=inputs.get("shot_policy", "multi_shot"),
 )
 if review["status"] != "pass":
     raise ValueError(review["static_findings"])
@@ -56,7 +67,7 @@ The helper does not invent semantic evidence; replace the placeholder evidence w
 
 ## Report contents
 
-`h3_prompt_review` carries `version`, `status`, `operation`, `prompt_sha256`, `reference_labels`, `reference_context_sha256`, `reviewer`, `static_findings`, `checks`, and `findings`. The context fingerprint binds the review to the source images/RefMods, not just their numbered labels. The required semantic check keys are:
+`h3_prompt_review` carries `version`, `status`, `operation`, `prompt_sha256`, ordered `reference_labels`, `reference_context_sha256`, `generation_context_sha256`, `duration_seconds`, `shot_policy`, `reviewer`, `static_findings`, `checks`, and `findings`. The fingerprints bind the review to source images/RefMods and the exact timing/frame geometry. The required semantic check keys are:
 
 `mode_and_duration`, `subject_and_identity`, `references_and_labels`, `scene_geometry`, `action_and_state`, `framing_and_camera`, `dialogue_and_audio`, `visible_text_and_overlays`, `constraints_and_contradictions`.
 

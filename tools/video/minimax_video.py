@@ -114,6 +114,12 @@ class MiniMaxVideo(BaseTool):
                 "type": "object",
                 "description": "Required for MiniMax-H3. Hash-bound report from the OpenMontage H3 prompt-review gate.",
             },
+            "shot_policy": {
+                "type": "string",
+                "enum": ["multi_shot", "single_shot"],
+                "default": "multi_shot",
+                "description": "Use single_shot when one storyboard cut must produce one continuous MP4.",
+            },
             "operation": {
                 "type": "string",
                 "enum": [

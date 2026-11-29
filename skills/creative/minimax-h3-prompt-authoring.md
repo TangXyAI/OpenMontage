@@ -16,9 +16,12 @@ Load this skill **before writing or revising** an H3 prompt. Treat the directive
 ### Prompt structure and timeline
 
 - T2VA starts directly with `integrated_multimodal_description`, `overall_soundscape`, and `non_diegetic_music` in that order.
-- I2VA starts with the required first-frame alignment sentence, then a blank line, then the same three fields.
-- FL2VA starts with the required first-and-last-frame alignment sentence, then a blank line, then the same three fields.
+- I2VA starts with this exact first line, then a blank line, then the same three fields:
+  `For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.`
+- FL2VA starts with this exact alignment sentence, substituting the actual final shot number and effective duration to two decimals, then a blank line and the same three fields:
+  `How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot N) aligns with the S.SS-second mark of the target video.`
 - Ref2VA uses exactly these six fields in order: `subject_definitions`, `summary`, `retention_analysis`, `detailed_description`, `overall_soundscape`, `non_diegetic_music`.
+- OpenMontage currently supports T2VA, I2VA, FL2VA and Ref2VA through its H3 generation adapters. L2VA exists in the upstream writing guide but is not an executable OpenMontage H3 operation; do not relabel an L2VA request as another mode.
 - `[Shot 1]` starts the shot description without a cut timestamp. Number later shots sequentially and start each later shot with an increasing cut time in the form `At MM:SS.mmm, the camera cuts to...`. Keep all cuts within the generation duration.
 - Keep one shot when only the framing or a small angle changes; express that change through camera motion. Add a cut only when it brings a meaningful change in subject, space, state, viewpoint, or time.
 
@@ -39,9 +42,10 @@ Load this skill **before writing or revising** an H3 prompt. Treat the directive
 
 ### References and ComfyUI local H3
 
-- In Ref2VA, define reference labels consistently across the six sections and describe where each reference takes effect. For each audio reference, state whether its sound is copied, partially copied, or used as a reference.
+- In Ref2VA, define reference labels consistently across the six sections and describe where each reference takes effect. `retention_analysis` must use the official visual markers `fully_preserved`, `partially_preserved`, `attribute_transfer`, or `weak_reference`; use `fully_copy`, `partially_copy`, `reference`, or `weak_reference` for audio. Include each retained subject or source in the analysis and distinguish a reusable `<Subject N>` from a concrete `<Picture N>` frame/composition anchor.
 - For native ComfyUI R2V, verify loader order and label mapping. Prepare motion-reference video at 24 fps; map linked video audio separately when it should condition sound. Treat audio references as timbre or sound guidance, not dialogue text.
 - For local ComfyUI H3, interpret `length` as frames at 24 fps and use the workflow's `17k+5` frame alignment. Keep each generated segment at or below 15 seconds and keep every cut point inside the clip.
+- For the short-drama pipeline, each storyboard cut is one MP4 and therefore one H3 shot. Pass `shot_policy="single_shot"`; the final prompt contains exactly one `[Shot 1]` and no later `[Shot N]` headers. Preserve the approved storyboard cut as the source of the derived prompt.
 - Match frame dimensions and reference-image aspect ratio to the selected workflow. Avoid changing duration, aspect ratio, or reference roles after the prompt is drafted without revising and rechecking the prompt.
 
 ## Handoff

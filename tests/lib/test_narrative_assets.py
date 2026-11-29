@@ -51,7 +51,7 @@ def _catalog_with_selected_shot(root, *, shot_id="s01-sh01", scene_id="s01", tak
 
 
 def test_selected_take_manifest_preserves_h3_prompt_review(tmp_path):
-    from lib.h3_prompt_review import REQUIRED_CHECKS, build_h3_prompt_review
+    from lib.h3_prompt_review import REQUIRED_CHECKS, build_h3_prompt_review, generation_context_sha256
     from schemas.artifacts import validate_artifact
 
     _write_media(tmp_path, "assets/video/h3.mp4")
@@ -64,7 +64,14 @@ def test_selected_take_manifest_preserves_h3_prompt_review(tmp_path):
         name: {"status": "pass", "evidence": f"Reviewed {name} against the approved shot spec."}
         for name in REQUIRED_CHECKS
     }
-    review = build_h3_prompt_review(prompt, "text_to_video", checks, reference_labels=[])
+    review = build_h3_prompt_review(
+        prompt,
+        "text_to_video",
+        checks,
+        reference_labels=[],
+        generation_context_hash=generation_context_sha256({"duration": 6.0}),
+        duration_seconds=6.0,
+    )
     catalog = NarrativeAssets(tmp_path)
     catalog.register_shot("s01-sh01", "s01")
     catalog.add_take(

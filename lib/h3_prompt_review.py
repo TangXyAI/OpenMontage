@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 
-REVIEW_VERSION = "1.0"
+REVIEW_VERSION = "1.1"
 REF2VA_SECTIONS = (
     "subject_definitions",
     "summary",
@@ -157,6 +157,223 @@ def reference_context_sha256(inputs: Mapping[str, Any]) -> str:
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
 
+def _workflow_from_inputs(inputs: Mapping[str, Any]) -> Any:
+    workflow = inputs.get("workflow_json")
+    if isinstance(workflow, str):
+        try:
+            workflow = json.loads(workflow)
+        except (json.JSONDecodeError, TypeError):
+            workflow = None
+    if workflow is None and inputs.get("workflow_path"):
+        try:
+            workflow = json.loads(Path(str(inputs["workflow_path"])).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            workflow = None
+    return workflow
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def effective_frame_count(inputs: Mapping[str, Any]) -> int | None:
+    explicit = _number(inputs.get("num_frames"))
+    if explicit is not None:
+        return int(explicit) if explicit.is_integer() else None
+
+    workflow = _workflow_from_inputs(inputs)
+    if isinstance(workflow, Mapping):
+        for node in workflow.values():
+            if not isinstance(node, Mapping):
+                continue
+            class_type = str(node.get("class_type", "")).lower()
+            if not any(token in class_type for token in ("minimax", "hailuo", "h3")):
+                continue
+            node_inputs = node.get("inputs")
+            if not isinstance(node_inputs, Mapping):
+                continue
+            frames = _number(node_inputs.get("length"))
+            if frames is not None and frames.is_integer():
+                return int(frames)
+    if str(inputs.get("model_family", "")).lower() == "minimax_h3_hyperflow_local":
+        return 73
+    return None
+
+
+def _workflow_duration_seconds(inputs: Mapping[str, Any]) -> float | None:
+    workflow = _workflow_from_inputs(inputs)
+    if not isinstance(workflow, Mapping):
+        return None
+
+    def find_duration(value: Any) -> float | None:
+        if isinstance(value, Mapping):
+            for key, child in value.items():
+                if str(key).lower() == "duration":
+                    duration = _number(child)
+                    if duration is not None:
+                        return duration
+                if isinstance(child, (Mapping, list)):
+                    duration = find_duration(child)
+                    if duration is not None:
+                        return duration
+        elif isinstance(value, list):
+            for child in value:
+                duration = find_duration(child)
+                if duration is not None:
+                    return duration
+        return None
+
+    for node in workflow.values():
+        if not isinstance(node, Mapping):
+            continue
+        class_type = str(node.get("class_type", "")).lower()
+        if any(token in class_type for token in ("minimax", "hailuo", "h3")):
+            duration = find_duration(node.get("inputs", {}))
+            if duration is not None:
+                return duration
+    return None
+
+
+def _workflow_frame_rates(inputs: Mapping[str, Any]) -> list[float]:
+    workflow = _workflow_from_inputs(inputs)
+    if not isinstance(workflow, Mapping):
+        return []
+    rates: list[float] = []
+    for node in workflow.values():
+        if not isinstance(node, Mapping):
+            continue
+        class_type = str(node.get("class_type", "")).lower()
+        if not any(token in class_type for token in ("createvideo", "videocombine")):
+            continue
+        node_inputs = node.get("inputs")
+        if not isinstance(node_inputs, Mapping):
+            continue
+        rate = _number(node_inputs.get("fps") or node_inputs.get("frame_rate"))
+        if rate is not None:
+            rates.append(rate)
+    return rates
+
+
+def workflow_frame_rate(inputs: Mapping[str, Any]) -> float | None:
+    rates = _workflow_frame_rates(inputs)
+    if not rates or any(rate != rates[0] for rate in rates[1:]):
+        return None
+    return rates[0]
+
+
+def _h3_workflow_geometry(inputs: Mapping[str, Any]) -> list[dict[str, Any]]:
+    workflow = _workflow_from_inputs(inputs)
+    if not isinstance(workflow, Mapping):
+        return []
+    geometry_keys = {"length", "duration", "width", "height", "ratio", "aspect_ratio", "resolution"}
+    rows: list[dict[str, Any]] = []
+
+    def collect(value: Any, key: str = "") -> dict[str, Any]:
+        found: dict[str, Any] = {}
+        if isinstance(value, Mapping):
+            for child_key, child in value.items():
+                key_name = str(child_key).lower()
+                if key_name in geometry_keys and isinstance(child, (int, float, str)) and not isinstance(child, bool):
+                    found[key_name] = child
+                elif isinstance(child, (Mapping, list)):
+                    found.update(collect(child, key_name))
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                if isinstance(child, (Mapping, list)):
+                    found.update(collect(child, f"{key}.{index}"))
+        return found
+
+    for node_id, node in sorted(workflow.items(), key=lambda item: str(item[0])):
+        if not isinstance(node, Mapping):
+            continue
+        class_type = str(node.get("class_type", "")).lower()
+        if not any(token in class_type for token in ("minimax", "hailuo", "h3")):
+            continue
+        settings = collect(node.get("inputs", {}))
+        if settings:
+            rows.append({"node_id": str(node_id), "class_type": class_type, "settings": settings})
+    frame_rate = workflow_frame_rate(inputs)
+    if frame_rate is not None:
+        rows.append({"role": "video_output_frame_rate", "fps": frame_rate})
+    return rows
+
+
+def effective_duration_seconds(inputs: Mapping[str, Any]) -> float | None:
+    """Resolve the duration the selected H3 adapter will actually generate."""
+    model_family = str(inputs.get("model_family", "")).lower()
+    if model_family == "minimax_h3_api":
+        return _number(inputs.get("duration")) or 5.0
+    frames = effective_frame_count(inputs)
+    if frames is not None and model_family in {"minimax_h3_local", "minimax_h3_hyperflow_local"}:
+        frame_rate = _number(inputs.get("frame_rate") or inputs.get("fps")) or workflow_frame_rate(inputs) or 24.0
+        return frames / frame_rate
+
+    explicit = _number(inputs.get("duration"))
+    if explicit is not None:
+        return explicit
+
+    if frames is not None:
+        frame_rate = _number(inputs.get("frame_rate") or inputs.get("fps")) or 24.0
+        return frames / frame_rate
+
+    workflow_duration = _workflow_duration_seconds(inputs)
+    if workflow_duration is not None:
+        return workflow_duration
+
+    if model_family in {"minimax_h3_local", "minimax_h3_hyperflow_local"}:
+        return None
+    workflow = _workflow_from_inputs(inputs)
+    if isinstance(workflow, Mapping) and any(
+        isinstance(node, Mapping)
+        and any(token in str(node.get("class_type", "")).lower() for token in ("minimax", "hailuo", "h3"))
+        for node in workflow.values()
+    ):
+        return None
+    model = str(inputs.get("model", "")).lower()
+    # Current H3 adapter defaults. Callers should pass an explicit duration in
+    # production; these defaults keep omitted optional values reviewable.
+    return 10.0 if model.startswith("minimax/h3/") else 5.0
+
+
+def is_comfy_h3_partner_workflow(inputs: Mapping[str, Any]) -> bool:
+    if str(inputs.get("model_family", "")).lower() == "minimax_h3_api":
+        return True
+    workflow = _workflow_from_inputs(inputs)
+    if not isinstance(workflow, Mapping):
+        return False
+    return any(
+        isinstance(node, Mapping)
+        and "minimaxhailuo03texttovideonode" in str(node.get("class_type", "")).lower()
+        for node in workflow.values()
+    )
+
+
+def generation_context_sha256(inputs: Mapping[str, Any]) -> str:
+    """Bind review to effective timing and frame geometry used by generation."""
+    fields = (
+        "num_frames", "frame_rate", "fps", "width", "height",
+        "aspect_ratio", "ratio", "resolution", "shot_policy", "model_family",
+        "workflow_model", "checkpoint_name", "loader", "steps",
+    )
+    context = {key: inputs[key] for key in fields if key in inputs}
+    context["shot_policy"] = str(inputs.get("shot_policy", "multi_shot"))
+    context["effective_duration_seconds"] = effective_duration_seconds(inputs)
+    frames = effective_frame_count(inputs)
+    if frames is not None:
+        context["effective_frame_count"] = frames
+    workflow_geometry = _h3_workflow_geometry(inputs)
+    if workflow_geometry:
+        context["workflow_geometry"] = workflow_geometry
+    serialized = json.dumps(context, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
 def _mode(operation: str) -> str:
     return {
         "text_to_video": "t2va",
@@ -180,7 +397,11 @@ def _sections(prompt: str) -> tuple[list[str], dict[str, str]]:
     return names, contents
 
 
-def _timeline_findings(description: str) -> list[str]:
+def _timeline_findings(
+    description: str,
+    duration_seconds: float | None = None,
+    shot_policy: str = "multi_shot",
+) -> list[str]:
     """Check the deterministic shot-boundary syntax from the H3 guides."""
     matches = list(_SHOT_RE.finditer(description))
     if not matches or matches[0].group(1) != "1":
@@ -189,6 +410,8 @@ def _timeline_findings(description: str) -> list[str]:
     numbers = [int(match.group(1)) for match in matches]
     if numbers != list(range(1, len(numbers) + 1)):
         findings.append("shot headers must be numbered sequentially from [Shot 1]")
+    if shot_policy == "single_shot" and len(matches) != 1:
+        findings.append("single_shot policy requires exactly one [Shot 1] and no later shot headers")
     if description[:matches[0].start()].strip():
         findings.append("[Shot 1] must begin the shot description")
     first_body_end = matches[1].start() if len(matches) > 1 else len(description)
@@ -209,7 +432,75 @@ def _timeline_findings(description: str) -> list[str]:
         cut_time = int(minutes) * 60 + float(seconds)
         if cut_time <= previous_time:
             findings.append("shot cut timestamps must increase strictly")
+        if duration_seconds is not None and cut_time >= duration_seconds:
+            findings.append("shot cut timestamps must fall strictly inside the effective clip duration")
         previous_time = cut_time
+    return findings
+
+
+def _alignment_findings(
+    prompt: str,
+    mode: str,
+    description: str,
+    duration_seconds: float | None,
+) -> list[str]:
+    """Check fixed boundary-frame instructions and their exact placement."""
+    lines = prompt.splitlines()
+    if mode == "i2va":
+        expected = (
+            "For the target video, at 0.00 seconds into the target video, "
+            "<Picture 1> (from [Shot 1]) is fully referenced."
+        )
+        if len(lines) < 3 or lines[0] != expected or lines[1].strip():
+            return ["I2VA must start with the exact MiniMax first-frame alignment sentence, then one blank line"]
+        return []
+
+    if mode != "fl2va":
+        return []
+    if not lines:
+        return ["FL2VA alignment instruction is missing"]
+    match = re.fullmatch(
+        r"How the reference pictures align with the target video — "
+        r"Picture 1 \(from Shot 1\) aligns with the 0\.00-second mark of the target video; "
+        r"Picture 2 \(from Shot (\d+)\) aligns with the ([0-9]+\.[0-9]{2})-second mark of the target video\.",
+        lines[0],
+    )
+    if not match or len(lines) < 3 or lines[1].strip():
+        return ["FL2VA must start with the exact first/last-frame alignment sentence, then one blank line"]
+    shot_headers = list(_SHOT_RE.finditer(description))
+    if not shot_headers or int(match.group(1)) != int(shot_headers[-1].group(1)):
+        return ["FL2VA Picture 2 must align with the actual final [Shot N]"]
+    if duration_seconds is not None and float(match.group(2)) != round(duration_seconds + 1e-8, 2):
+        return ["FL2VA Picture 2 timestamp must equal the effective clip duration to two decimals"]
+    return []
+
+
+def _retention_findings(subject_definitions: str, retention_analysis: str) -> list[str]:
+    """Check explicit Ref2VA definitions against the fixed retention markers."""
+    definitions: list[str] = []
+    for line in subject_definitions.splitlines():
+        match = re.match(r"^\s*(<(?:Subject|Picture|Video|Audio)\s+\d+>)\s+", line)
+        if match:
+            definitions.append(match.group(1))
+
+    lines = retention_analysis.splitlines()
+    findings: list[str] = []
+    visual_markers = {"fully_preserved", "partially_preserved", "attribute_transfer", "weak_reference"}
+    audio_markers = {"fully_copy", "partially_copy", "reference", "weak_reference"}
+    for label in definitions:
+        matching = [
+            line for line in lines
+            if re.match(r"^\s*" + re.escape(label) + r"(?:\s|:|\()", line)
+        ]
+        if not matching:
+            findings.append(f"Ref2VA retention_analysis is missing defined reference {label}")
+            continue
+        if len(matching) > 1:
+            findings.append(f"Ref2VA retention_analysis must have one line for {label}")
+        allowed = audio_markers if label.startswith("<Audio ") else visual_markers
+        marker_match = re.search(r":\s*([a-z_]+)\s+-", matching[0])
+        if not marker_match or marker_match.group(1) not in allowed:
+            findings.append(f"Ref2VA {label} uses an invalid or missing retention marker")
     return findings
 
 
@@ -248,6 +539,9 @@ def static_prompt_findings(
     prompt: str,
     operation: str,
     expected_reference_labels: Sequence[str] | None = None,
+    *,
+    duration_seconds: float | None = None,
+    shot_policy: str = "multi_shot",
 ) -> list[str]:
     """Return blocking structural findings for official H3 prompt formats."""
     findings: list[str] = []
@@ -255,6 +549,10 @@ def static_prompt_findings(
         return ["prompt is empty"]
     if len(prompt) > 7000:
         findings.append("prompt exceeds the 7000-character H3 limit")
+    if duration_seconds is not None and duration_seconds > 15:
+        findings.append("H3 generation duration exceeds the 15-second segment limit")
+    if duration_seconds is not None and duration_seconds <= 0:
+        findings.append("H3 generation duration must be positive")
     mode = _mode(operation)
     if mode == "unknown":
         findings.append(f"unsupported MiniMax H3 operation for prompt review: {operation}")
@@ -311,7 +609,9 @@ def static_prompt_findings(
             )
 
     description_section = "detailed_description" if mode == "ref2va" else "integrated_multimodal_description"
-    findings.extend(_timeline_findings(sections.get(description_section, "")))
+    description = sections.get(description_section, "")
+    findings.extend(_timeline_findings(description, duration_seconds, shot_policy))
+    findings.extend(_alignment_findings(prompt, mode, description, duration_seconds))
 
     if mode == "ref2va":
         section_defs = sections.get("subject_definitions", "")
@@ -320,9 +620,19 @@ def static_prompt_findings(
         missing_defs = sorted(set(used) - set(declared))
         if missing_defs:
             findings.append("reference labels used without definitions: " + ", ".join(missing_defs))
+        findings.extend(_retention_findings(section_defs, sections.get("retention_analysis", "")))
         for label in expected_reference_labels or ():
-            if label not in sections.get("detailed_description", ""):
-                findings.append(f"loaded reference label is not assigned an on-screen role in detailed_description: {label}")
+            if label.startswith("<Audio "):
+                audio_sections = (
+                    sections.get("detailed_description", ""),
+                    sections.get("overall_soundscape", ""),
+                    sections.get("non_diegetic_music", ""),
+                )
+                assigned = any(label in section for section in audio_sections)
+            else:
+                assigned = label in sections.get("detailed_description", "")
+            if not assigned:
+                findings.append(f"loaded reference label is not assigned a role in the appropriate Ref2VA section: {label}")
     if expected_reference_labels is not None:
         labels_in_prompt = [f"<{kind.title()} {num}>" for kind, num in _LABEL_RE.findall(prompt)]
         missing = [label for label in expected_reference_labels if label not in labels_in_prompt]
@@ -343,8 +653,6 @@ def static_prompt_findings(
 
     if re.search(r"(?i)\b(?:TODO|TBD|FILL IN|PLACEHOLDER)\b", prompt):
         findings.append("prompt contains an unresolved placeholder")
-    if mode == "i2va" and not re.search(r"(?i)at\s+0\.00\s+seconds|0\.00-second mark", prompt):
-        findings.append("I2VA requires an explicit first-frame alignment instruction at 0.00 seconds")
     if mode == "fl2va":
         if "<Picture 1>" not in prompt or "<Picture 2>" not in prompt or "0.00" not in prompt:
             findings.append("FL2VA requires explicit first and last frame roles and timing")
@@ -358,12 +666,23 @@ def build_h3_prompt_review(
     *,
     reference_labels: Sequence[str] | None = None,
     reference_context_hash: str | None = None,
+    generation_context_hash: str | None = None,
+    duration_seconds: float | None = 5.0,
+    shot_policy: str = "multi_shot",
     findings: Sequence[Mapping[str, Any]] | None = None,
     reviewer: str = "OpenMontage MiniMax H3 reviewer",
 ) -> dict[str, Any]:
     """Build the audit report after the agent has completed semantic checks."""
     expected = list(reference_labels) if reference_labels is not None else None
-    static = static_prompt_findings(prompt, operation, expected)
+    static = static_prompt_findings(
+        prompt,
+        operation,
+        expected,
+        duration_seconds=duration_seconds,
+        shot_policy=shot_policy,
+    )
+    if duration_seconds is None or duration_seconds <= 0:
+        static.append("effective H3 generation duration must be resolved before review")
     structured_checks = dict(checks)
     semantic_ok = all(
         isinstance(structured_checks.get(name), Mapping)
@@ -385,6 +704,12 @@ def build_h3_prompt_review(
         "prompt_sha256": prompt_sha256(prompt),
         "reference_labels": expected or [],
         "reference_context_sha256": reference_context_hash or reference_context_sha256({}),
+        "generation_context_sha256": generation_context_hash or generation_context_sha256({
+            "duration": duration_seconds,
+            "shot_policy": shot_policy,
+        }),
+        "duration_seconds": duration_seconds,
+        "shot_policy": shot_policy,
         "reviewer": reviewer,
         "static_findings": static,
         "checks": structured_checks,
@@ -413,6 +738,9 @@ def validate_h3_prompt_review(
     *,
     expected_reference_labels: Sequence[str] | None = None,
     expected_reference_context_sha256: str | None = None,
+    expected_generation_context_sha256: str | None = None,
+    expected_duration_seconds: float | None = None,
+    expected_shot_policy: str = "multi_shot",
 ) -> list[str]:
     """Validate a hash-bound report and fail closed on structural/semantic gaps."""
     if not isinstance(report, Mapping):
@@ -432,9 +760,21 @@ def validate_h3_prompt_review(
         errors.append("H3 prompt review reference labels do not match loaded references")
     if expected_reference_context_sha256 is not None and report.get("reference_context_sha256") != expected_reference_context_sha256:
         errors.append("H3 prompt review reference context changed since review")
+    if expected_generation_context_sha256 is not None and report.get("generation_context_sha256") != expected_generation_context_sha256:
+        errors.append("H3 prompt review generation parameters changed since review")
+    if expected_duration_seconds is not None and report.get("duration_seconds") != expected_duration_seconds:
+        errors.append("H3 prompt review duration does not match the effective generation duration")
+    if report.get("shot_policy", "multi_shot") != expected_shot_policy:
+        errors.append("H3 prompt review shot policy does not match the generation request")
     if _mode(operation) == "ref2va" and expected_reference_labels is not None and not expected:
         errors.append("Ref2VA generation requires at least one resolved reference label")
-    static = static_prompt_findings(prompt, operation, expected if expected_reference_labels is not None else None)
+    static = static_prompt_findings(
+        prompt,
+        operation,
+        expected if expected_reference_labels is not None else None,
+        duration_seconds=expected_duration_seconds,
+        shot_policy=expected_shot_policy,
+    )
     if static:
         errors.extend(static)
     if list(report.get("static_findings") or []) != static:
@@ -549,7 +889,11 @@ def is_h3_request(tool_name: str, inputs: Mapping[str, Any]) -> bool:
     return False
 
 
-def h3_workflow_prompt_findings(workflow: Mapping[str, Any], reviewed_prompt: str) -> list[str]:
+def h3_workflow_prompt_findings(
+    workflow: Mapping[str, Any],
+    reviewed_prompt: str,
+    expected_frame_count: int | None = None,
+) -> list[str]:
     """Ensure a ComfyUI graph actually submits the reviewed prompt to an H3 node.
 
     Custom workflows can carry their own hard-coded text while the top-level
@@ -558,6 +902,7 @@ def h3_workflow_prompt_findings(workflow: Mapping[str, Any], reviewed_prompt: st
     all workflow bindings and RefMod transformations have been applied.
     """
     prompt_values: list[str] = []
+    h3_frame_counts: list[int] = []
 
     def collect(value: Any, key: str = "") -> None:
         if isinstance(value, Mapping):
@@ -570,6 +915,7 @@ def h3_workflow_prompt_findings(workflow: Mapping[str, Any], reviewed_prompt: st
             prompt_values.append(value)
 
     h3_nodes = 0
+    partner_nodes = 0
     for node in workflow.values():
         if not isinstance(node, Mapping):
             continue
@@ -580,12 +926,23 @@ def h3_workflow_prompt_findings(workflow: Mapping[str, Any], reviewed_prompt: st
         if not isinstance(inputs, Mapping):
             continue
         h3_nodes += 1
+        if "minimaxhailuo03texttovideonode" in class_type:
+            partner_nodes += 1
         collect(inputs)
+        length = _number(inputs.get("length"))
+        if length is not None and length.is_integer():
+            h3_frame_counts.append(int(length))
 
     if not h3_nodes:
         return ["ComfyUI workflow has no identifiable MiniMax/Hailuo/H3 node to receive the reviewed prompt"]
     if reviewed_prompt not in prompt_values:
         return ["ComfyUI H3 workflow does not pass the exact reviewed prompt to an H3 prompt input"]
+    if expected_frame_count is not None and h3_frame_counts and any(
+        frames != expected_frame_count for frames in h3_frame_counts
+    ):
+        return ["ComfyUI H3 workflow frame count differs from the reviewed frame count"]
+    if expected_frame_count is not None and not h3_frame_counts and not partner_nodes:
+        return ["ComfyUI H3 workflow has no resolvable frame count to compare with the review"]
     return []
 
 
@@ -595,10 +952,33 @@ def h3_tool_review_errors(tool_name: str, inputs: Mapping[str, Any]) -> list[str
     if tool_name == "comfyui_video" and inputs.get("resume_prompt_id"):
         # A resume call recovers an already-submitted job; it creates no new prompt.
         return []
+    if not isinstance(inputs.get("h3_prompt_review"), Mapping):
+        return ["H3 prompt review is required before generation"]
+    duration = effective_duration_seconds(inputs)
+    if duration is None:
+        return ["MiniMax H3 prompt review blocked generation: effective duration/frame count is unresolved"]
+    if duration <= 0 or duration > 15:
+        return ["MiniMax H3 prompt review blocked generation: H3 segments must not exceed 15 seconds"]
+    frame_count = effective_frame_count(inputs)
+    local_comfy_h3 = tool_name == "comfyui_video" and not is_comfy_h3_partner_workflow(inputs)
+    if local_comfy_h3 and frame_count is None:
+        return ["MiniMax H3 prompt review blocked generation: local workflow frame count is unresolved"]
+    if local_comfy_h3 and frame_count is not None:
+        frame_rate = _number(inputs.get("frame_rate") or inputs.get("fps")) or workflow_frame_rate(inputs) or 24.0
+        workflow_rates = _workflow_frame_rates(inputs)
+        if workflow_rates and any(rate != workflow_rates[0] for rate in workflow_rates[1:]):
+            return ["MiniMax H3 prompt review blocked generation: workflow output nodes disagree on frame rate"]
+        if frame_rate != 24.0:
+            return ["MiniMax H3 prompt review blocked generation: local H3 length must use 24 fps"]
+        if frame_count < 5 or (frame_count - 5) % 17 != 0:
+            return ["MiniMax H3 prompt review blocked generation: local H3 length must align to 17k+5 frames"]
     return validate_h3_prompt_review(
         str(inputs.get("prompt") or ""),
         str(inputs.get("operation") or inputs.get("generation_mode") or "text_to_video"),
         inputs.get("h3_prompt_review"),
         expected_reference_labels=_expected_labels(inputs),
         expected_reference_context_sha256=reference_context_sha256(inputs),
+        expected_generation_context_sha256=generation_context_sha256(inputs),
+        expected_duration_seconds=duration,
+        expected_shot_policy=str(inputs.get("shot_policy", "multi_shot")),
     )
