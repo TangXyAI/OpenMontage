@@ -146,6 +146,7 @@ def _build_stage_rail(
     pipeline_meta: dict,
     checkpoints: dict[str, dict],
     history: dict[str, list[dict]],
+    project_dir: Path,
 ) -> list[dict]:
     """One entry per manifest stage with derived status + gate audit."""
     rail = []
@@ -155,6 +156,16 @@ def _build_stage_rail(
         cp = checkpoints.get(name)
         versions = history.get(name, [])
         status = cp.get("status") if cp else "pending"
+        report_path = (cp.get("metadata") or {}).get("report_path") if cp else None
+        if isinstance(report_path, str) and report_path:
+            candidate = (project_dir / report_path).resolve()
+            try:
+                candidate.relative_to(project_dir.resolve())
+                report_path = _rel(project_dir, candidate) if candidate.is_file() and candidate.suffix.lower() == ".html" else None
+            except ValueError:
+                report_path = None
+        else:
+            report_path = None
         entry: dict[str, Any] = {
             "name": name,
             "gated": stage_def["gated"],
@@ -166,6 +177,9 @@ def _build_stage_rail(
             "error": cp.get("error") if cp else None,
             "human_approved": cp.get("human_approved") if cp else None,
             "partial_progress": (cp.get("metadata") or {}).get("partial_progress") if cp else None,
+            "report_path": report_path,
+            "artifacts": {key: resolved for key, value in (cp.get("artifacts") or {}).items()
+                          if (resolved := _resolve_artifact(project_dir, value)) is not None} if cp else {},
             "versions": len(versions) + (1 if cp else 0),
             # Chronological status trail (history + current) — powers replay.
             "history_entries": (
@@ -207,6 +221,8 @@ def _build_stage_rail(
             "error": cp.get("error"),
             "human_approved": cp.get("human_approved"),
             "partial_progress": None,
+            "artifacts": {key: resolved for key, value in (cp.get("artifacts") or {}).items()
+                          if (resolved := _resolve_artifact(project_dir, value)) is not None},
             "versions": 1 + len(history.get(name, [])),
             "undeclared": True,
         }
@@ -617,11 +633,25 @@ def load_board_state(project_dir: Path) -> dict[str, Any]:
     pipeline_meta = _load_pipeline_meta(pipeline_type)
 
     artifacts = _collect_artifacts(project_dir, checkpoints)
+    character_images = {}
+    cast = artifacts.get("short_drama_characters") or {}
+    for character in cast.get("characters", []):
+        if not isinstance(character, dict) or not isinstance(character.get("name"), str):
+            continue
+        name = character["name"]
+        stem = re.sub(r'[\s/\\:*?"<>|]+', '-', name.strip()).strip('-') or 'character'
+        candidate = (project_dir / "artifacts" / "images" / f"{stem}-sheet.png").resolve()
+        try:
+            candidate.relative_to(project_dir.resolve())
+            if candidate.is_file():
+                character_images[name] = _rel(project_dir, candidate)
+        except ValueError:
+            pass
     events = read_events(project_dir, limit=250)
     storyboard = _build_storyboard(project_dir, artifacts, events)
     media = _scan_media(project_dir)
 
-    stages = _build_stage_rail(pipeline_meta, checkpoints, history)
+    stages = _build_stage_rail(pipeline_meta, checkpoints, history, project_dir)
 
     # Cost: latest checkpoint snapshot wins; fall back to manifest total.
     cost = None
@@ -659,6 +689,7 @@ def load_board_state(project_dir: Path) -> dict[str, Any]:
         "has_pipeline_state": bool(checkpoints),
         "stages": stages,
         "artifacts": artifacts,
+        "character_images": character_images,
         "storyboard": storyboard,
         "media": media,
         "events": events,

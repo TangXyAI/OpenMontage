@@ -4,6 +4,7 @@ import {
   STAGE_ICONS, el, fmtAgo, fmtClock, fmtDuration, fmtMoney,
   getJSON, mediaURL, subscribe, thumbURL, waveBars,
 } from "/ui/lib.js";
+import { renderCharacterWorkbench } from "/ui/characters.js";
 
 const rawProjectPath = location.pathname.split("/p/")[1] || "";
 const projectId = decodeURIComponent(rawProjectPath);
@@ -144,8 +145,10 @@ function renderRail(s) {
     if (!STAGE_ICONS[st.status]) pendingIndex += 1;
     const node = el("div", {
       class: `stage ${cls}${selectedStage === st.name ? " selected" : ""}${st.undeclared ? " undeclared" : ""}`,
+      role: "button", tabindex: "0", "aria-pressed": String(selectedStage === st.name),
       title: st.undeclared ? `"${st.name}" ran but isn't declared by this pipeline's manifest` : null,
       onclick: () => toggleDrawer(st.name),
+      onkeydown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleDrawer(st.name); } },
     },
       el("span", { class: "line" }),
       el("span", { class: "node" }, icon),
@@ -159,8 +162,10 @@ function renderRail(s) {
 }
 
 function toggleDrawer(stageName) {
-  selectedStage = selectedStage === stageName ? null : stageName;
+  selectedStage = stageName;
   render();
+  const current = app.querySelector('.stage.selected');
+  if (current) current.focus({ preventScroll: true });
 }
 
 const STAGE_ARTIFACTS = {
@@ -205,6 +210,22 @@ function reviewSummaryText(review) {
   ].filter(Boolean).join(" · ");
 }
 
+function renderReviewFindings(review) {
+  const findings = Array.isArray(review?.findings) ? review.findings.filter((item) => item && typeof item === "object") : [];
+  if (!findings.length) return null;
+  const severityLabels = { critical: "重要问题", suggestion: "建议", nitpick: "细节", investigation: "待核实" };
+  const statusLabels = { pending: "待处理", fixed: "已修复", accepted: "已接受", deferred: "后续处理", resolved: "已解决" };
+  return el("div", { class: "review-findings" },
+    ...findings.map((finding) => el("article", { class: "review-finding" },
+      el("div", { class: "review-finding-heading" },
+        el("b", {}, severityLabels[finding.severity] || finding.severity || "审阅意见"),
+        finding.title ? el("strong", {}, finding.title) : null,
+        finding.status ? el("span", {}, statusLabels[finding.status] || finding.status) : null),
+      finding.description ? el("p", {}, finding.description) : null,
+      (finding.action || finding.proposed_fix || finding.proposed_change)
+        ? el("p", {}, el("b", {}, "处理方式："), finding.action || finding.proposed_fix || finding.proposed_change) : null)));
+}
+
 function renderDrawer(s) {
   if (!selectedStage) return null;
   const st = s.stages.find((x) => x.name === selectedStage);
@@ -221,6 +242,8 @@ function renderDrawer(s) {
       el("span", { class: "f" }, `${metrics.nitpicks} nitpicks`),
       summary ? el("span", { style: "font-size:calc(11.5px * var(--fs-scale));color:var(--text-2);margin-left:8px" }, summary) : null,
     ));
+    const details = renderReviewFindings(st.review);
+    if (details) body.append(details);
   }
 
   const names = artifactNamesForStage(st);
@@ -481,20 +504,21 @@ function artifactReviewTitle(name, artifact, s) {
 }
 
 function renderApprovalReview(s) {
-  const awaiting = s.stages.find((item) => item.status === "awaiting_human");
+  const awaiting = s.stages.find((item) => item.name === selectedStage);
   if (!awaiting) return null;
+  const isPending = awaiting.status === "awaiting_human";
 
   const names = artifactNamesForStage(awaiting);
   const entries = names
     .filter((name) => name !== "decision_log")
-    .map((name) => [name, s.artifacts[name]])
+    .map((name) => [name, (awaiting.artifacts || {})[name]])
     .filter(([, artifact]) => artifact && typeof artifact === "object");
   const stageIndex = s.stages.findIndex((item) => item.name === awaiting.name);
   const nextStage = stageIndex >= 0 ? s.stages[stageIndex + 1] : null;
-  const review = awaiting.review || {};
+  const review = awaiting.review;
   const reviewSummary = reviewSummaryText(review);
 
-  const artifacts = entries.map(([name, artifact]) => el("article", {
+  const artifacts = entries.map(([name, artifact]) => name === "short_drama_characters" ? renderCharacterWorkbench(artifact, s.project_id, s.character_images || {}) : el("article", {
     class: "approval-artifact",
     "data-artifact": name,
   },
@@ -505,8 +529,8 @@ function renderApprovalReview(s) {
 
   if (!artifacts.length) {
     artifacts.push(el("div", { class: "approval-missing", role: "alert" },
-      el("b", {}, "Nothing reviewable was found. "),
-      names.length
+      el("b", {}, awaiting.status === "pending" ? "此阶段尚未开始。 " : "暂无可查看的阶段产物。 "),
+      replay ? "回放中没有可核实的历史内容。" : awaiting.status === "pending" ? "开始后会在这里显示内容。" : names.length
         ? `The ${awaiting.name} checkpoint declares ${names.map(humanize).join(", ")}, but Backlot could not load it.`
         : `The ${awaiting.name} checkpoint does not declare an artifact.`,
     ));
@@ -515,20 +539,25 @@ function renderApprovalReview(s) {
   return el("section", { class: "approval-review", "data-stage": awaiting.name },
     el("div", { class: "approval-review-head" },
       el("div", {},
-        el("div", { class: "approval-eyebrow" }, "REVIEW GATE"),
-        el("h2", {}, `${humanize(awaiting.name)} is ready for your review`),
-        el("p", {}, "Review the artifact here, then reply in chat to approve it or request changes."),
+        el("div", { class: "approval-eyebrow" }, isPending ? "等待审阅" : "阶段内容"),
+        el("h2", {}, `${humanize(awaiting.name)} · ${awaiting.status}`),
+        el("p", {}, replay ? "当前为回放视图；历史内容未验证时不会显示当前产物。" : "如需修改，请在当前聊天中说明阶段、对象和修改内容。"),
+        awaiting.timestamp ? el("p", { class: "stage-updated" }, `更新时间：${awaiting.timestamp}`) : null,
       ),
-      el("span", { class: "approval-status" }, "PENDING APPROVAL"),
+      el("span", { class: "approval-status" }, isPending ? "等待确认" : awaiting.status),
     ),
     reviewSummary ? el("div", { class: "approval-review-note" },
       el("b", {}, "SELF-REVIEW  "), shortText(reviewSummary, 260)) : null,
+    renderReviewFindings(review),
     el("div", { class: "approval-artifacts" }, artifacts),
+    awaiting.report_path && awaiting.name !== "characters" ? el("div", { class: "approval-report" },
+      el("div", { class: "approval-report-head" },
+        el("h3", {}, awaiting.name === "art" ? "场景与道具设定报告" : awaiting.name === "characters" ? "人物设定报告" : "大纲评审报告"),
+        el("a", { href: mediaURL(s.project_id, awaiting.report_path), target: "_blank", rel: "noopener noreferrer" }, "在新页面打开")),
+      el("iframe", { src: mediaURL(s.project_id, awaiting.report_path), title: awaiting.name === "art" ? "场景与道具设定报告" : awaiting.name === "characters" ? "人物设定报告" : "大纲评审报告", sandbox: "allow-scripts allow-downloads", loading: "lazy" })) : null,
     el("div", { class: "approval-review-foot" },
-      el("span", {}, nextStage
-        ? `Approval unlocks ${humanize(nextStage.name)}.`
-        : "This is the final approval gate."),
-      el("button", { type: "button", onclick: () => toggleDrawer(awaiting.name) }, "OPEN FULL ARTIFACT"),
+      el("span", {}, isPending && nextStage ? `确认后进入 ${humanize(nextStage.name)}。` : "查看阶段不会改变制作状态。"),
+      entries.length ? el("details", {}, el("summary", {}, "查看完整数据"), el("pre", { class: "stage-json" }, JSON.stringify(Object.fromEntries(entries), null, 2))) : null,
     ),
   );
 }
@@ -899,7 +928,8 @@ function renderAwaitingNotice(s) {
     el("span", { style: "font-size:calc(16px * var(--fs-scale))" }, "◈"),
     el("span", {},
       el("b", {}, `The ${awaiting.name} stage is waiting for your review. `),
-      "The agent is paused at this gate — reply ", el("b", {}, "in chat"), " to approve or request changes."));
+      "The agent is paused at this gate — reply ", el("b", {}, "in chat"), " to approve or request changes."),
+    (selectedStage !== awaiting.name || replay) ? el("button", { type: "button", class: "return-stage", onclick: () => { replay = null; toggleDrawer(awaiting.name); } }, "返回待审阅阶段") : null);
 }
 
 // ---------------------------------------------------------------------------
@@ -936,6 +966,9 @@ function replayBounds(s) {
 function stateAt(s, T) {
   const view = structuredClone(s);
   for (const st of view.stages) {
+    // Current checkpoint payloads and report files do not prove their historic
+    // contents. Avoid showing current work as though it existed at replay time.
+    st.artifacts = {}; st.report_path = null; st.review = null;
     const past = (st.history_entries || []).filter((h) => ts(h.timestamp) != null && ts(h.timestamp) <= T);
     if (!past.length) {
       st.status = "pending"; st.review = null; st.timestamp = null;
@@ -1069,6 +1102,11 @@ function tickReplay() {
 function render() {
   if (!state) return;
   const s = replay ? stateAt(state, replay.t) : state;
+  if (!s.stages.some((stage) => stage.name === selectedStage)) {
+    selectedStage = (s.stages.find((stage) => stage.status === "awaiting_human") ||
+      s.stages.find((stage) => stage.status === "in_progress") ||
+      [...s.stages].reverse().find((stage) => stage.status === "completed") || s.stages[0] || {}).name || null;
+  }
   document.title = `Backlot — ${s.title}`;
   document.body.classList.toggle("first", firstPaint);
   firstPaint = false;
@@ -1077,9 +1115,7 @@ function render() {
   app.append(renderRail(s));
   const replayBar = renderReplayBar(state);
   if (replayBar) app.append(replayBar);
-  const drawer = renderDrawer(s);
-  if (drawer) app.append(drawer);
-  const awaitingNotice = renderAwaitingNotice(s);
+  const awaitingNotice = renderAwaitingNotice(state);
   if (awaitingNotice) app.append(awaitingNotice);
   const noState = renderNoState(s);
   if (noState) app.append(noState);
@@ -1087,7 +1123,7 @@ function render() {
   const main = el("div", { class: "main-col" });
   const approvalReview = renderApprovalReview(s);
   if (approvalReview) main.append(approvalReview);
-  const script = renderScriptCard(s);
+  const script = selectedStage === "script" ? renderScriptCard(s) : null;
   if (script) main.append(script);
   const aside = el("aside", {});
   const decisions = renderDecisions(s);
@@ -1097,9 +1133,9 @@ function render() {
 
   // Media sections live INSIDE the main column so a tall decisions rail
   // never pushes them below the fold — the column flows beside the rail.
-  const storyboard = renderStoryboard(s);
-  const found = renderFoundMedia(s);
-  const renders = renderRenders(s);
+  const storyboard = ["scene_plan", "assets", "edit"].includes(selectedStage) ? renderStoryboard(s) : null;
+  const found = selectedStage === "assets" ? renderFoundMedia(s) : null;
+  const renders = ["compose", "drama_compose"].includes(selectedStage) ? renderRenders(s) : null;
 
   if (approvalReview || script || decisions || activity) {
     for (const section of [storyboard, found, renders]) {

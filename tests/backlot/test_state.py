@@ -52,6 +52,16 @@ SCRIPT = {
 
 
 class TestBoardState:
+    def test_stage_artifacts_remain_scoped_to_their_checkpoint(self, projects_root):
+        p = _make_project(projects_root, "scoped")
+        _write(p / "project.json", {"pipeline_type": "short-drama"})
+        _write(p / "checkpoint_adaptation.json", {"status": "completed", "artifacts": {"shared": {"value": "old"}}})
+        _write(p / "checkpoint_art.json", {"status": "awaiting_human", "artifacts": {"shared": {"value": "new"}}})
+        stages = {stage["name"]: stage for stage in load_board_state(p)["stages"]}
+        assert stages["adaptation"]["artifacts"]["shared"]["value"] == "old"
+        assert stages["art"]["artifacts"]["shared"]["value"] == "new"
+        assert stages["drama_script"]["artifacts"] == {}
+
     def test_full_project(self, projects_root):
         p = _make_project(projects_root, "film")
         _write(p / "project.json", {"project_id": "film", "title": "My Film",

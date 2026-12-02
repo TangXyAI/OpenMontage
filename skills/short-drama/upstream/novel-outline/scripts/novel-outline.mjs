@@ -975,6 +975,22 @@ const RH = { W: 1520, PADX: 30, ROWH: 176, AXIS: 92, PER_ROW: 20 };
 function renderRhythm(outline, t) {
   const total = outline.params.episodes;
   const beats = [...outline.beats].sort((a, b) => a.episode - b.episode);
+  // Episodes containing multiple beats need separate horizontal positions.
+  // Their order is illustrative; the source has no within-episode timestamps.
+  const counts = new Map();
+  for (const beat of beats) counts.set(beat.episode, (counts.get(beat.episode) ?? 0) + 1);
+  if ([...counts.values()].some((count) => count > 1)) {
+    const width = Math.max(800, beats.length * 240);
+    const step = width / beats.length;
+    const points = beats.map((b, i) => {
+      const cx = r1(step * (i + 0.5));
+      const major = (b.weight ?? 'minor') === 'major';
+      const up = i % 2 === 0;
+      const cy = up ? 65 : 155;
+      return `<line class="stem${major ? ' major' : ''}" x1="${cx}" y1="110" x2="${cx}" y2="${cy}"/><circle class="bdot${major ? ' major' : ''}" cx="${cx}" cy="${cy}" r="${major ? 9 : 6}"><title>${esc(`${b.id} ${b.type}${t.tipSep}${b.setup} → ${b.payoff}`)}</title></circle><text class="blabel" x="${cx}" y="${up ? 44 : 180}" text-anchor="middle">${esc(`${b.id} · ${b.type}`)}</text><text class="bsub" x="${cx}" y="${up ? 27 : 197}" text-anchor="middle">${esc(snip(b.setup, 14))}</text><text class="tick" x="${cx}" y="${up ? 88 : 135}" text-anchor="middle">${esc(outline.lang === 'en' ? `EP ${b.episode}` : `第 ${b.episode} 集`)}</text>`;
+    }).join('');
+    return `<div class="chart rhythm"><div class="legend"><i><span class="dotk major"></span>${esc(t.legendMajor)}</i><i><span class="dotk"></span>${esc(t.legendMinor)}</i></div><div class="rhythm-scroll"><svg style="min-width:${width}px" viewBox="0 0 ${width} 220" role="img" aria-label="${esc(t.sections.rhythm)}"><line class="axis" x1="20" y1="110" x2="${width - 20}" y2="110"/>${points}</svg></div><p class="rhythm-note">${outline.lang === 'en' ? 'Beat order only; spacing does not indicate timing.' : '按情节点顺序排列，间距不代表具体时间。'}</p></div>`;
+  }
   const th = { ...DEFAULT_THRESHOLDS, ...(outline.params?.thresholds ?? {}) };
   const cols = Math.min(total, RH.PER_ROW);
   const colW = (RH.W - 2 * RH.PADX) / cols;
@@ -1322,6 +1338,8 @@ section{margin-top:34px}
 .chart{background:var(--panel);border:1px solid var(--rule);border-radius:2px;padding:16px 20px 10px}
 .chart .legend{display:flex;gap:18px;font-size:12px;color:var(--ink-2);margin-bottom:2px}
 .chart .legend i{font-style:normal;display:inline-flex;align-items:center;gap:6px}
+.rhythm-scroll{overflow-x:auto}
+.rhythm-note{margin:4px 0 2px;font-size:12px;color:var(--ink-2)}
 .dotk{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--seal-2)}
 .dotk.major{width:12px;height:12px;background:var(--seal)}
 .rhythm svg{display:block;width:100%;height:auto}
