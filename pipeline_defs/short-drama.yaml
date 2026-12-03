@@ -93,11 +93,12 @@ stages:
     human_approval_default: true
     review_focus:
       - Source story and source paths are explicit
-      - Episode count, per-episode duration, genre, audience, language, and aspect ratio are captured
+      - Story and per-episode duration inform an episode-count recommendation, and the user confirms the final count
+      - Per-episode duration, genre, audience, language, and aspect ratio are captured
       - 4-5 directions are distinct when the brief remains open
     success_criteria:
       - Schema-valid brief with short_drama metadata
-      - User-approved creative scope before adaptation
+      - User-approved creative scope and episode count before adaptation
 
   - name: adaptation
     skill: pipelines/short-drama/adaptation-director
@@ -109,7 +110,7 @@ stages:
     checkpoint_required: true
     human_approval_default: true
     review_focus:
-      - Outline covers the requested episode count and duration
+      - Outline covers the user-confirmed episode count and duration
       - Character, scene, beat, prop, hook, and suspense references are coherent
       - Adaptation choices have source evidence where required
     success_criteria:

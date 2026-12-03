@@ -10,11 +10,14 @@ initialization and must continue the production even if it fails.
 from __future__ import annotations
 
 import argparse
+import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import time
 import urllib.request
+from urllib.parse import quote
 import webbrowser
 
 from backlot import DEFAULT_PORT
@@ -31,6 +34,40 @@ def _server_alive(port: int) -> bool:
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1.5) as resp:
             return resp.status == 200
+    except Exception:
+        return False
+
+
+def _projects_dir() -> Path:
+    from backlot.state import PROJECTS_DIR
+    return PROJECTS_DIR
+
+
+def _short_drama(project_id: str | None) -> bool:
+    if not project_id:
+        return False
+    root = _projects_dir().resolve()
+    project = (root / project_id).resolve()
+    if project.parent != root:
+        return False
+    for candidate in [project / 'project.json', *sorted(project.glob('checkpoint_*.json'))]:
+        try:
+            if candidate.resolve().parent != project:
+                continue
+            data = json.loads(candidate.read_text(encoding='utf-8'))
+            pipeline_type = data.get('pipeline_type')
+            if pipeline_type and pipeline_type != 'unknown':
+                return pipeline_type == 'short-drama'
+        except (OSError, ValueError, AttributeError):
+            continue
+    return False
+
+
+def _dashboard_alive(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/', timeout=1.5) as response:
+            content = response.read(8192).decode('utf-8', errors='replace')
+            return response.status == 200 and '<title>Dashboard</title>' in content and 'id="root"' in content
     except Exception:
         return False
 
@@ -68,8 +105,15 @@ def cmd_open(project_id: str | None) -> int:
         else:
             print("backlot: server did not come up in time — continuing without the board")
             return 1
-    url = f"http://127.0.0.1:{port}/"
-    if project_id:
+    if _short_drama(project_id):
+        dashboard_port = 5173
+        if not _dashboard_alive(dashboard_port):
+            print('backlot: 短剧 Dashboard 未启动；请在 dashboard/ 目录运行 npm run dev，然后重新打开项目。')
+            return 1
+        url = f'http://127.0.0.1:{dashboard_port}/p/{quote(project_id, safe="")}'
+    else:
+        url = f"http://127.0.0.1:{port}/"
+    if project_id and not _short_drama(project_id):
         url = f"http://127.0.0.1:{port}/p/{project_id}"
     try:
         webbrowser.open(url)

@@ -2,16 +2,17 @@ import { spawn, execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { backendCommand, classifyHealth, rootFromCommonDir } from './runtime.mjs';
+import { backendCommand, classifyHealth, backendLocations, rootFromCommonDir } from './runtime.mjs';
 
 const dashboard = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-let root = process.env.OPENMONTAGE_ROOT ? resolve(process.env.OPENMONTAGE_ROOT) : resolve(dashboard, '..');
+const checkout = resolve(dashboard, '..');
+let commonDir;
 if (!process.env.OPENMONTAGE_ROOT) {
   try {
-    const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    root = rootFromCommonDir(common) || root;
+    commonDir = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: checkout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch { /* A non-Git installation uses its containing checkout. */ }
 }
+const {root,projects}=backendLocations(checkout,commonDir,process.env.OPENMONTAGE_ROOT ? resolve(process.env.OPENMONTAGE_ROOT) : undefined,process.env.OPENMONTAGE_PROJECTS_DIR);
 const port = Number(process.env.BACKLOT_PORT || 4750);
 let backend;
 let vite;
@@ -47,10 +48,13 @@ if (state === 'occupied') {
   process.exitCode = 1;
 } else {
   if (state === 'available') {
-    const localPython = process.platform === 'win32' ? join(root, '.venv', 'Scripts', 'python.exe') : join(root, '.venv', 'bin', 'python');
-    const python = process.env.DASHBOARD_PYTHON || (existsSync(localPython) ? localPython : 'python');
+    const pythonParts=process.platform === 'win32' ? ['.venv','Scripts','python.exe'] : ['.venv','bin','python'];
+    const localPython=join(root,...pythonParts);
+    const originalRoot=commonDir && rootFromCommonDir(commonDir);
+    const originalPython=originalRoot && join(originalRoot,...pythonParts);
+    const python = process.env.DASHBOARD_PYTHON || (existsSync(localPython) ? localPython : originalPython && existsSync(originalPython) ? originalPython : process.platform === 'win32' ? 'python' : 'python3');
     const [command, ...args] = backendCommand(python, port);
-    backend = spawn(command, args, { cwd: root, stdio: 'inherit' });
+    backend = spawn(command, args, { cwd: root, stdio: 'inherit', env: {...process.env, ...(projects ? {OPENMONTAGE_PROJECTS_DIR:projects} : {})} });
     backend.on('error', error => { console.error('Backlot failed to start:', error.message); stop(1); });
     backend.on('exit', code => { if (!stopping) { console.error('Backlot exited:', code); stop(1); } });
     let ready = false;

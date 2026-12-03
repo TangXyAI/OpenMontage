@@ -28,6 +28,8 @@ export function stateAt(s, T) {
     // Current checkpoint payloads and report files do not prove their historic
     // contents. Avoid showing current work as though it existed at replay time.
     st.artifacts = {}; st.report_path = null; st.review = null;
+    st.review_artifacts = {};
+    st.unavailable_review_artifacts = [];
     const past = (st.history_entries || []).filter((h) => ts(h.timestamp) != null && ts(h.timestamp) <= T);
     if (!past.length) {
       st.status = "pending"; st.review = null; st.timestamp = null;
@@ -73,9 +75,16 @@ export function stateAt(s, T) {
   if (!(scriptStage && ["completed", "awaiting_human"].includes(scriptStage.status))) {
     delete view.artifacts.script;
   }
-  const composeStage = view.stages.find((x) => x.name === "compose");
+  const composeStage = view.stages.find((x) => x.name === "compose" || x.name === "drama_compose");
   if (!(composeStage && composeStage.status === "completed")) {
     view.media.renders = [];
+  }
+  if (view.pipeline?.pipeline_type === 'short-drama') {
+    // Current files and decisions have no verified historical content binding.
+    delete view.artifacts.decision_log;
+    view.media.renders = [];
+    view.media.snapshots = [];
+    view.storyboard = null;
   }
   return view;
 }

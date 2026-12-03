@@ -13,3 +13,10 @@ export function rootFromCommonDir(commonDir, platform = process.platform) {
   return paths.basename(commonDir).toLowerCase() === '.git' ? paths.dirname(commonDir) : null;
 }
 
+export function backendLocations(checkout, commonDir, explicitRoot, explicitProjects) {
+  const root=explicitRoot || checkout;
+  const original=commonDir ? rootFromCommonDir(commonDir) : null;
+  const projects=explicitProjects || (!explicitRoot && original && path.resolve(original)!==path.resolve(checkout) ? path.join(original,'projects') : undefined);
+  return {root,projects};
+}
+

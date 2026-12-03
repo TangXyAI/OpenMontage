@@ -1,0 +1,107 @@
+import { Link } from 'react-router-dom';
+import { ArrowLeft, ArrowUpRight, Check, Circle, Clapperboard, Clock3, Film, Pause, Play, RotateCcw } from 'lucide-react';
+import { Button } from '../components/ui/button';
+import { Slider } from '../components/ui/slider';
+import { ThemeToggle } from '../components/ThemeToggle';
+import { mediaURL } from '../lib/api';
+import { ShortDramaReport } from './ShortDramaReports';
+import { Scene } from './Scene';
+import './drama-workspace.css';
+
+type Data = Record<string,any>;
+const stageLabels:Record<string,{title:string;en:string;description:string}> = {
+  idea:{title:'创意需求',en:'THE BRIEF',description:'从一个故事开始，确定这部短剧的创作边界。'},
+  adaptation:{title:'改编大纲',en:'THE STORY',description:'梳理故事主线、人物关系和每一集的情绪起伏。'},
+  characters:{title:'人物设定',en:'THE CAST',description:'让每一个角色的身份、声音和人物弧光清晰可循。'},
+  art:{title:'美术设定',en:'ART DIRECTION',description:'定义场景与道具，为每一次生成建立视觉依据。'},
+  drama_script:{title:'分集剧本',en:'THE SCREENPLAY',description:'在场景、动作与对白中，让故事真正发生。'},
+  proposal:{title:'制作方案',en:'PRODUCTION PLAN',description:'确认视觉方向、制作方式和交付规格。'},
+  reference_assets:{title:'参考素材',en:'VISUAL REFERENCES',description:'为场景和角色建立可供审阅的视觉参考。'},
+  staging:{title:'场面调度',en:'BLOCKING',description:'在场景中安排人物的位置、姿态与视线。'},
+  storyboard:{title:'分镜设计',en:'STORYBOARD',description:'将剧本拆解为有节奏、有方向的镜头。'},
+  assets:{title:'素材生成',en:'THE ASSETS',description:'逐镜检查画面与声音，准备进入剪辑。'},
+  drama_edit:{title:'分集剪辑',en:'THE EDIT',description:'按故事节奏整理镜头与声音。'},
+  drama_compose:{title:'成片与审查',en:'FINAL DELIVERY',description:'检查每一集的成片与交付状态。'},
+};
+const stateLabels:Record<string,string>={awaiting_human:'待审阅',completed:'已完成',in_progress:'进行中',pending:'未开始',failed:'需处理'};
+const groups=[{name:'前期策划',names:['idea','adaptation','characters','art','drama_script']},{name:'视觉制作',names:['proposal','reference_assets','staging','storyboard','assets']},{name:'后期交付',names:['drama_edit','drama_compose']}];
+const stageInfo=(name:string)=>stageLabels[name]||{title:name.replaceAll('_',' '),en:'WORKFLOW',description:'查看当前阶段的制作内容。'};
+const stateLabel=(value:string)=>stateLabels[value]||value?.replaceAll('_',' ')||'未开始';
+const dateFormatter=new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',hour:'2-digit',minute:'2-digit'});
+function displayDate(value:unknown){if(typeof value!=='string')return '';const d=new Date(value);return Number.isNaN(d.getTime())?'':dateFormatter.format(d);}
+
+type Props={s:Data;stage:Data;awaiting:Data|undefined;entries:readonly (readonly [string,any])[];projectId:string;backUrl:string;error:unknown;replay:{t:number;playing:boolean}|null;bounds:{t0:number;t1:number}|null;setReplay:(value:any)=>void;setSelected:(value:string)=>void;renderIndex:number;setRenderIndex:(value:number)=>void;decisions:Data[];previews:Record<string,string>;setPreviews:(value:any)=>void};
+
+function StudioSidebar({s,stage,backUrl,setSelected}:{s:Data;stage:Data;backUrl:string;setSelected:(value:string)=>void}) {
+  const complete=s.stages.filter((item:Data)=>item.status==='completed').length;
+  const availableNames=new Set(groups.flatMap(group=>group.names));
+  const others=s.stages.filter((item:Data)=>!availableNames.has(item.name));
+  const stageGroups=others.length?[...groups,{name:'其他阶段',names:others.map((item:Data)=>item.name)}]:groups;
+  return <aside className="studio-sidebar" aria-label="短剧制作导航">
+      <Link className="studio-brand" to={backUrl}><span className="studio-brand-mark"><Clapperboard size={18}/></span><span><b>OPENMONTAGE</b><small>短剧制作台</small></span></Link>
+      <div className="studio-project"><span className="studio-caption">CURRENT PROJECT</span><strong>{s.title}</strong><span>{s.series||'独立项目'} <i/> 短剧</span></div>
+      <nav className="studio-navigation" aria-label="制作阶段">
+        {stageGroups.map(group=>{const items=group.names.map((name:string)=>s.stages.find((item:Data)=>item.name===name)).filter(Boolean);if(!items.length)return null;return <div className="studio-nav-group" key={group.name}><span className="studio-nav-label">{group.name}</span>{items.map((item:Data)=>{const index=s.stages.findIndex((x:Data)=>x.name===item.name);return <button type="button" className={`studio-stage ${stage?.name===item.name?'is-active':''}`} key={item.name} onClick={()=>setSelected(item.name)} aria-pressed={stage?.name===item.name}><span className="studio-stage-number">{String(index+1).padStart(2,'0')}</span><span className="studio-stage-title">{stageInfo(item.name).title}</span><span className={`studio-stage-state ${item.status}`} aria-label={stateLabel(item.status)}>{item.status==='completed'?<Check size={13}/>:<Circle size={7} fill="currentColor"/>}</span></button>;})}</div>;})}
+      </nav>
+      <div className="studio-sidebar-footer"><span>制作进度</span><b>{complete}<small> / {s.stages.length}</small></b><div className="studio-progress"><i style={{width:`${s.stages.length?complete/s.stages.length*100:0}%`}}/></div><p>已完成的阶段</p></div>
+    </aside>;
+}
+function StudioContext({s,decisions}:{s:Data;decisions:Data[]}) {
+  return <aside className="studio-context"><div className="studio-context-head"><span className="studio-caption">PROJECT NOTES</span><h2>制作记录</h2><p>创作过程中的选择和动态。</p></div>{s.cost&&<section className="studio-context-section"><div className="studio-context-title"><span>制作费用</span></div><div className="studio-cost"><b>${Number(s.cost.total_spent_usd||0).toFixed(2)}</b><span>已花费</span></div>{s.cost.budget_remaining_usd!=null&&<p className="studio-context-empty">剩余预算 ${Number(s.cost.budget_remaining_usd).toFixed(2)}</p>}</section>}<section className="studio-context-section"><div className="studio-context-title"><span>制作决策</span><span>{String(decisions.length).padStart(2,'0')}</span></div>{decisions.length?decisions.slice(0,8).map((d:Data)=>{const opts=Array.isArray(d.options_considered)?d.options_considered:[];const choice=opts.find((o:Data)=>(o.option_id??o.label)===d.selected);return <article className="studio-decision" key={`${d.category}:${d.subject}`}><span>{d.category?String(d.category).replaceAll('_',' '):'已记录'}{d._revisions?' · 已修订':''}</span><b>{d.subject}</b><p>{choice?.label||d.selected}</p>{d.reason&&<small>{d.reason}</small>}</article>;}):<p className="studio-context-empty">暂无制作决策</p>}</section><section className="studio-context-section"><div className="studio-context-title"><span>最近动态</span><span>{String(s.events.length).padStart(2,'0')}</span></div>{s.events.length?s.events.slice(-4).reverse().map((event:Data)=><article className="studio-event" key={`${event.ts}:${event.tool}:${event.event}`}><i/><div><b>{event.tool||event.event}</b><p>{event.success===false||event.event==='error'?'处理失败':event.event==='start'?'正在处理':'已完成'}</p></div></article>):<p className="studio-context-empty">项目动态会显示在这里</p>}</section><div className="studio-context-foot"><Clapperboard size={15}/><span>每一个故事，都从这里开始。</span></div></aside>;
+}
+
+function StageNotices({s,stage,awaiting,error,replay,setReplay,setSelected}:Pick<Props,'s'|'stage'|'awaiting'|'error'|'replay'|'setReplay'|'setSelected'>) {
+  return <>
+    {error && <div className="studio-alert" role="status">连接暂时中断，正在显示上次获取的内容。</div>}
+    {awaiting && stage?.name===awaiting.name&&!replay&&<div className="studio-alert"><span className="studio-alert-dot"/><div><b>这一阶段正在等待你的审阅</b><p>浏览下方内容后，可在聊天中确认或提出修改。</p></div><span className="studio-alert-mark">REVIEW</span></div>}
+    {awaiting && (stage?.name!==awaiting.name||replay)&&<div className="studio-alert"><span className="studio-alert-dot"/><div><b>{stageInfo(awaiting.name).title}等待审阅</b><p>你可以随时返回待审阅的阶段。</p></div><Button variant="outline" onClick={()=>{setReplay(null);setSelected(awaiting.name);}}>返回待审阅阶段</Button></div>}
+    {!s.has_pipeline_state&&<div className="studio-alert">此项目没有检查点，展示磁盘上发现的媒体。</div>}
+    {replay&&<div className="studio-alert">回放中未验证的历史内容不会显示。</div>}
+    {stage?.gate_skipped&&<div className="studio-alert" role="alert">该阶段已跳过审阅关卡，请检查制作记录。</div>}
+    {!!stage?.unavailable_review_artifacts?.length&&<div className="studio-alert" role="alert">部分审阅资料不可用或与检查点绑定版本不一致：{stage.unavailable_review_artifacts.join('、')}。</div>}
+    {stage?.name==='assets'&&stage?.status==='awaiting_human'&&!stage?.review_artifacts?.shot_batch_plan&&<div className="studio-alert">当前检查点未提供可核实的镜头批次计划。</div>}
+  </>;
+}
+
+function StageMedia({s,stage,projectId,previews,setPreviews,renderIndex,setRenderIndex}:Pick<Props,'s'|'stage'|'projectId'|'previews'|'setPreviews'|'renderIndex'|'setRenderIndex'>) {
+  const renders=s.media.renders||[];const currentRender=renders[Math.min(renderIndex,Math.max(0,renders.length-1))];
+  return <>
+    {stage?.name==='assets'&&s.storyboard&&<section className="studio-delivery"><h2>素材预览</h2><div className="filmstrip">{(s.storyboard.scenes||[]).map((scene:Data)=><Scene key={scene.id} scene={scene} project={projectId} selected={previews[scene.id]||''} onSelect={path=>setPreviews((previous:Record<string,string>)=>({...previous,[scene.id]:path}))}/>)}</div></section>}
+    {stage?.name==='assets'&&!s.storyboard&&!!s.media.snapshots?.length&&<section className="studio-delivery"><h2>发现的素材</h2><div className="snapshot-grid">{s.media.snapshots.slice(0,12).map((item:Data)=><img key={item.path} src={mediaURL(projectId,item.path,true)} alt="素材预览"/>)}</div></section>}
+    {stage?.name==='drama_compose'&&currentRender&&<section className="studio-delivery"><h2>成片预览</h2><video className="render-video" controls preload="metadata" src={mediaURL(projectId,currentRender.path)}/><div className="take-list">{renders.map((item:Data,i:number)=><Button key={item.path} variant={i===renderIndex?'default':'outline'} onClick={()=>setRenderIndex(i)}>{item.path.split('/').pop()}</Button>)}</div></section>}
+  </>;
+}
+
+function ReplayControls({bounds,replay,setReplay}:Pick<Props,'bounds'|'replay'|'setReplay'>) {
+  if(!bounds)return null;
+  return <div className="studio-replay">{replay?<><Button variant="outline" size="icon" onClick={()=>setReplay({...replay,playing:!replay.playing})} aria-label={replay.playing?'暂停回放':'播放回放'}>{replay.playing?<Pause size={15}/>:<Play size={15}/>}</Button><Slider label="回放时间" min={bounds.t0} max={bounds.t1} value={replay.t} onValueChange={t=>setReplay({t,playing:false})}/><span>{new Date(replay.t).toLocaleTimeString()}</span><Button variant="ghost" onClick={()=>setReplay(null)}>返回实时</Button></>:<Button variant="ghost" onClick={()=>setReplay({t:bounds.t0,playing:true})}><RotateCcw size={14}/> 回放制作过程</Button>}</div>;
+}
+
+function StageReview({review}:{review:Data|undefined}) {
+  if(!review)return null;
+  return <details className="studio-review-details"><summary>查看审阅意见 <ArrowUpRight size={14}/></summary>{review.summary&&<p>{typeof review.summary==='string'?review.summary:JSON.stringify(review.summary)}</p>}{(review.findings||[]).map((finding:Data)=><div className="studio-review-finding" key={`${finding.title}:${finding.description}`}><b>{finding.title}</b><p>{finding.description}</p><p>{finding.action||finding.proposed_fix||finding.proposed_change}</p></div>)}</details>;
+}
+
+export function DramaWorkspace({s,stage,awaiting,entries,projectId,backUrl,error,replay,bounds,setReplay,setSelected,renderIndex,setRenderIndex,decisions,previews,setPreviews}:Props) {
+  const info=stageInfo(stage?.name||'');
+  const stageIndex=Math.max(0,s.stages.findIndex((item:Data)=>item.name===stage?.name));
+  return <div className="drama-workspace">
+    <a className="studio-skip" href="#studio-main">跳至主要内容</a>
+    <StudioSidebar s={s} stage={stage} backUrl={backUrl} setSelected={setSelected}/>
+    <div className="studio-body">
+      <header className="studio-topbar"><div className="studio-breadcrumb"><Link to={backUrl}><ArrowLeft size={15}/> 项目库</Link><span>/</span><span className="studio-breadcrumb-current">{s.title}</span></div><div className="studio-top-actions"><span className={`studio-live ${awaiting?'is-waiting':''}`}><i/>{awaiting?'等待审阅':s.live?'制作中':'项目静置'}</span><ThemeToggle/></div></header>
+      <div className="studio-content">
+        <main className="studio-content-main" id="studio-main">
+          <header className="studio-page-heading"><div><div className="studio-eyebrow"><span>{String(stageIndex+1).padStart(2,'0')}</span><i/> {info.en}</div><h1>{info.title}</h1><p>{info.description}</p></div><div className="studio-page-meta"><span className={`studio-status ${stage?.status||'pending'}`}><i/>{stateLabel(stage?.status)}</span>{displayDate(stage?.timestamp)&&<span className="studio-updated"><Clock3 size={13}/> 更新于 {displayDate(stage.timestamp)}</span>}</div></header>
+          <ReplayControls bounds={bounds} replay={replay} setReplay={setReplay}/>
+          <StageNotices s={s} stage={stage} awaiting={awaiting} error={error} replay={replay} setReplay={setReplay} setSelected={setSelected}/>
+          <div className="studio-report-area">{entries.length?entries.map(([name,value])=><ShortDramaReport key={name} name={name} value={value} project={projectId} images={s.character_images||{}} context={s.artifacts}/>):<div className="studio-empty"><span><Film size={20}/></span><h3>{stage?.status==='pending'?'这一阶段还未开始':'暂无阶段内容'}</h3><p>阶段产物准备好后，会在这里显示。</p></div>}</div>
+          <StageMedia s={s} stage={stage} projectId={projectId} previews={previews} setPreviews={setPreviews} renderIndex={renderIndex} setRenderIndex={setRenderIndex}/>
+          <StageReview review={stage?.review}/>
+          <div className="studio-page-end"><span>OPENMONTAGE / 制作记录</span><span>{String(stageIndex+1).padStart(2,'0')} — {String(s.stages.length).padStart(2,'0')}</span></div>
+        </main>
+        <StudioContext s={s} decisions={decisions}/>
+      </div>
+    </div>
+  </div>;
+}

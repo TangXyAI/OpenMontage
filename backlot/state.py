@@ -8,6 +8,7 @@ artifact, or a half-written checkpoint must degrade the board, never crash it
 from __future__ import annotations
 
 import json
+import hashlib
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -115,6 +116,25 @@ def _resolve_artifact(project_dir: Path, value: Any) -> Optional[dict]:
     return None
 
 
+def _resolve_review_artifact(project_dir: Path, reference: Any) -> Optional[dict]:
+    """Load only the exact project-local bytes bound to this checkpoint."""
+    if not isinstance(reference, dict):
+        return None
+    path, digest = reference.get('path'), reference.get('sha256')
+    if not isinstance(path, str) or not isinstance(digest, str) or len(digest) != 64:
+        return None
+    try:
+        candidate = (project_dir / path).resolve()
+        candidate.relative_to(project_dir.resolve())
+        raw = candidate.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != digest:
+            return None
+        result = json.loads(raw)
+        return result if isinstance(result, dict) else None
+    except (OSError, ValueError, UnicodeError):
+        return None
+
+
 def _collect_checkpoints(project_dir: Path) -> dict[str, dict]:
     """Current checkpoint per stage (raw dicts, unvalidated by design)."""
     out: dict[str, dict] = {}
@@ -187,6 +207,19 @@ def _build_stage_rail(
                 + ([{"status": cp.get("status"), "timestamp": cp.get("timestamp")}] if cp else [])
             ),
         }
+        if pipeline_meta.get('pipeline_type') == 'short-drama' and cp:
+            metadata = cp.get('metadata') if isinstance(cp.get('metadata'), dict) else {}
+            review_refs = metadata.get('review_artifacts') if isinstance(metadata.get('review_artifacts'), dict) else {}
+            entry['review_artifacts'] = {}
+            entry['unavailable_review_artifacts'] = []
+            for key, value in review_refs.items():
+                if not isinstance(key, str):
+                    continue
+                resolved = _resolve_review_artifact(project_dir, value)
+                if resolved is None:
+                    entry['unavailable_review_artifacts'].append(key)
+                else:
+                    entry['review_artifacts'][key] = resolved
         # Gate audit: a gated stage that completed without ever passing
         # through awaiting_human (current or archived) was gate-skipped.
         if (

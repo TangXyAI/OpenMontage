@@ -18,4 +18,6 @@ The baseline is the existing `backlot/ui` and its FastAPI state and media endpoi
 
 `npm test` covers state helpers and replay; `npm run test:ui` exercises canonical and custom review gates, navigation, themes, characters, media fallback and selection, replay, refresh, budget and small screens using isolated mocked data. The Backlot Python suite also checks the unmodified backend. The original Python Playwright suite requires its own Python Playwright installation; it is separate from the Dashboard browser suite.
 
+For the short-drama pipeline, stage reports are rendered from structured checkpoint artifacts, with no embedded or linked HTML report. The staging view supports locally saved draft adjustments and JSON export; it never updates production state. Other pipelines retain their previous report behavior.
+
 These checks cover representative inputs and do not prove equivalence for every possible project artifact, browser or media codec.

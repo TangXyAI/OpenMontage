@@ -6,7 +6,7 @@ Coordinate episodic short-drama production from source intake through approved e
 
 ## Full Stage Order
 
-1. `idea` — collect source, series scope, episode count and delivery requirements.
+1. `idea` — collect source, series scope and delivery requirements; analyze the story and per-episode duration to recommend an episode count, then obtain the user's confirmation.
 2. `adaptation` — create and approve the short-drama outline.
 3. `characters` — approve the text-only character bible and prompts.
 4. `art` — approve locations and narrative-prop bibles and prompts.
@@ -46,6 +46,7 @@ Do not start a downstream stage until its manifest entry and director file exist
 ## Stage Reviews and Send-backs
 
 - After every stage, review against the manifest's review focus and its upstream validator where one exists.
+- Save the stage's available structured check results and statistics as `artifacts/reviews/<stage>-checks.json`; bind the exact snapshot in that stage's checkpoint as `metadata.review_artifacts.quality_checks = {path, sha256}`, with the project-relative path and SHA-256 of the JSON bytes. Include each check's name, result, details and whether it was actually run; mark unavailable or omitted checks explicitly. Dashboard reads this snapshot without parsing HTML. Natural-language semantic judgments must be made by a language model, not inferred from regex, keyword lists, or similar hard-coded rules. Preserve the existing stage-specific validator and review protocol.
 - Request approval at every stage whose manifest sets `human_approval_default: true`, then end the turn at that gate.
 - Characters, art and screenplay can send work back to adaptation or to one another when story/continuity requires it. Preserve superseded artifacts in checkpoint history.
 - A scene without an approved location image, matching image hash and `readFrom="picture"` cannot pass staging.
