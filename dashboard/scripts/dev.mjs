@@ -2,18 +2,23 @@ import { spawn, execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { backendCommand, classifyHealth, backendLocations, rootFromCommonDir } from './runtime.mjs';
+import { availablePort, backendCommand, classifyHealth, backendLocations, rootFromCommonDir } from './runtime.mjs';
 
 const dashboard = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const checkout = resolve(dashboard, '..');
+const demo = process.argv.includes('--demo');
 let commonDir;
-if (!process.env.OPENMONTAGE_ROOT) {
+if (!demo && !process.env.OPENMONTAGE_ROOT) {
   try {
     commonDir = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: checkout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch { /* A non-Git installation uses its containing checkout. */ }
 }
-const {root,projects}=backendLocations(checkout,commonDir,process.env.OPENMONTAGE_ROOT ? resolve(process.env.OPENMONTAGE_ROOT) : undefined,process.env.OPENMONTAGE_PROJECTS_DIR);
-const port = Number(process.env.BACKLOT_PORT || 4750);
+const {root,projects}=demo
+  ? {root:checkout,projects:join(dashboard,'demo')}
+  : backendLocations(checkout,commonDir,process.env.OPENMONTAGE_ROOT ? resolve(process.env.OPENMONTAGE_ROOT) : undefined,process.env.OPENMONTAGE_PROJECTS_DIR);
+const port = demo ? await availablePort() : Number(process.env.BACKLOT_PORT || 4750);
+let uiPort = demo ? await availablePort() : Number(process.env.DASHBOARD_PORT || 5173);
+while (demo && uiPort === port) uiPort = await availablePort();
 let backend;
 let vite;
 let stopping = false;
@@ -43,8 +48,8 @@ process.on('SIGTERM', () => stop());
 process.on('exit', () => stop());
 
 const state = await health();
-if (state === 'occupied') {
-  console.error(`Port ${port} is occupied or its health endpoint is unavailable.`);
+if (state === 'occupied' || (demo && state !== 'available')) {
+  console.error(`Port ${port} is occupied or its health endpoint is unavailable.${demo ? ' Please restart the demo.' : ''}`);
   process.exitCode = 1;
 } else {
   if (state === 'available') {
@@ -66,7 +71,8 @@ if (state === 'occupied') {
   }
   if (!stopping) {
     const viteCli = join(dashboard, 'node_modules', 'vite', 'bin', 'vite.js');
-    vite = spawn(process.execPath, [viteCli, '--host', '127.0.0.1', '--strictPort'], { cwd: dashboard, stdio: 'inherit', env: { ...process.env, BACKLOT_PORT: String(port) } });
+    vite = spawn(process.execPath, [viteCli, '--host', '127.0.0.1', '--port', String(uiPort), '--strictPort'], { cwd: dashboard, stdio: 'inherit', env: { ...process.env, BACKLOT_PORT: String(port) } });
+    if (demo) console.log(`《渡口》演示项目：http://127.0.0.1:${uiPort}/p/short-drama-demo`);
     vite.on('error', error => { console.error('Vite failed to start:', error.message); stop(1); });
     vite.on('exit', code => { if (!stopping) stop(code || 0); });
   }

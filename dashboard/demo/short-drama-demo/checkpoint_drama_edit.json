@@ -1,0 +1,31 @@
+{
+  "version": "1.0",
+  "project_id": "short-drama-demo",
+  "pipeline_type": "short-drama",
+  "stage": "drama_edit",
+  "status": "awaiting_human",
+  "timestamp": "2026-12-03T10:36:05.667162+00:00",
+  "artifacts": {
+    "short_drama_edit_decisions": {
+      "version": "1.0",
+      "episodes": [
+        {
+          "episode_id": "E01",
+          "shot_outputs": [
+            {
+              "shot_id": "E01-01-C01",
+              "target_seconds": 3,
+              "说明": "示例剪辑条目，无视频文件"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "metadata": {
+    "demo": true
+  },
+  "review": {
+    "summary": "演示数据：所有阶段仅供查看，未进行真实生产或审批。"
+  }
+}

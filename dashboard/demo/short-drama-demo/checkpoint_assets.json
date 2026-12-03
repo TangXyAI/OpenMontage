@@ -1,0 +1,23 @@
+{
+  "version": "1.0",
+  "project_id": "short-drama-demo",
+  "pipeline_type": "short-drama",
+  "stage": "assets",
+  "status": "awaiting_human",
+  "timestamp": "2026-12-03T10:36:05.667162+00:00",
+  "artifacts": {
+    "asset_manifest": {
+      "version": "1.0",
+      "assets": [],
+      "metadata": {
+        "说明": "演示尚未生成真实视频和音频"
+      }
+    }
+  },
+  "metadata": {
+    "demo": true
+  },
+  "review": {
+    "summary": "演示数据：所有阶段仅供查看，未进行真实生产或审批。"
+  }
+}

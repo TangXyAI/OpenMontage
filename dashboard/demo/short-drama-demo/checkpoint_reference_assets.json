@@ -1,0 +1,46 @@
+{
+  "version": "1.0",
+  "project_id": "short-drama-demo",
+  "pipeline_type": "short-drama",
+  "stage": "reference_assets",
+  "status": "awaiting_human",
+  "timestamp": "2026-12-03T10:36:05.667162+00:00",
+  "artifacts": {
+    "short_drama_reference_assets": {
+      "version": "1.0",
+      "scene_images": [
+        {
+          "scene_id": "S02",
+          "path": "assets/images/S02-demo.png",
+          "status": "planned",
+          "approved": false,
+          "description": "示意布局图，仅用于界面演示"
+        },
+        {
+          "scene_id": "S01",
+          "path": "assets/images/S01-demo.png",
+          "status": "planned",
+          "approved": false,
+          "description": "示意布局图，仅用于界面演示"
+        },
+        {
+          "scene_id": "S03",
+          "path": "assets/images/S03-demo.png",
+          "status": "planned",
+          "approved": false,
+          "description": "示意布局图，仅用于界面演示"
+        }
+      ],
+      "character_references": [],
+      "metadata": {
+        "说明": "布局示意图并非实际生成的场景参考图"
+      }
+    }
+  },
+  "metadata": {
+    "demo": true
+  },
+  "review": {
+    "summary": "演示数据：所有阶段仅供查看，未进行真实生产或审批。"
+  }
+}

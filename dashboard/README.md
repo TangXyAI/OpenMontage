@@ -2,6 +2,18 @@
 
 React dashboard for the existing local Backlot service. This application observes the same project files and does not approve or modify production state.
 
+## 《渡口》短剧演示
+
+仓库自带《渡口》演示项目，包含短剧 12 个阶段的示例报告和场景布局示意图。在已安装项目 Python 依赖及 Node.js 的环境中运行：
+
+```bash
+cd dashboard
+npm ci
+npm run demo
+```
+
+启动后打开终端显示的“《渡口》演示项目”地址。演示使用独立的本地端口和 `dashboard/demo/` 数据，不会读取或修改正式项目；按 `Ctrl+C` 退出。页面中的审阅状态和素材均为示例，没有真实成片。场面调度的修改只保存在浏览器本地，可按需导出 JSON。
+
 ## Start
 
 From `dashboard/`, run `npm install` once and then `npm run dev`. Open the printed local URL. The command uses a Backlot server already listening on `127.0.0.1:4750`, or starts one and stops only the process it created when it exits. Node.js and the existing OpenMontage Python dependencies are required.

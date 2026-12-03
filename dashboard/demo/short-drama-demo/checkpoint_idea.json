@@ -1,0 +1,30 @@
+{
+  "version": "1.0",
+  "project_id": "short-drama-demo",
+  "pipeline_type": "short-drama",
+  "stage": "idea",
+  "status": "awaiting_human",
+  "timestamp": "2026-12-03T10:36:05.667162+00:00",
+  "artifacts": {
+    "brief": {
+      "hook": "浓雾中的渡船上，旅人紧抱的旧皮箱牵出一桩秘密。",
+      "target_platform": "演示",
+      "target_duration_seconds": 120,
+      "metadata": {
+        "short_drama": {
+          "total_episodes": 6,
+          "minutes_per_episode": 2,
+          "genre": "悬疑",
+          "aspect_ratio": "16:9",
+          "说明": "示例数据，非真实制作项目"
+        }
+      }
+    }
+  },
+  "metadata": {
+    "demo": true
+  },
+  "review": {
+    "summary": "演示数据：所有阶段仅供查看，未进行真实生产或审批。"
+  }
+}

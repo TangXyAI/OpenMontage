@@ -1,0 +1,49 @@
+{
+  "version": "1.0",
+  "project_id": "short-drama-demo",
+  "pipeline_type": "short-drama",
+  "stage": "proposal",
+  "status": "awaiting_human",
+  "timestamp": "2026-12-03T10:36:05.667162+00:00",
+  "artifacts": {
+    "proposal_packet": {
+      "concept_options": [
+        {
+          "id": "demo",
+          "title": "渡口悬疑 · 示例视觉方案",
+          "description": "雾中渡口、局促船舱和人物反应镜头；本方案仅用于展示。"
+        }
+      ],
+      "selected_concept": {
+        "concept_id": "demo",
+        "rationale": "示例选择"
+      },
+      "production_plan": {
+        "pipeline": "short-drama",
+        "render_runtime": "待选择",
+        "music_source": "待选择"
+      },
+      "cost_estimate": {
+        "说明": "演示数据，不构成报价"
+      },
+      "approval": {
+        "status": "pending"
+      }
+    },
+    "decision_log": {
+      "decisions": [
+        {
+          "subject": "示例制作方案",
+          "selected": "demo",
+          "reason": "仅用于展示阶段报告"
+        }
+      ]
+    }
+  },
+  "metadata": {
+    "demo": true
+  },
+  "review": {
+    "summary": "演示数据：所有阶段仅供查看，未进行真实生产或审批。"
+  }
+}
