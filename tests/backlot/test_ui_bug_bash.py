@@ -291,15 +291,16 @@ def test_every_canonical_gate_promotes_its_artifact_before_approval(
             )
             review = page.locator(f'.approval-review[data-stage="{stage}"]')
             assert review.is_visible()
-            assert review.get_by_text("PENDING APPROVAL", exact=True).is_visible()
+            assert review.get_by_text("等待确认", exact=True).is_visible()
             assert "[object Object]" not in review.inner_text()
             artifact = review.locator(f'[data-artifact="{artifact_name}"]')
             assert artifact.is_visible()
             assert visible_text in artifact.inner_text()
 
-            review.get_by_role("button", name="OPEN FULL ARTIFACT").click()
-            assert page.locator(".drawer").is_visible()
-            assert visible_text in page.locator(".drawer").inner_text()
+            review.get_by_text("查看完整数据", exact=True).click()
+            full_data = review.locator(".stage-json")
+            assert full_data.is_visible()
+            assert visible_text in full_data.inner_text()
         finally:
             browser.close()
 
