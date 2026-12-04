@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { semanticVerdict } from '../../semantic-review.mjs';
 
 /* ------------------------------------------------------------------ */
 /* slug                                                                */
@@ -88,10 +89,6 @@ export function seedFromOutline(outline) {
  */
 
 const thText = (s) => typeof s === 'string' && s.trim();
-/** 中日韩表意文字与假名、谚文——出图提示词里出现就说明串语言了。 */
-const CJK = /[㐀-鿿぀-ヿ가-힯]/;
-/** 环境参考图必须空景：反向提示词里必须把「人」禁掉。 */
-const PEOPLE_BAN = /people|human|figure|character|crowd/i;
 
 export const ANCHOR_RANGE = [3, 5];
 
@@ -104,8 +101,6 @@ export const PROP_SCALES = {
   桌面级: 'tabletop scale',
   家具级: 'furniture scale',
 };
-/** 道具参考图不许有手——拿着道具的手是最常见的污染。 */
-const HANDS_BAN = /hand|finger/i;
 
 export function gateReport(doc, castNames = null) {
   const gates = [];
@@ -128,19 +123,6 @@ export function gateReport(doc, castNames = null) {
 
     // 光照状态 ≥1（仅场景）：AI 换时段是重新生成，不是重新打灯
     if (scenes.includes(s) && (!Array.isArray(s?.lighting) || s.lighting.length === 0)) bad.lighting.push(label);
-
-    // 空景：反向提示词必须禁人
-    const neg = s?.image?.negativePrompt ?? '';
-    if (!PEOPLE_BAN.test(neg)) bad.people.push(label);
-
-    // 机器字段永远英文（场景的光照 + 道具的状态一起扫）
-    const machine = [
-      s?.image?.prompt, s?.image?.negativePrompt, s?.image?.sheet,
-      ...(s?.lighting ?? []).map((l) => l?.prompt),
-      ...(s?.states ?? []).map((st) => st?.prompt),
-      ...(s?.image?.tags ?? []),
-    ];
-    if (machine.some((v) => typeof v === 'string' && CJK.test(v))) bad.english.push(label);
 
     // 提示词不许出现角色名（给了 cast 才查）
     if (castNames?.length) {
@@ -176,21 +158,14 @@ export function gateReport(doc, castNames = null) {
     const scaleEn = PROP_SCALES[pr?.scale];
     if (!scaleEn) {
       bad.scale.push(`${label}（scale 必须是 ${Object.keys(PROP_SCALES).join('/')}）`);
-    } else if (![pr?.image?.prompt, pr?.image?.sheet].every((v) => typeof v === 'string' && v.includes(scaleEn))) {
-      bad.scale.push(`${label}（提示词缺「${scaleEn}」）`);
     }
-
-    // 无手：拿着道具的手是最常见的污染，反向提示词必须禁
-    if (!HANDS_BAN.test(pr?.image?.negativePrompt ?? '')) bad.hands.push(label);
-
-    // 白底：道具参考图要被贴进各种镜头，必须纯白背景可抠
-    if (!/white background/i.test(pr?.image?.sheet ?? '')) bad.whitebg.push(label);
   }
 
   add('anchors', `一致性锚点 ${ANCHOR_RANGE[0]}–${ANCHOR_RANGE[1]} 个`, scenes.length + props.length > 0 && bad.anchors.length === 0, bad.anchors.join('；'));
   add('lighting', '光照状态至少 1 个且落成提示词', scenes.length > 0 && bad.lighting.length === 0, bad.lighting.join('；'));
-  add('no-people', '参考图无人：反向提示词禁人（场景与道具都查）', scenes.length + props.length > 0 && bad.people.length === 0, bad.people.join('；'));
-  add('english', '出图提示词全部英文', scenes.length + props.length > 0 && bad.english.length === 0, bad.english.join('；'));
+  for (const [id, label] of [['no-people','参考图无人'],['english','出图提示词语言']]) {
+    const result = semanticVerdict(doc,id);add(id,label,result.ok,result.detail);
+  }
   add(
     'no-names',
     '提示词不含角色名',
@@ -199,9 +174,11 @@ export function gateReport(doc, castNames = null) {
   );
   add('variants', '变体引用完整（variantOf 存在且带 changes）', bad.variant.length === 0, bad.variant.join('；'));
   add('prop-states', '道具状态至少 1 个且落成提示词', props.length === 0 || bad.states.length === 0, bad.states.join('；'));
-  add('prop-scale', '道具尺度参照写进提示词', props.length === 0 || bad.scale.length === 0, bad.scale.join('；'));
-  add('prop-hands', '道具参考图无手：反向提示词禁手', props.length === 0 || bad.hands.length === 0, bad.hands.join('；'));
-  add('prop-white', '道具设定图纯白背景可抠', props.length === 0 || bad.whitebg.length === 0, bad.whitebg.join('；'));
+  for (const [id,label] of [['prop-scale','道具尺度参照'],['prop-hands','道具参考图无手'],['prop-white','道具设定图纯白背景']]) {
+    const result = props.length ? semanticVerdict(doc,id) : {ok:true,detail:'无道具，不适用'};
+    if(id==='prop-scale' && bad.scale.length) add(id,label,false,bad.scale.join('；'));
+    else add(id,label,result.ok,result.detail);
+  }
 
   return gates;
 }

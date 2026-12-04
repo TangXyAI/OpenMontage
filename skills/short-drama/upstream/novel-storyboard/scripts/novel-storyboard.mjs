@@ -6,6 +6,7 @@
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { semanticVerdict } from '../../semantic-review.mjs';
 
 /* ------------------------------------------------------------------ */
 /* 常量                                                                */
@@ -77,7 +78,6 @@ export const STABILITY = { stable: '稳定', 'slight-shake': '微晃', handheld:
  */
 export const COMPOSITION_FIELDS = ['lens', 'cameraPosition', 'composition', 'eyeline', 'focus', 'stability'];
 
-const CJK = /[㐀-鿿぀-ヿ가-힯]/;
 const r1 = (n) => Math.round(n * 10) / 10;
 
 /* ------------------------------------------------------------------ */
@@ -284,17 +284,13 @@ export function seedancePrompt(seg, { scene = null, names = {}, image = null, co
 /* 剧本节拍展开                                                          */
 /* ------------------------------------------------------------------ */
 /*
- * 与 novel-script 相同的计秒规则，这里刻意重新实现而不是跨目录
- * import——每个 skill 必须自包含、可以单独拷走。参数从 script.json
- * 的 params 里读，两边天然一致。
+ * 仅传递剧本中明确提供的节拍时长；缺失时保持 null，
+ * 不根据文本长度或动作数量推断时间。
  */
 
-const SCRIPT_DEFAULTS = { charsPerSecond: 4.5, actionSeconds: 2.5 };
-const lineChars = (line) => String(line ?? '').replace(/\s+/g, '').length;
 
 /** 把 script.json 展开成分镜要认领的节拍清单：ep → scenes → beats。 */
 export function expandScript(script) {
-  const p = { ...SCRIPT_DEFAULTS, ...(script?.params ?? {}) };
   const eps = new Map();
   for (const ep of script?.episodes ?? []) {
     const scenes = (ep?.scenes ?? []).map((sc, i) => ({
@@ -308,7 +304,7 @@ export function expandScript(script) {
         return {
           n: j + 1,
           kind: isLine ? 'line' : 'action',
-          seconds: r1(isLine ? lineChars(b.line) / p.charsPerSecond : p.actionSeconds),
+          seconds: typeof b.durationSeconds === 'number' && Number.isFinite(b.durationSeconds) && b.durationSeconds >= 0 ? b.durationSeconds : null,
           speaker: isLine ? b.speaker : undefined,
           delivery: isLine ? (b.delivery ?? '') : undefined,
           text: isLine ? b.line : b.action,
@@ -592,11 +588,6 @@ export function gateReport(board, ctx = {}) {
         }
       }
       const rest = h3Remainder(h3);
-      if (promptLang === 'en') {
-        if (CJK.test(rest)) bad.h3e.push(`${sid} 的 h3Prompt 设定英文却在 <d> 台词之外混入了中文`);
-      } else if (!CJK.test(rest)) {
-        bad.h3e.push(`${sid} 设定中文提示词（promptLang=${promptLang}），正文却写成了英文`);
-      }
       for (const name of banned) {
         if (rest.includes(name)) bad.names.push(`${sid} 的 h3Prompt 在台词之外出现角色名「${name}」`);
       }
@@ -625,8 +616,6 @@ export function gateReport(board, ctx = {}) {
         }
         if (!SHOT_SIZES[cut?.size]) {
           bad.size.push(`${cid} 景别「${cut?.size}」不在枚举里`);
-        } else if (!String(cut?.frame ?? '').includes(SHOT_SIZES[cut.size].zh)) {
-          bad.size.push(`${cid} 分镜图提示词缺景别词「${SHOT_SIZES[cut.size].zh}」`);
         }
         if (!CAMERA_MOVES[cut?.camera]) {
           bad.camera.push(`${cid} 运镜「${cut?.camera}」不在 H3 词表里`);
@@ -641,7 +630,6 @@ export function gateReport(board, ctx = {}) {
         }
         const frame = String(cut?.frame ?? '');
         if (!frame.trim()) bad.frame.push(`${cid} 的分镜图提示词为空`);
-        else if (!CJK.test(frame)) bad.frame.push(`${cid} 的分镜图提示词不是中文`);
 
         // 构图量化字段：每镜六项齐全，稳定性在枚举里
         const missing = COMPOSITION_FIELDS.filter((f) => !String(cut?.[f] ?? '').trim());
@@ -652,10 +640,6 @@ export function gateReport(board, ctx = {}) {
         const shot = String(cut?.shot ?? '');
         if (!shot.trim()) bad.sd.push(`${cid} 缺 shot（Seedance 镜头正文）`);
         else {
-          if (!CJK.test(shot)) bad.sd.push(`${cid} 的 shot 不是中文`);
-          for (const [re, what] of SEEDANCE_FORBIDDEN) {
-            if (re.test(shot)) bad.sd.push(`${cid} 的 shot 写了${what}`);
-          }
           for (const name of banned) {
             if (shot.includes(name)) bad.names.push(`${cid} 的 Seedance 镜头正文出现角色名「${name}」`);
           }
@@ -690,14 +674,11 @@ export function gateReport(board, ctx = {}) {
           }
           const [from, to] = cut?.beats ?? [];
           if (Number.isInteger(from) && Number.isInteger(to) && from >= 1 && to <= scene.beats.length && from <= to) {
-            let dlg = 0;
             for (const b of scene.beats.slice(from - 1, to)) {
               if (b.kind !== 'line') continue;
-              dlg += b.seconds;
               const re = new RegExp(`<d>\\[[^\\]]+\\]\\s*${b.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*</d>`);
               if (!re.test(h3)) bad.h3d.push(`${sid} 的 h3Prompt 缺台词「${b.text.slice(0, 12)}…」的 <d> 块`);
             }
-            if (dlg > cut.seconds) bad.fit.push(`${cid} 台词 ${r1(dlg)} 秒装不进 ${cut.seconds} 秒`);
           }
         }
       });
@@ -773,19 +754,21 @@ export function gateReport(board, ctx = {}) {
   add('coverage', '剧本节拍被恰好一次、按顺序、连续认领（分镜级）', bad.coverage.length === 0, script ? bad.coverage.join('；') : SKIP_SCRIPT);
   add('segment-cap', `每段 0 < 总秒数 ≤ ${params.maxSegmentSeconds}（一次生成的上限）`, eps.length > 0 && bad.segCap.length === 0, bad.segCap.join('；'));
   add('cut-length', `每个分镜 ${params.minCutSeconds}–${params.maxCutSeconds} 秒——短剧的注意力节奏`, eps.length > 0 && bad.cutLen.length === 0, bad.cutLen.join('；'));
-  add('dialogue-fit', '认领节拍的台词装得进分镜秒数', bad.fit.length === 0, script ? bad.fit.join('；') : SKIP_SCRIPT);
+  const semanticContext = {script:ctx.script??null,outline:ctx.outline??null,cast:ctx.cast??null,art:ctx.art??null};
+  const addSemantic = (id,label,structural=[]) => {const result=semanticVerdict(board,id,semanticContext);add(id,label,structural.length ? false : result.ok,structural.length ? structural.join('；') : result.detail);};
+  addSemantic('dialogue-fit', '认领节拍的台词装得进分镜秒数');
   add('ep-duration', `每集总时长在剧本目标 ±${Math.round(params.tolerance * 100)}% 内`, bad.duration.length === 0, script ? bad.duration.join('；') : SKIP_SCRIPT);
   add('crowd', `单个分镜同框 ≤ ${params.maxOnScreen} 人，超了必须带拆解说明`, bad.crowd.length === 0, bad.crowd.join('；'));
   add('segment-id', '段号 E01-01 格式、按顺序连号', bad.id.length === 0, bad.id.join('；'));
-  add('size-phrase', '景别中文词写进分镜图提示词', bad.size.length === 0, bad.size.join('；'));
+  addSemantic('size-phrase', '景别与分镜图提示词一致', bad.size);
   add('camera-phrase', '运镜用 H3 官方词表，且出现在自己的 [Shot k] 段落里', bad.camera.length === 0, bad.camera.join('；'));
   add('h3-structure', 'H3 首行对齐指令由分镜结构推导逐字对账，切点时刻逐个对', eps.length > 0 && bad.h3s.length === 0, bad.h3s.join('；'));
   add('h3-dialogue', '认领节拍的台词逐字进 H3 提示词的 <d> 块', bad.h3d.length === 0, script ? bad.h3d.join('；') : SKIP_SCRIPT);
-  add('h3-lang', `H3 提示词语言与设定一致（promptLang=${promptLang}，正文${promptLang === 'en' ? '全英文' : '中文'}、骨架 token 官方英文格式）`, bad.h3e.length === 0, bad.h3e.join('；'));
-  add('frame-prompt', '分镜图提示词中文且非空', bad.frame.length === 0, bad.frame.join('；'));
+  addSemantic('h3-lang', `H3 提示词语言与设定一致（promptLang=${promptLang}）`);
+  addSemantic('frame-prompt', '分镜图提示词中文且非空', bad.frame);
   add('prompt-no-names', '视频提示词不含角色名（H3 正文与 Seedance 镜头正文；分镜图提示词直呼其名放行）', bad.names.length === 0, banned.length ? bad.names.join('；') : SKIP_NAMES);
   add('composition', '构图量化字段齐全（每段 blocking；每镜焦距／机位／构图／视线落点／焦点／稳定性）', eps.length > 0 && bad.comp.length === 0, bad.comp.join('；'));
-  add('seedance-shot', 'Seedance 镜头正文中文非空，不写时间、镜头编号、图片引用和协议符号', eps.length > 0 && bad.sd.length === 0, bad.sd.join('；'));
+  addSemantic('seedance-shot', 'Seedance 镜头正文符合语言和时序约束', bad.sd);
   add('refs', '场次／人物／道具对账剧本', bad.refs.length === 0, script ? bad.refs.join('；') : SKIP_SCRIPT);
   // 可选挂载的门放最后：没给 --shots 就跳过；给了但全篇没引用配方也算通过，但要明说，不静默
   add(

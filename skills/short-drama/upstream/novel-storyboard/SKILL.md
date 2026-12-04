@@ -9,7 +9,7 @@ description: |
   references/h3-prompt.md，不依赖外部 skill）。
   产出 storyboard.json + Markdown + 单页评审报告（分镜节奏带 / 分集分镜表 / 生成批次单 /
   配音对齐单，含导出 JSON）。不出图——交付的是每格的画面提示词和它该挂哪些参考图。
-  18 道质量门全部由脚本确定性检查（第 18 道 shot-recipe 可选：挂上 shot-recipes 卡库才查，不挂就明说跳过）；
+  结构和引用由脚本检查；对白时长、语言、景别和镜头正文语义由大模型评审；
   export 一键导出 H3 投产包（每段提示词 + 按 Picture 序的分镜图清单）。零依赖、零 API key，用当前会话额度。
   Use when asked to 分镜、出分镜、镜头表、切镜、storyboard for AI short drama。
 allowed-tools:
@@ -79,7 +79,7 @@ metadata:
 node {baseDir}/scripts/novel-storyboard.mjs seed <script.json> --eps 1-3 --aspect 16:9 > <workdir>/storyboard.json
 ```
 
-确定性展开：每场的节拍清单（编号、动作/台词、每拍秒数、说话人）进 `seedScenes`，这就是切镜时的工作底稿；同时把 `--aspect` 写进顶层 `aspectRatio`，省略时默认 `16:9`。**每拍几秒是算出来的，不要让模型重新估。** shots 留空，切镜才是模型的活。
+确定性展开：每场的节拍清单（编号、动作/台词、已有时长、说话人）进 `seedScenes`；未提供的时长为 `null`，由大模型根据实际动作、对白和上下文评估，不能按固定字速或动作秒数推断。同时把 `--aspect` 写进顶层 `aspectRatio`，省略时默认 `16:9`。
 
 ### Step 2 — 逐集分段切镜
 
@@ -100,13 +100,15 @@ node {baseDir}/scripts/novel-storyboard.mjs seed <script.json> --eps 1-3 --aspec
 
 ### Step 3 — 校验 ⛔ 不能跳
 
+先由当前大模型结合完整分镜、剧本、大纲、角色和美术数据，评审 `dialogue-fit`、`h3-lang`、`frame-prompt`、`seedance-shot`、`size-phrase`。保存顶层 `semantic_review`：`method` 为 `llm`，`model` 为真实模型标识，`source` 为 `semanticSource(storyboard,{script,outline,cast,art})` 的结果（缺失上下文设为 `null`），`checks` 中每项包含布尔 `ok` 和具体依据 `detail`。助手从 `skills/short-drama/upstream/semantic-review.mjs` 导入 `semanticSource`；内容或上游上下文变化必须重新评审。不得根据字数、关键词或正则推断对白时长、语言或镜头含义；评审缺失或过期时不能当作通过。
+
 ```bash
 node {baseDir}/scripts/novel-storyboard.mjs validate <storyboard.json> \
   --script <script.json> --outline <outline.json> --cast <cast.json> \
   [--shots </path/to/cards>]
 ```
 
-18 道质量门全是代码：节拍全覆盖（分镜级，恰好一次、按顺序、连续）、段 0 < 总秒 ≤ 15、**每切 2–5 秒**、台词装得进分镜、每集总时长在剧本目标 ±15% 内、同框 ≤ 3 人（超了必须带拆解说明）、段号 E01-01 格式连号、中文景别词在分镜图提示词里、运镜用 H3 词表且在自己的 [Shot k] 段落里、**H3 对齐指令由分镜结构推导逐字对账 + 切点时刻逐个对**、**认领台词逐字进 `<d>` 块**、**提示词语言与 promptLang 一致**（双向查：中文写成英文、英文混进中文都拦）、分镜图提示词中文非空、**视频提示词不含角色名**（H3 正文不分语言、Seedance 镜头正文都查；分镜图提示词直呼其名放行）、**构图量化字段齐全**、**Seedance 镜头正文合规**（中文非空，不写时间、镜头编号、图片引用和协议符号）、场次/人物/道具对账剧本、**镜头配方对账**（可选门，见下）。
+结构、编号、显式时长和引用由脚本检查；对白是否装得下、语言、画面景别和镜头正文的语义与时序由绑定当前分镜及上下文的大模型评审。
 
 结构检查还会校验可选的 `aspectRatio`：只接受 `16:9` 或 `9:16`。它属于 storyboard.json 合同检查，不另算质量门。
 

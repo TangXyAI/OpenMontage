@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { semanticSource } from '../../semantic-review.mjs';
 import {
   DEFAULT_PARAMS,
   computeStats,
@@ -22,7 +23,8 @@ import {
 } from './novel-script.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = JSON.parse(readFileSync(join(here, '../examples/渡口-script.json'), 'utf8'));
+const mockReviewed = (source) => ({...source,semantic_review:{method:'llm',model:'test-double',source:semanticSource(source),checks:Object.fromEntries(['duration','hook-open','action-prose'].map(id=>[id,{ok:true,detail:'测试模拟评审'}]))}});
+const FIXTURE = mockReviewed(JSON.parse(readFileSync(join(here, '../examples/渡口-script.json'), 'utf8')));
 const OUTLINE = JSON.parse(readFileSync(join(here, '../references/test-fixtures/upstream/渡口-outline.json'), 'utf8'));
 const ART = JSON.parse(readFileSync(join(here, '../references/test-fixtures/upstream/渡口-art.json'), 'utf8'));
 const CAST = JSON.parse(readFileSync(join(here, '../references/test-fixtures/upstream/渡口-cast.json'), 'utf8'));
@@ -49,9 +51,9 @@ eq(lineChars(null), 0, 'null 不崩');
 
 const sc = {
   flow: [
-    { action: '雾漫上来。' },
-    { speaker: 'C01', line: '一二三四五六七八九' }, // 9 字 → 2 秒
-    { action: '船离岸。' },
+    { action: '雾漫上来。', durationSeconds:2.5 },
+    { speaker: 'C01', line: '一二三四五六七八九', durationSeconds:2 },
+    { action: '船离岸。', durationSeconds:2.5 },
   ],
 };
 const sec = sceneSeconds(sc);
@@ -63,7 +65,7 @@ eq(sceneSeconds({ flow: [] }).total, 0, '空节拍流为零秒');
 eq(paramsOf({}).charsPerSecond, DEFAULT_PARAMS.charsPerSecond, '默认参数生效');
 eq(paramsOf({ params: { charsPerSecond: 6 } }).charsPerSecond, 6, 'params 可覆盖语速');
 eq(paramsOf({ params: { charsPerSecond: 6 } }).tolerance, DEFAULT_PARAMS.tolerance, '只覆盖给出的键');
-eq(sceneSeconds(sc, { ...DEFAULT_PARAMS, charsPerSecond: 9 }).dialogue, 1, '语速参数参与计算');
+eq(sceneSeconds(sc, { ...DEFAULT_PARAMS, charsPerSecond: 9 }).dialogue, 2, '显式时长不受固定语速参数影响');
 
 /* ---------------- computeStats ---------------- */
 
@@ -71,10 +73,10 @@ const stats = computeStats(FIXTURE);
 eq(stats.totals.episodes, 6, '样例全六集');
 eq(stats.totals.scenes, 9, '样例九场');
 eq(stats.totals.lines, 123, '样例台词句数');
-ok(stats.totals.estSeconds > 600 && stats.totals.estSeconds < 750, '预估总时长在目标带附近');
+eq(stats.totals.estSeconds, null, '未提供每拍时长时总时长待评审');
 eq(stats.totals.targetSeconds, 720, '目标秒数汇总');
-ok(stats.episodes.every((e) => e.est >= 102 && e.est <= 138), '每一集都落在 ±15% 容差带内');
-ok(stats.episodes[0].dialogueSeconds > 0 && stats.episodes[0].actionSeconds > 0, '台词与动作分开计秒');
+ok(stats.episodes.every((e) => e.est === null), '未提供节拍时长的分集不推断总时长');
+eq(stats.episodes[0].dialogueSeconds, null, '未提供节拍时长不推断对白时长');
 eq(stats.sceneTable.length, 9, '场次总表九行');
 eq(stats.sceneTable[0].sceneId, 'S02', '场次总表按出场顺序');
 ok(stats.sceneTable[0].lineCount > 0, '场次表带台词句数');
@@ -98,22 +100,22 @@ eq(gateReport(FIXTURE).length, 10, '十道门');
   const doc = clone(FIXTURE);
   for (let i = 0; i < 30; i++) doc.episodes[0].scenes[0].flow.push({ action: `加戏第 ${i} 拍。` });
   const g = gate(doc, 'duration');
-  ok(!g.ok, '写超时长被拦');
-  ok(g.detail.includes('超'), '超时报得出秒数');
+  eq(g.ok, null, '内容变更后时长待模型评审');
+  ok(g.detail.includes('待大模型'), '清楚标示待评审');
 }
 // duration — 写欠
 {
   const doc = clone(FIXTURE);
   doc.episodes[0].scenes = [doc.episodes[0].scenes[0]];
   const g = gate(doc, 'duration');
-  ok(!g.ok, '写欠时长被拦');
-  ok(g.detail.includes('欠'), '欠时报得出秒数');
+  eq(g.ok, null, '场次变更后时长待模型评审');
+  ok(g.detail.includes('待大模型'), '时长不再由固定规则推断');
 }
 // duration — 容差可配
 {
   const doc = clone(FIXTURE);
   doc.params = { tolerance: 0.01 };
-  ok(!gate(doc, 'duration').ok, '容差收紧到 1% 后原样例不再达标');
+  eq(gate(doc, 'duration').ok, null, '目标参数变更后时长待重审');
 }
 // line-length
 {
@@ -169,7 +171,7 @@ eq(gateReport(FIXTURE).length, 10, '十道门');
   const doc = clone(FIXTURE);
   doc.episodes[0].hookBeat = [2, 1];
   doc.params = { hookWindow: 20 };
-  ok(gate(doc, 'hook-open').ok, '钩子窗口可按需放宽');
+  ok(gate(mockReviewed(doc), 'hook-open').ok, '钩子窗口放宽后仍需重新评审');
 }
 // has-action
 {
@@ -183,7 +185,7 @@ eq(gateReport(FIXTURE).length, 10, '十道门');
 {
   const doc = clone(FIXTURE);
   doc.episodes[0].scenes[0].flow.push({ action: '老周说「坐稳了」，随即撑篙。' });
-  ok(!gate(doc, 'action-prose').ok, '动作里混台词引号被拦');
+  eq(gate(doc, 'action-prose').ok, null, '动作变更后对白语义待模型评审');
 }
 // beats-claimed
 {
