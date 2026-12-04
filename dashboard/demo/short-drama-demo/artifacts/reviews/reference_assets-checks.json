@@ -1,0 +1,21 @@
+{
+  "model": "session-llm",
+  "method": "llm",
+  "scope": "《渡口》演示数据，按现有材料评审；不代表人工审批或正式成片审核",
+  "checks": [
+    {
+      "name": "场景参考图审核",
+      "result": "未通过",
+      "detail": "三个场景文件均标为示意布局图、未批准；不能当作正式生成并通过审核的场景参考。",
+      "method": "llm",
+      "run": true
+    },
+    {
+      "name": "人物参考图审核",
+      "result": "待评审",
+      "detail": "character_references 为空，缺少可评审的人物图像。",
+      "method": "llm",
+      "run": false
+    }
+  ]
+}

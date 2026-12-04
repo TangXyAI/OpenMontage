@@ -15,7 +15,13 @@
     }
   },
   "metadata": {
-    "demo": true
+    "demo": true,
+    "review_artifacts": {
+      "quality_checks": {
+        "path": "artifacts/reviews/assets-checks.json",
+        "sha256": "33a140f06eea4515a86142b2c602ba70d69b5dfb121d954fc9ee26ce5af9718e"
+      }
+    }
   },
   "review": {
     "summary": "演示数据：所有阶段仅供查看，未进行真实生产或审批。"

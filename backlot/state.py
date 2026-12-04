@@ -57,6 +57,36 @@ def _rel(project_dir: Path, path: Path) -> str:
         return path.name
 
 
+def _story_sources(project_dir: Path, brief: dict) -> list[dict]:
+    """Resolve recorded story paths without exposing files outside the project."""
+    metadata = brief.get('metadata') if isinstance(brief.get('metadata'), dict) else {}
+    drama = metadata.get('short_drama') if isinstance(metadata.get('short_drama'), dict) else {}
+    values = []
+    for group in (brief.get('reference_material'), drama.get('source_paths')):
+        if isinstance(group, list):
+            values.extend(v for v in group if isinstance(v, str) and v)
+    result = []
+    seen = set()
+    root = project_dir.resolve()
+    for value in values:
+        if value in seen:
+            continue
+        seen.add(value)
+        source = Path(value)
+        name = source.name or '原文文件'
+        try:
+            target = (source if source.is_absolute() else root / source).resolve()
+            relative = target.relative_to(root).as_posix()
+            available = target.is_file()
+        except (OSError, ValueError, RuntimeError):
+            available = False
+        item = {'name': name, 'available': available}
+        if available:
+            item['path'] = relative
+        result.append(item)
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Pipeline / stages
 # ---------------------------------------------------------------------------
@@ -208,6 +238,8 @@ def _build_stage_rail(
             ),
         }
         if pipeline_meta.get('pipeline_type') == 'short-drama' and cp:
+            if name == 'idea':
+                entry['source_files'] = _story_sources(project_dir, entry['artifacts'].get('brief', {}))
             metadata = cp.get('metadata') if isinstance(cp.get('metadata'), dict) else {}
             review_refs = metadata.get('review_artifacts') if isinstance(metadata.get('review_artifacts'), dict) else {}
             entry['review_artifacts'] = {}

@@ -16,9 +16,10 @@ Turn the approved screenplay, staging, and bibles into the upstream three-layer 
 3. For each scene, copy the approved opening blocking sentence from short_drama_staging into that scene's first segment. This is an automatic handoff; do not ask the user to copy it manually.
 4. Assign every script beat to exactly one ordered cut. Preserve per-episode timing, scene boundaries, character/prop references, frame prompts, and the upstream segment-level H3 prompt.
 5. Keep the upstream storyboard prompt as the narrative source of truth. Each cut will later become one independent MP4; the assets director derives a provider-bound single-shot prompt per cut without editing this artifact.
-6. Validate with the vendored storyboard helper against outline, character, art, and script artifacts. Include optional shot recipes only when the project supplies a shot-recipe library.
-7. Render the storyboard report into projects/<project_id>/artifacts/storyboard/ and save native storyboard.json there.
-8. Request storyboard approval and end the turn at this gate.
+6. The orchestrating language model reviews `dialogue-fit`, `h3-lang`, `frame-prompt`, `seedance-shot`, and `size-phrase` against the complete storyboard and actual script, outline, character and art context. Save its real model identifier, verdict and specific evidence under `semantic_review` with `method: "llm"`, `model`, `source: semanticSource(storyboard, {script, outline, cast, art})`, and `checks` mapping each id to `{ok: boolean, detail: "<evidence>"}`. The helper is in `skills/short-drama/upstream/semantic-review.mjs`; set missing context values to `null`. Do not infer meaning, language, timing or dialogue duration from regex, keywords or fixed action/character rates. Re-review after storyboard or context changes; missing/stale checks remain pending.
+7. Validate with the vendored storyboard helper against outline, character, art, and script artifacts. Include optional shot recipes only when the project supplies a shot-recipe library.
+8. Save the native storyboard.json and structured review data in the project for the Dashboard.
+9. Request storyboard approval and end the turn at this gate.
 
 ## Boundary
 

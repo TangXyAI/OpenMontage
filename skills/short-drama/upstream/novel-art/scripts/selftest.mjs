@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { semanticSource } from '../../semantic-review.mjs';
 import {
   ANCHOR_RANGE,
   castNamesOf,
@@ -20,7 +21,8 @@ import {
 } from './novel-art.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = JSON.parse(readFileSync(join(here, '..', 'examples', '渡口-art.json'), 'utf8'));
+const mockReviewed = (source) => ({...source,semantic_review:{method:'llm',model:'test-double',source:semanticSource(source),checks:Object.fromEntries(['no-people','english','prop-scale','prop-hands','prop-white'].map(id=>[id,{ok:true,detail:'测试模拟评审'}]))}});
+const FIXTURE = mockReviewed(JSON.parse(readFileSync(join(here, '..', 'examples', '渡口-art.json'), 'utf8')));
 const OUTLINE = JSON.parse(
   readFileSync(join(here, '..', 'references', 'test-fixtures', 'upstream', '渡口-outline.json'), 'utf8'),
 );
@@ -161,19 +163,19 @@ eq(ANCHOR_RANGE.join('-'), '3-5', '锚点范围 3–5');
 {
   const d = clone();
   d.scenes[0].image.negativePrompt = 'plastic CG look, text, watermark';
-  ok(!gate(d, 'no-people').ok, '反向提示词没禁人被拦——环境参考图必须空景');
+  eq(gate(d, 'no-people').ok, null, '内容修改后无人语义检查待模型评审');
 }
 
 // G5 提示词英文
 {
   const d = clone();
   d.scenes[0].image.prompt = '一条老木船的客舱';
-  ok(!gate(d, 'english').ok, '主提示词写中文被拦');
+  eq(gate(d, 'english').ok, null, '内容修改后语言检查待模型评审');
 }
 {
   const d = clone();
   d.scenes[0].lighting[0].prompt = '浓雾平光';
-  ok(!gate(d, 'english').ok, '光照提示词写中文也被拦');
+  eq(gate(d, 'english').ok, null, '光照修改后语言检查待模型评审');
 }
 
 // G6 提示词不含角色名
@@ -365,18 +367,18 @@ eq(FIXTURE.props.length, 2, '样例带两件叙事道具');
 {
   const d = clone();
   d.props[0].image.prompt = d.props[0].image.prompt.replace('handheld scale', 'nice size');
-  ok(!gate(d, 'prop-scale').ok, '提示词缺尺度短语被拦——AI 会把手持道具画成家具');
-  ok(gate(d, 'prop-scale').detail.includes('handheld scale'), '报错点名缺哪个短语');
+  eq(gate(d, 'prop-scale').ok, null, '尺度语义修改后待模型评审');
+  ok(gate(d, 'prop-scale').detail.includes('待大模型'), '清楚标示待评审');
 }
 {
   const d = clone();
   d.props[1].image.negativePrompt = 'people, plastic CG look, text';
-  ok(!gate(d, 'prop-hands').ok, '反向提示词没禁手被拦——拿着道具的手是最常见污染');
+  eq(gate(d, 'prop-hands').ok, null, '无手语义修改后待模型评审');
 }
 {
   const d = clone();
   d.props[0].image.sheet = d.props[0].image.sheet.replace(/pure white background/gi, 'soft grey backdrop');
-  ok(!gate(d, 'prop-white').ok, '设定图不是白底被拦——道具图要能抠');
+  eq(gate(d, 'prop-white').ok, null, '背景语义修改后待模型评审');
 }
 // 共用门也覆盖道具
 {
@@ -387,7 +389,7 @@ eq(FIXTURE.props.length, 2, '样例带两件叙事道具');
 {
   const d = clone();
   d.props[0].states[0].prompt = '合上的皮箱';
-  ok(!gate(d, 'english').ok, '道具状态提示词写中文被英文门拦');
+  eq(gate(d, 'english').ok, null, '道具状态修改后语言检查待模型评审');
 }
 {
   const d = clone();
@@ -424,7 +426,7 @@ eq(FIXTURE.props.length, 2, '样例带两件叙事道具');
 {
   const d = clone();
   delete d.props;
-  eq(validateArt(d, NAMES).length, 0, '没有道具块也合法——道具是可选层');
+  eq(validateArt(mockReviewed(d), NAMES).length, 0, '没有道具块且评审有效时合法');
   ok(gateReport(d).filter((g) => g.id.startsWith('prop-')).every((g) => g.ok), '无道具时四道道具门放行');
   ok(!renderHtml(d).includes('>道具清单<'), '无道具时报告不渲染道具区块');
 }

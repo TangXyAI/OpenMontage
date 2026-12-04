@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Button } from '../components/ui/button';
 import {
   DEFAULT_THRESHOLDS,
@@ -37,55 +38,69 @@ function SectionHeading({ number, title, note, id }: { number: string; title: st
 }
 
 function Rhythm({ beats, total, maxBeatGap }: { beats: Data[]; total: number; maxBeatGap: number }) {
-  const beatEpisodes = [...new Set(beats.map((beat) => Number(beat.episode)).filter(Number.isInteger))].sort((a, b) => a - b);
-  const gaps = beatEpisodes.slice(1).flatMap((episode, index) => {
-    const previous = beatEpisodes[index];
-    const empty = episode - previous - 1;
-    return empty > 0 ? [{ previous, episode, empty, overLimit: episode - previous > maxBeatGap }] : [];
-  });
-  const rowCount = Math.ceil(total / 20);
-
+  const [view, setView] = useState<'timeline' | 'table'>('timeline');
+  const ordered = [...beats].filter((beat) => Number.isInteger(beat.episode) && beat.episode >= 1 && beat.episode <= total).sort((a,b) => a.episode-b.episode);
+  const episodes = [...new Set(ordered.map((beat) => beat.episode as number))];
+  const repeated = episodes.length !== ordered.length;
+  const cols = Math.min(total, 20);
+  const rows = Math.ceil(total / 20);
+  const width = repeated ? Math.max(800, ordered.length * 240) : Math.max(800, cols * 76);
+  const height = repeated ? 220 : rows * 176;
+  const columnWidth = cols ? (width - 60) / cols : 0;
+  const rowOf = (episode: number) => Math.floor((episode - 1) / 20);
+  const xOf = (episode: number) => 30 + (((episode - 1) % 20) + 0.5) * columnWidth;
+  const yOf = (episode: number) => rowOf(episode) * 176 + 92;
+  const truncate = (value: unknown, length: number) => {
+    const text = typeof value === 'string' ? value : '';
+    return text.length > length ? `${text.slice(0, length)}…` : text;
+  };
+  const changeTab = (next: 'timeline' | 'table') => setView(next);
   return <section className="outline-section" aria-labelledby="outline-rhythm-heading">
     <SectionHeading id="outline-rhythm-heading" number="01" title="爽点节奏" note={`${beats.length} 个情节点 · 每行最多 20 集`} />
     {!beats.length || !total ? <p className="muted">暂无爽点数据。</p> : <>
-      <div className="outline-rhythm-legend"><span><i className="is-major"/>大爆点</span><span><i/>常规爽点</span></div>
-      <div className="outline-rhythm" role="img" aria-label="爽点节奏时间轴">
-        {Array.from({ length: rowCount }, (_, row) => {
-          const first = row * 20 + 1;
-          const count = Math.min(20, total - row * 20);
-          return <div className="outline-timeline-row" key={row} style={{ gridTemplateColumns: `repeat(${count}, minmax(34px, 1fr))` }}>
-            {Array.from({ length: count }, (_, index) => {
-              const episode = first + index;
-              const episodeBeats = beats.filter((beat) => beat.episode === episode);
-              return <div className={`outline-timeline-step ${episodeBeats.length ? 'has-beat' : ''}`} key={episode}>
-                <span className="outline-timeline-episode">{episode}</span>
-                <span className="outline-timeline-markers">{episodeBeats.map((beat, beatIndex) => <i
-                  className={(beat.weight ?? 'minor') === 'major' ? 'is-major' : ''}
-                  key={`${beat.id || beat.type || 'beat'}:${beatIndex}`}
-                  title={`${beat.id || ''} · ${beat.type || '爽点'} · ${beat.setup || ''} → ${beat.payoff || ''}`}
-                />)}</span>
-                <span className="outline-timeline-types">{episodeBeats.map((beat) => beat.type).filter(Boolean).join(' / ')}</span>
-              </div>;
-            })}
-          </div>;
-        })}
+      <div className="rhythm-tabs" role="tablist" aria-label="爽点节奏视图" onKeyDown={(event) => {
+        if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 'timeline' : event.key === 'End' ? 'table' : view === 'timeline' ? 'table' : 'timeline';
+        changeTab(next);
+        (event.currentTarget.querySelector(`[data-view="${next}"]`) as HTMLButtonElement | null)?.focus();
+      }}>
+        <Button role="tab" id="rhythm-tab-timeline" data-view="timeline" aria-controls="rhythm-panel-timeline" aria-selected={view==='timeline'} tabIndex={view==='timeline'?0:-1} variant="ghost" onClick={()=>changeTab('timeline')}>时间轴</Button>
+        <Button role="tab" id="rhythm-tab-table" data-view="table" aria-controls="rhythm-panel-table" aria-selected={view==='table'} tabIndex={view==='table'?0:-1} variant="ghost" onClick={()=>changeTab('table')}>明细表</Button>
       </div>
-      <p className="outline-note">按情节点顺序排列，间距不代表具体时间。</p>
-      {!!gaps.length && <div className="outline-gap-list" aria-label="爽点空档">
-        {gaps.map((gap) => <span className={gap.overLimit ? 'is-over-limit' : ''} key={`${gap.previous}-${gap.episode}`}>
-          第 {gap.previous}–{gap.episode} 集之间空 {gap.empty} 集
-        </span>)}
-      </div>}
-      <details className="outline-details">
-        <summary>查看爽点表</summary>
-        <div className="drama-table"><table>
-          <thead><tr><th scope="col">编号</th><th scope="col">类型</th><th scope="col">分级</th><th scope="col">集数</th><th scope="col">铺垫</th><th scope="col">兑现</th></tr></thead>
-          <tbody>{beats.map((beat, index) => <tr key={`${beat.id || 'beat'}:${index}`}>
-            <td>{beat.id || '—'}</td><td>{beat.type || '—'}</td><td>{(beat.weight ?? 'minor') === 'major' ? '大爆点' : '常规'}</td>
-            <td>第 {beat.episode ?? '—'} 集</td><td>{beat.setup || '—'}</td><td>{beat.payoff || '—'}</td>
-          </tr>)}</tbody>
-        </table></div>
-      </details>
+      <div id="rhythm-panel-timeline" role="tabpanel" aria-labelledby="rhythm-tab-timeline" hidden={view!=='timeline'} className="rhythm-chart">
+        <div className="outline-rhythm-legend"><span><i className="is-major"/>大爆点</span><span><i/>常规爽点</span></div>
+        <div className="rhythm-scroll"><svg viewBox={`0 0 ${width} ${height}`} style={{minWidth:width}} role="img" aria-label="爽点节奏时间轴">
+          {repeated ? <line className="rhythm-axis" x1="20" y1="110" x2={width-20} y2="110"/> : Array.from({length:rows},(_,row)=>{
+            const count=Math.min(total-row*20,20);const y=row*176+92;
+            return <g key={row}><line className="rhythm-axis" x1="30" y1={y} x2={30+count*columnWidth} y2={y}/>{Array.from({length:count},(_,i)=>{
+              const ep=row*20+i+1;const x=xOf(ep);
+              return <line key={ep} className="rhythm-tick-line" x1={x} y1={y-4} x2={x} y2={y+4}/>;
+            })}</g>;
+          })}
+          {!repeated&&episodes.slice(1).map((episode,index)=>{
+            const previous=episodes[index],gap=episode-previous-1;
+            if(gap<1||rowOf(previous)!==rowOf(episode)||(episode-previous)*columnWidth<120)return null;
+            return <text key={`${previous}-${episode}`} className={`rhythm-gap ${episode-previous>maxBeatGap?'is-over-limit':''}`} x={(xOf(previous)+xOf(episode))/2} y={yOf(episode)-12} textAnchor="middle">— {gap} 集空档 —</text>;
+          })}
+          {ordered.map((beat,index)=>{
+            const major=(beat.weight??'minor')==='major',up=index%2===0;
+            const x=repeated?width/ordered.length*(index+0.5):xOf(beat.episode);
+            const axis=repeated?110:yOf(beat.episode);
+            const y=repeated?(up?65:155):axis+(up?-1:1)*(major?44:36);
+            const radius=major?9:6;
+            const labelY=repeated?(up?44:180):y+(up?-22:22);
+            const subY=repeated?(up?27:197):labelY+(up?-14:14);
+            return <g key={`${beat.id||'beat'}:${index}`}><line className={`rhythm-stem ${major?'is-major':''}`} x1={x} y1={axis} x2={x} y2={repeated?y:y+(up?radius:-radius)}/><circle className={`rhythm-dot ${major?'is-major':''}`} cx={x} cy={y} r={radius}><title>{`${beat.id||''} ${beat.type||''}：${beat.setup||''} → ${beat.payoff||''}`}</title></circle><text className="rhythm-label" x={x} y={labelY} textAnchor="middle">{repeated?`${beat.id||''} · ${beat.type||''}`:truncate(beat.type,6)}</text><text className="rhythm-sub" x={x} y={subY} textAnchor="middle">{truncate(beat.setup,14)}</text>{repeated&&<text className="rhythm-tick" x={x} y={up?88:135} textAnchor="middle">第 {beat.episode} 集</text>}</g>;
+          })}
+          {!repeated&&Array.from({length:total},(_,i)=>{const ep=i+1;return <text key={ep} className="rhythm-tick" x={xOf(ep)} y={yOf(ep)+20} textAnchor="middle">{ep}</text>;})}
+        </svg></div>
+        {repeated&&<p className="outline-note">按情节点顺序排列，间距不代表具体时间。</p>}
+      </div>
+      <div id="rhythm-panel-table" role="tabpanel" aria-labelledby="rhythm-tab-table" hidden={view!=='table'} className="drama-table"><table>
+        <thead><tr><th scope="col">编号</th><th scope="col">类型</th><th scope="col">分级</th><th scope="col">集数</th><th scope="col">铺垫</th><th scope="col">兑现</th></tr></thead>
+        <tbody>{beats.map((beat,index)=><tr key={`${beat.id||'beat'}:${index}`}><td>{beat.id||'—'}</td><td>{beat.type||'—'}</td><td>{(beat.weight??'minor')==='major'?'大爆点':'常规'}</td><td>第 {beat.episode??'—'} 集</td><td>{beat.setup||'—'}</td><td>{beat.payoff||'—'}</td></tr>)}</tbody>
+      </table></div>
     </>}
   </section>;
 }
@@ -125,10 +140,11 @@ export function OutlineReport({ value }: { value: Data }) {
   const beats = records(outline.beats);
   const episodes = records(outline.episodes);
   const total = Math.max(0, Number(params.episodes) || episodes.length);
-  const normalized = { ...outline, params: { ...params, episodes: total }, characters, scenes, props, beats, episodes };
+  const normalized = { ...outline, params: { ...params, episodes: total }, characters, scenes, ...(Array.isArray(outline.props) ? {props} : {}), beats, episodes };
   const assets = computeAssets(normalized);
   const gates = gateReport(normalized);
-  const failed = gates.filter((gate: Data) => !gate.ok);
+  const failed = gates.filter((gate: Data) => gate.ok === false);
+  const pending = gates.filter((gate: Data) => gate.ok == null);
   const beatEpisodes = [...new Set(beats.map((beat) => Number(beat.episode)).filter(Number.isInteger))].sort((a, b) => a - b);
   const maxGap = Math.max(0, ...beatEpisodes.slice(1).map((episode, index) => episode - beatEpisodes[index]));
   const majorBeats = beats.filter((beat) => (beat.weight ?? 'minor') === 'major').sort((a, b) => a.episode - b.episode);
@@ -140,7 +156,7 @@ export function OutlineReport({ value }: { value: Data }) {
   const leads = characters.filter((character) => character.tier === 'lead').map((character) => character.name);
   const sceneById = new Map(scenes.map((scene) => [scene.id, scene.name]));
   const characterById = new Map(characters.map((character) => [character.id, character.name]));
-  const passed = gates.length - failed.length;
+  const passed = gates.length - failed.length - pending.length;
 
   return <article className="artifact drama-report outline-report" data-artifact="short_drama_outline">
     <header className="outline-report-header">
@@ -148,7 +164,7 @@ export function OutlineReport({ value }: { value: Data }) {
         <p>{params.episodes ?? episodes.length} 集 × {params.minutesPerEpisode ?? '—'} 分钟 · {params.genre || '题材待定'} · {params.adaptMode || '改编方式待定'}改编</p>
       </div>
       <div className="outline-report-actions">
-        <span className={`outline-gate-pill ${failed.length ? 'is-fail' : 'is-pass'}`} role="status">{failed.length ? '✗' : '✓'} 质量门 {passed} / {gates.length}</span>
+        <span className={`outline-gate-pill ${failed.length ? 'is-fail' : pending.length ? '' : 'is-pass'}`} role="status">{failed.length ? '✗' : pending.length ? '—' : '✓'} 质量门 {passed} / {gates.length}</span>
         <Button variant="outline" onClick={() => downloadOutline(outline.source, outline)}>导出 JSON</Button>
       </div>
     </header>
@@ -257,10 +273,10 @@ export function OutlineReport({ value }: { value: Data }) {
 
     <section className="outline-section" aria-labelledby="outline-gates-heading">
       <SectionHeading id="outline-gates-heading" number="09" title="质量门" />
-      <ul className="outline-gates">{gates.map((gate: Data) => <li className={gate.ok ? 'is-pass' : 'is-fail'} key={gate.id}>
-        <span className="outline-gate-mark" aria-hidden="true">{gate.ok ? '✓' : '✗'}</span><span>{gate.label}{gate.detail && <small>{gate.detail}</small>}</span>
+      <ul className="outline-gates">{gates.map((gate: Data) => <li className={gate.ok == null ? '' : gate.ok ? 'is-pass' : 'is-fail'} key={gate.id}>
+        <span className="outline-gate-mark" aria-hidden="true">{gate.ok == null ? '—' : gate.ok ? '✓' : '✗'}</span><span>{gate.label}{gate.detail && <small>{gate.detail}</small>}</span>
       </li>)}</ul>
-      <p className={failed.length ? 'outline-gate-summary is-fail' : 'outline-gate-summary'} role={failed.length ? 'alert' : 'status'}>{failed.length ? `${failed.length} 项未通过` : '全部通过'}</p>
+      <p className={failed.length ? 'outline-gate-summary is-fail' : 'outline-gate-summary'} role={failed.length ? 'alert' : 'status'}>{failed.length ? `${failed.length} 项未通过` : pending.length ? `${pending.length} 项待大模型语义评审` : '全部通过'}</p>
     </section>
 
     <details className="outline-details"><summary>查看完整数据</summary><pre>{JSON.stringify(outline, null, 2)}</pre></details>

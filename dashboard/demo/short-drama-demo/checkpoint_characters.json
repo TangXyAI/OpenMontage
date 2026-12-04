@@ -276,7 +276,13 @@
     }
   },
   "metadata": {
-    "demo": true
+    "demo": true,
+    "review_artifacts": {
+      "quality_checks": {
+        "path": "artifacts/reviews/characters-checks.json",
+        "sha256": "10d38db7641ce8ff82f807862a8fdcf1fc4ba47569961df5e8be1ac8b1070d4e"
+      }
+    }
   },
   "review": {
     "summary": "演示数据：所有阶段仅供查看，未进行真实生产或审批。"

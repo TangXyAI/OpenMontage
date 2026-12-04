@@ -5,7 +5,7 @@ import { Button } from '../components/ui/button';
 import { Slider } from '../components/ui/slider';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { mediaURL } from '../lib/api';
-import { ShortDramaReport } from './ShortDramaReports';
+import { ExpandableValue, ShortDramaReport } from './ShortDramaReports';
 import { Scene } from './Scene';
 import './drama-workspace.css';
 
@@ -87,7 +87,8 @@ export function DramaWorkspace({s,stage,awaiting,entries,projectId,backUrl,error
           <header className="studio-page-heading"><div><div className="studio-eyebrow"><span>{String(stageIndex+1).padStart(2,'0')}</span><i/> {info.en}</div><h1>{info.title}</h1><p>{info.description}</p></div><div className="studio-page-meta"><span className={`studio-status ${stage?.status||'pending'}`}><i/>{stateLabel(stage?.status)}</span>{displayDate(stage?.timestamp)&&<span className="studio-updated"><Clock3 size={13}/> 更新于 {displayDate(stage.timestamp)}</span>}</div></header>
           <ReplayControls bounds={bounds} replay={replay} setReplay={setReplay}/>
           <StageNotices s={s} stage={stage} awaiting={awaiting} error={error} replay={replay} setReplay={setReplay} setSelected={setSelected}/>
-          <div className="studio-report-area">{entries.length?entries.map(([name,value])=><ShortDramaReport key={name} name={name} value={value} project={projectId} images={s.character_images||{}} context={s.artifacts}/>):<div className="studio-empty"><span><Film size={20}/></span><h3>{stage?.status==='pending'?'这一阶段还未开始':'暂无阶段内容'}</h3><p>阶段产物准备好后，会在这里显示。</p></div>}</div>
+          <div className="studio-report-area">{entries.length?entries.map(([name,value])=><ShortDramaReport key={name} name={name} value={value} project={projectId} images={s.character_images||{}} context={s.artifacts} quality={stage?.review_artifacts?.quality_checks} approved={stage?.human_approved===true} sourceFiles={stage?.source_files}/>):<div className="studio-empty"><span><Film size={20}/></span><h3>{stage?.status==='pending'?'这一阶段还未开始':'暂无阶段内容'}</h3><p>阶段产物准备好后，会在这里显示。</p></div>}</div>
+          {!['art','drama_script','storyboard','drama_edit','drama_compose'].includes(stage?.name)&&stage?.review_artifacts?.quality_checks&&<section className="studio-review-details"><ExpandableValue title="查看质量检查" name="质量检查" value={stage.review_artifacts.quality_checks} project={projectId}/></section>}
           <StageMedia s={s} stage={stage} projectId={projectId} previews={previews} setPreviews={setPreviews} renderIndex={renderIndex} setRenderIndex={setRenderIndex}/>
           <StageReview review={stage?.review}/>
           <div className="studio-page-end"><span>OPENMONTAGE / 制作记录</span><span>{String(stageIndex+1).padStart(2,'0')} — {String(s.stages.length).padStart(2,'0')}</span></div>

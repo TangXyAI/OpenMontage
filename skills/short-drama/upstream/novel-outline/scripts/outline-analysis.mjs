@@ -37,19 +37,6 @@ export function primarySceneCap(episodes) {
   return Math.max(5, Math.min(15, 4 + Math.ceil(episodes / 10)));
 }
 
-/**
- * 生成难点关键词表：梗概里扫到就必须进该集的 warnings。
- * 宁可多报不可漏报——预警清单的意义就是拍摄前有人看过一眼。
- */
-export const RISK_PATTERNS = {
-  雨戏: /雨/,
-  肢体接触: /吻|拥抱|相拥|牵手|贴身|扭打|搂/,
-  人群: /人群|围观|众人|满堂|满座|集市|人山/,
-  手部特写: /手部|指尖|十指|特写.{0,4}手/,
-};
-
-/** 梗概必须是叙述体——出现引号对白就是在写剧本，越界。 */
-const DIALOGUE_RE = /「|」|『|』|“|”/;
 
 /* ------------------------------------------------------------------ */
 /* chunk — 按章节分卷                                                   */
@@ -73,10 +60,14 @@ export function thresholdsOf(outline) {
   return th;
 }
 
-/** 每集的正文字段，关键词扫描和对白检查都扫这三栏。 */
 const EP_TEXT_FIELDS = ['synopsis', 'hook', 'suspense'];
 
-export function gateReport(outline) {
+export function semanticReviewSource(outline) {
+  const { semantic_review: _review, ...source } = outline || {};
+  return JSON.stringify(source);
+}
+
+export function gateReport(outline, { semanticChecks = true } = {}) {
   const th = thresholdsOf(outline);
   const gates = [];
   // enKey：中文标签会随条件变化的门（目前只有 refs），英文查表要另给一个键。
@@ -192,15 +183,15 @@ export function gateReport(outline) {
     crowdBad.length ? `缺：第 ${crowdBad.map((e) => e.ep).join('、')} 集` : '',
   );
 
-  // G9 生成难点进预警清单（关键词扫描，宁可多报）
-  const riskBad = [];
-  for (const e of eps) {
-    const text = EP_TEXT_FIELDS.map((f) => e?.[f] ?? '').join(' ');
-    for (const [risk, re] of Object.entries(RISK_PATTERNS)) {
-      if (re.test(text) && !(e?.warnings ?? []).includes(risk)) riskBad.push(`第 ${e.ep} 集缺「${risk}」`);
-    }
-  }
-  add('risk-flag', '生成难点已进预警清单', eps.length > 0 && riskBad.length === 0, riskBad.join('；'));
+  // 语义结论只读取与当前完整大纲绑定的大模型评审，不从文本关键词推断。
+  const review = outline?.semantic_review;
+  const validReview = semanticChecks && review?.method === 'llm' && typeof review?.model === 'string' && review.model.trim() && review.source === semanticReviewSource(outline);
+  const semanticGate = (id, label) => {
+    const item = validReview ? review?.checks?.[id] : null;
+    if (typeof item?.ok !== 'boolean' || typeof item?.detail !== 'string' || !item.detail.trim()) add(id, label, null, '待大模型语义评审');
+    else add(id, label, item.ok, item.detail);
+  };
+  semanticGate('risk-flag', '生成难点已进预警清单');
 
   // G10 引用完整：ID 都存在、没有失业角色、没有空转场景
   const refBad = [];
@@ -237,13 +228,7 @@ export function gateReport(outline) {
   );
 
   // G11 梗概是叙述体
-  const dlgBad = eps.filter((e) => EP_TEXT_FIELDS.some((f) => DIALOGUE_RE.test(e?.[f] ?? '')));
-  add(
-    'no-dialogue',
-    '梗概是叙述体，无引号对白',
-    dlgBad.length === 0,
-    dlgBad.length ? `第 ${dlgBad.map((e) => e.ep).join('、')} 集出现引号` : '',
-  );
+  semanticGate('no-dialogue', '梗概是叙述体，无引号对白');
 
   return gates;
 }

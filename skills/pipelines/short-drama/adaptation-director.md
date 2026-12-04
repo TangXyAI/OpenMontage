@@ -15,8 +15,9 @@ Turn the approved source and short-drama brief into a five-part episodic adaptat
 2. Read the source material itself. If it is long, follow the upstream chunking instructions; never invent story details from the title.
 3. Use the upstream script through Node from its vendored directory. Seed the outline skeleton from existing approved data where the skill permits it.
 4. Fill the source-grounded adaptation, characters, scenes, props, beats, and episode synopses. Preserve Cxx/Sxx/Pxx/Bxx IDs across downstream artifacts.
-5. Validate the complete outline with the vendored validator and render its report into the project artifact directory.
-6. Submit the native outline JSON as short_drama_outline. Summarize the major adaptation decisions and stop for approval.
+5. After the outline content is final, the orchestrating language model must review the complete actual outline for (a) whether material generation risks are recorded in the relevant episode warnings and (b) whether synopses contain spoken dialogue rather than narrative prose. Record its own real model identifier, judgment, and specific evidence in `outline.semantic_review`: `{method:"llm", model:"<actual model or session-llm>", source:"<exact semanticReviewSource(outline)>", checks:{"risk-flag":{ok:<boolean>,detail:"<evidence>"},"no-dialogue":{ok:<boolean>,detail:"<evidence>"}}}`. Obtain `source` by calling the exported JavaScript `semanticReviewSource` on the finished outline; do not construct a verdict using regex, keyword lists, or deterministic language heuristics. Re-review whenever the source changes. Never invent a model verdict if no language model can perform the review.
+6. Validate the complete outline with the vendored validator and render its report into the project artifact directory. Missing, stale or incomplete semantic review leaves the semantic gates pending and blocks full validation.
+7. Submit the native outline JSON as short_drama_outline. Summarize the major adaptation decisions and stop for approval.
 
 ## Boundaries
 

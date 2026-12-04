@@ -1,0 +1,165 @@
+{
+  "model": "session-llm",
+  "method": "llm",
+  "scope": "《渡口》演示数据，按现有材料评审；不代表人工审批或正式成片审核",
+  "checks": [
+    {
+      "id": "coverage",
+      "name": "剧本节拍被恰好一次、按顺序、连续认领（分镜级）",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "segment-cap",
+      "name": "每段 0 < 总秒数 ≤ 15（一次生成的上限）",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "cut-length",
+      "name": "每个分镜 2–5 秒——短剧的注意力节奏",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "dialogue-fit",
+      "name": "认领节拍的台词装得进分镜秒数",
+      "result": "待评审",
+      "detail": "待大模型语义评审",
+      "method": "llm",
+      "run": false
+    },
+    {
+      "id": "ep-duration",
+      "name": "每集总时长在剧本目标 ±15% 内",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "crowd",
+      "name": "单个分镜同框 ≤ 3 人，超了必须带拆解说明",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "segment-id",
+      "name": "段号 E01-01 格式、按顺序连号",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "size-phrase",
+      "name": "景别与分镜图提示词一致",
+      "result": "通过",
+      "detail": "现有第1集的景别与画面描述相符，例如 E01-01 的大远景对应雾中木栈桥，E01-06 的特写对应按住皮箱的手。第2至6集尚未评审。",
+      "method": "llm",
+      "run": true
+    },
+    {
+      "id": "camera-phrase",
+      "name": "运镜用 H3 官方词表，且出现在自己的 [Shot k] 段落里",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "h3-structure",
+      "name": "H3 首行对齐指令由分镜结构推导逐字对账，切点时刻逐个对",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "h3-dialogue",
+      "name": "认领节拍的台词逐字进 H3 提示词的 <d> 块",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "h3-lang",
+      "name": "H3 提示词语言与设定一致（promptLang=en）",
+      "result": "通过",
+      "detail": "现有第1集 E01-01 至 E01-10 的 H3 镜头、声景和音乐描述为英文；中文仅出现在明确标记的中文对白块中。第2至6集尚无分镜，本项只覆盖已有内容。",
+      "method": "llm",
+      "run": true
+    },
+    {
+      "id": "frame-prompt",
+      "name": "分镜图提示词中文且非空",
+      "result": "通过",
+      "detail": "现有第1集所有分镜均提供中文画面描述，例如 E01-01 以浓雾河岸奔跑和栈桥交代构图。第2至6集无分镜，尚未评审。",
+      "method": "llm",
+      "run": true
+    },
+    {
+      "id": "prompt-no-names",
+      "name": "视频提示词不含角色名（H3 正文与 Seedance 镜头正文；分镜图提示词直呼其名放行）",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "composition",
+      "name": "构图量化字段齐全（每段 blocking；每镜焦距／机位／构图／视线落点／焦点／稳定性）",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "seedance-shot",
+      "name": "Seedance 镜头正文符合语言和时序约束",
+      "result": "通过",
+      "detail": "现有第1集镜头正文用中文描述镜头与动作；未见需要逐秒执行的时间码、参考图编号或协议式镜号。此结论不覆盖尚未制作的第2至6集。",
+      "method": "llm",
+      "run": true
+    },
+    {
+      "id": "refs",
+      "name": "场次／人物／道具对账剧本",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "shot-recipe",
+      "name": "引用的配方存在、必备短语进了分镜图提示词、多格配方连排够格数",
+      "result": "通过",
+      "detail": "未挂载配方卡库（--shots <卡片目录>），本门跳过（视为通过）",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "name": "分镜覆盖范围",
+      "result": "未通过",
+      "detail": "简报和剧本为6集，但当前分镜只包含第1集的10段；第2至6集缺少分镜，不能认为全剧通过。",
+      "method": "llm",
+      "run": true
+    },
+    {
+      "name": "对白时长评审的依据",
+      "result": "待评审",
+      "detail": "第1集虽提供镜头秒数，但没有对白试演或音频；如 E01-10 心声在5秒内完成仍需试读验证，无法对全部对白时长作可靠结论。",
+      "method": "llm",
+      "run": false
+    }
+  ]
+}

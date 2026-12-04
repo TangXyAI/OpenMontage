@@ -15,8 +15,9 @@ Turn the approved outline into a scene-based screenplay with alternating action 
 2. Seed episode and scene structure from the approved outline. Reconcile Cxx/Sxx/Pxx IDs against the character and art bibles.
 3. Write in batches of at most three episodes, preserving the approved adaptation, locations, lighting states and props.
 4. Keep actions and dialogue as separate flow beats. Dialogue must retain its speaker ID and delivery; do not convert the screenplay into narration paragraphs.
-5. Use the vendored script validator to check episode duration, line length, hooks, speaker IDs and upstream references. Render the script report under the project workspace.
-6. Save short_drama_script and request approval.
+5. The orchestrating language model reviews the finished script for `duration`, `hook-open`, and `action-prose`, using the actual actions, dialogue, dramatic context and requested duration. Record `semantic_review` with `method: "llm"`, the actual `model` identifier, `source` from `semanticSource(script)` in `skills/short-drama/upstream/semantic-review.mjs`, and `checks` mapping each id to `{ok: boolean, detail: "<specific evidence>"}`. Do not infer action duration, causality, or dialogue semantics from fixed seconds, keywords, or regex. Re-review after any script change; unavailable or stale results remain pending.
+6. Use the vendored script validator to check the model verdicts, line length, hook location, speaker IDs and upstream references. Save structured checks for the Dashboard; do not embed HTML.
+7. Save short_drama_script and request approval.
 
 ## Boundaries
 

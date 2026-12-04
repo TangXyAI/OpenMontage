@@ -16,13 +16,25 @@
           "minutes_per_episode": 2,
           "genre": "悬疑",
           "aspect_ratio": "16:9",
-          "说明": "示例数据，非真实制作项目"
+          "说明": "示例数据，非真实制作项目",
+          "source_paths": [
+            "artifacts/sources/渡口.txt"
+          ]
         }
-      }
+      },
+      "reference_material": [
+        "artifacts/sources/渡口.txt"
+      ]
     }
   },
   "metadata": {
-    "demo": true
+    "demo": true,
+    "review_artifacts": {
+      "quality_checks": {
+        "path": "artifacts/reviews/idea-checks.json",
+        "sha256": "98344e9a5b82c98d7130ceabf31f66205a09acf00fe8a7a8a21978dd9a0b6154"
+      }
+    }
   },
   "review": {
     "summary": "演示数据：所有阶段仅供查看，未进行真实生产或审批。"

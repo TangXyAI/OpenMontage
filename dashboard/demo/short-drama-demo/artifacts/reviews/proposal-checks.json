@@ -1,0 +1,21 @@
+{
+  "model": "session-llm",
+  "method": "llm",
+  "scope": "《渡口》演示数据，按现有材料评审；不代表人工审批或正式成片审核",
+  "checks": [
+    {
+      "name": "方案确认",
+      "result": "未通过",
+      "detail": "制作方案中的合成方式和音乐均为待选择，审批状态为 pending；不能视为已确定方案。",
+      "method": "llm",
+      "run": true
+    },
+    {
+      "name": "费用依据",
+      "result": "待评审",
+      "detail": "只有演示说明，没有可核算的单价、用量或报价。",
+      "method": "llm",
+      "run": false
+    }
+  ]
+}

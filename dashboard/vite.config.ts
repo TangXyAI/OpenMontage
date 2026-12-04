@@ -8,7 +8,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     host: '127.0.0.1', port: 5173, strictPort: true,
-    fs: { allow: [fileURLToPath(new URL('.', import.meta.url)), fileURLToPath(new URL('../skills/short-drama/upstream/novel-staging/scripts/', import.meta.url)), fileURLToPath(new URL('../skills/short-drama/upstream/novel-outline/scripts/', import.meta.url))] },
+    fs: { allow: [fileURLToPath(new URL('.', import.meta.url)), fileURLToPath(new URL('../skills/short-drama/upstream/novel-staging/scripts/', import.meta.url)), fileURLToPath(new URL('../skills/short-drama/upstream/novel-outline/scripts/', import.meta.url)), fileURLToPath(new URL('../skills/short-drama/upstream/semantic-review.mjs', import.meta.url))] },
     proxy: Object.fromEntries(['/api', '/media', '/thumb'].map(path => [path, { target, changeOrigin: true }])),
   },
 });

@@ -6,8 +6,8 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CHARACTER_TIERS, CHAPTER_RE, DEFAULT_THRESHOLDS, RISK_PATTERNS, TIER_ASSET_SPEC, TIER_LABELS, computeAssets, gateReport, primarySceneCap, thText, thresholdsOf } from './outline-analysis.mjs';
-export { CHARACTER_TIERS, CHAPTER_RE, DEFAULT_THRESHOLDS, RISK_PATTERNS, TIER_ASSET_SPEC, TIER_LABELS, computeAssets, gateReport, primarySceneCap, thText, thresholdsOf } from './outline-analysis.mjs';
+import { CHARACTER_TIERS, CHAPTER_RE, DEFAULT_THRESHOLDS, TIER_ASSET_SPEC, TIER_LABELS, computeAssets, gateReport, primarySceneCap, semanticReviewSource, thText, thresholdsOf } from './outline-analysis.mjs';
+export { CHARACTER_TIERS, CHAPTER_RE, DEFAULT_THRESHOLDS, TIER_ASSET_SPEC, TIER_LABELS, computeAssets, gateReport, primarySceneCap, semanticReviewSource, thText, thresholdsOf } from './outline-analysis.mjs';
 
 /* ------------------------------------------------------------------ */
 /* 常量与阈值                                                           */

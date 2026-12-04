@@ -6,7 +6,7 @@ description: |
   空景提示词；道具的戏剧功能、状态变体、尺度参照、白底无手提示词。
   产出 art.json + Markdown + 单页评审报告（含导出 JSON）。
   为 AI 生成而设计，不是实拍——环境和道具都是生成资产，交付的是让它们跨集长一样的一致性方案；
-  10 道质量门全部由脚本确定性检查（锚点 3–5、无人无手、白底可抠、尺度短语、提示词英文……）。
+  结构和引用由脚本检查；无人、无手、白底、尺度与语言语义由大模型评审。
   有 novel-outline 的 outline.json 就用 seed 预填场景清单与出现集。
   零依赖、零 API key、不出图——交付的是提示词，出图在下游。
   Use when asked to 场景设定、出场景、环境设定集、场景一致性、scene bibles for AI short drama。
@@ -90,11 +90,13 @@ node {baseDir}/scripts/novel-art.mjs seed <outline.json> > <workdir>/art.json
 
 ### Step 3 — 校验 ⛔ 不能跳
 
+先由当前大模型阅读完整美术数据，判断 `no-people`、`english`、`prop-scale`、`prop-hands`、`prop-white`；逐项记录真实模型标识、结论和具体依据。顶层 `semantic_review` 使用 `{method:"llm",model:"<模型标识>",source:"<semanticSource(art)>",checks:{"<检查编号>":{ok:<布尔值>,detail:"<依据>"}}}`；`semanticSource` 从 `skills/short-drama/upstream/semantic-review.mjs` 导入，并在内容完成后计算。内容更改后重做评审；不得用关键词或正则推断语义。没有道具时三个道具语义门不适用。
+
 ```bash
 node {baseDir}/scripts/novel-art.mjs validate <art.json> --cast <cast.json>
 ```
 
-10 道质量门全是代码。场景 + 共用 6 道：锚点 3–5、光照状态 ≥1、**无人**、提示词全英文、不含角色名（给了 --cast 才查）、变体引用完整。道具专属 4 道：**状态 ≥1**、**尺度短语写进提示词**、**反向词禁手**、**设定图纯白背景**。
+锚点数量、光照与道具状态、角色名的精确引用及变体引用由程序检查；无人、语言、尺度、无手和白底的语义由绑定当前内容的大模型评审。缺失或过期的模型结论会阻止完整校验通过。
 
 **有违规逐条修，改完重跑，直到通过。**
 

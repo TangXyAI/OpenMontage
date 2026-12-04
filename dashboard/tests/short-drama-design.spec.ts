@@ -19,7 +19,7 @@ test('中文阶段导航和分集剧本可切换',async({page})=>{
   await expect(page.getByText('一封来自未来的信。',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:/分集剧本/}).click();
   await expect(page.getByRole('heading',{name:'分集剧本'})).toBeVisible();
-  await expect(page.getByText('林岚',{exact:true})).toBeVisible();
+  await expect(page.locator('.script-dialogue').getByText('林岚',{exact:true})).toBeVisible();
   await expect(page.getByText('她推开了门。')).toBeVisible();
   await page.getByRole('button',{name:'第 2 集'}).click();
   await expect(page.getByText('电话响了。')).toBeVisible();

@@ -6,6 +6,7 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { semanticVerdict } from '../../semantic-review.mjs';
 
 /* ------------------------------------------------------------------ */
 /* 时长引擎                                                             */
@@ -14,14 +15,10 @@ import { fileURLToPath } from 'node:url';
  * 剧本层不分镜头（分镜是下一个 skill 的活），但时长预算必须在这层守住：
  * AI 短剧一集就是三分钟上下，台词写超了后面全盘返工。
  *
- * 估算模型：台词秒数 = 非空白字符数 ÷ 语速；动作节拍按固定秒数计。
- * 是估算不是秒表，所以容差给到 ±15%（可配）——但估算也比不算强得多，
- * 一集写到五分钟的剧本在这里就会被拦下，不会流到生成环节才发现。
+ * 时长只能来自显式节拍数据或大模型的上下文评审；不得根据字数和固定动作秒数推断。
  */
 
 export const DEFAULT_PARAMS = {
-  charsPerSecond: 4.5, // 中文口语偏快档
-  actionSeconds: 2.5,  // 每个动作节拍的估时
   tolerance: 0.15,     // 时长容差 ±15%
   maxLineChars: 35,    // 单句台词上限——一口气说不完的台词也生成不了
   hookWindow: 3,       // 开场钩子必须在全集前几拍内兑现——短剧开场 3 秒定生死
@@ -36,15 +33,18 @@ export const lineChars = (line) => String(line ?? '').replace(/\s+/g, '').length
 
 const r1 = (n) => Math.round(n * 10) / 10;
 
-/** 一场戏的估秒。flow 里台词按语速折算，动作节拍按固定秒数。 */
+/** 只汇总显式提供的节拍时长；缺失时不得从文本或动作数量推断。 */
 export function sceneSeconds(scene, params = DEFAULT_PARAMS) {
   let dlg = 0;
   let act = 0;
+  let known = true;
   for (const b of scene?.flow ?? []) {
-    if (typeof b?.line === 'string') dlg += lineChars(b.line) / params.charsPerSecond;
-    else if (typeof b?.action === 'string') act += params.actionSeconds;
+    if (typeof b?.line !== 'string' && typeof b?.action !== 'string') continue;
+    if (typeof b.durationSeconds !== 'number' || !Number.isFinite(b.durationSeconds) || b.durationSeconds < 0) { known = false; continue; }
+    if (typeof b.line === 'string') dlg += b.durationSeconds;
+    else act += b.durationSeconds;
   }
-  return { dialogue: r1(dlg), action: r1(act), total: r1(dlg + act) };
+  return known ? { dialogue: r1(dlg), action: r1(act), total: r1(dlg + act) } : {dialogue:null,action:null,total:null};
 }
 
 /* ------------------------------------------------------------------ */
@@ -60,11 +60,12 @@ export function computeStats(doc) {
   for (const ep of doc?.episodes ?? []) {
     let dlg = 0;
     let act = 0;
+    let durationKnown = true;
     let lines = 0;
     (ep?.scenes ?? []).forEach((sc, idx) => {
       const sec = sceneSeconds(sc, params);
-      dlg += sec.dialogue;
-      act += sec.action;
+      if (sec.total === null) durationKnown = false;
+      else { dlg += sec.dialogue; act += sec.action; }
       let lineCount = 0;
       for (const b of sc?.flow ?? []) {
         if (typeof b?.line !== 'string') continue;
@@ -85,9 +86,9 @@ export function computeStats(doc) {
     episodes.push({
       ep: ep.ep,
       target: ep.targetSeconds,
-      est: r1(dlg + act),
-      dialogueSeconds: r1(dlg),
-      actionSeconds: r1(act),
+      est: durationKnown ? r1(dlg + act) : null,
+      dialogueSeconds: durationKnown ? r1(dlg) : null,
+      actionSeconds: durationKnown ? r1(act) : null,
       lines,
       sceneCount: (ep?.scenes ?? []).length,
     });
@@ -97,9 +98,9 @@ export function computeStats(doc) {
     episodes: episodes.length,
     scenes: sceneTable.length,
     lines: episodes.reduce((n, e) => n + e.lines, 0),
-    estSeconds: r1(episodes.reduce((n, e) => n + e.est, 0)),
+    estSeconds: episodes.every(e => e.est !== null) ? r1(episodes.reduce((n, e) => n + e.est, 0)) : null,
     targetSeconds: episodes.reduce((n, e) => n + (e.target ?? 0), 0),
-    dialogueSeconds: r1(episodes.reduce((n, e) => n + e.dialogueSeconds, 0)),
+    dialogueSeconds: episodes.every(e => e.dialogueSeconds !== null) ? r1(episodes.reduce((n, e) => n + e.dialogueSeconds, 0)) : null,
   };
 
   const castLines = [...byCharacter.entries()]
@@ -119,28 +120,16 @@ export function computeStats(doc) {
  */
 
 const thText = (s) => typeof s === 'string' && s.trim();
-/** 动作描述必须是叙述体——台词只能进 dialogue 字段，混进 action 就没法计秒。 */
-const QUOTE_RE = /「|」|『|』|“|”/;
 
 export function gateReport(doc, ctx = {}) {
   const gates = [];
   const add = (id, label, ok, detail = '') => gates.push({ id, label, ok, detail });
   const eps = Array.isArray(doc?.episodes) ? doc.episodes : [];
   const params = paramsOf(doc);
-  const stats = computeStats(doc);
   const bad = { duration: [], lineLen: [], speaker: [], hook: [], hookOpen: [], noAction: [], prose: [], beats: [], chars: [], scenes: [] };
 
   for (const [i, ep] of eps.entries()) {
-    const st = stats.episodes[i];
     const label = `第 ${ep?.ep} 集`;
-
-    // 时长预算：写超写欠都在这层拦，别流到生成环节才发现
-    if (ep?.targetSeconds > 0) {
-      const lo = ep.targetSeconds * (1 - params.tolerance);
-      const hi = ep.targetSeconds * (1 + params.tolerance);
-      if (st.est < lo) bad.duration.push(`${label}欠 ${r1(lo - st.est)} 秒（估 ${st.est}s / 目标 ${ep.targetSeconds}s）`);
-      if (st.est > hi) bad.duration.push(`${label}超 ${r1(st.est - hi)} 秒（估 ${st.est}s / 目标 ${ep.targetSeconds}s）`);
-    }
 
     // 开场钩子与结尾悬念：说明必须落在纸面
     if (!thText(ep?.hook) || !thText(ep?.cliff)) bad.hook.push(label);
@@ -171,7 +160,6 @@ export function gateReport(doc, ctx = {}) {
       for (const b of sc?.flow ?? []) {
         if (typeof b?.action === 'string') {
           hasAction = true;
-          if (QUOTE_RE.test(b.action)) bad.prose.push(`${label} ${sc?.sceneId ?? '?'}`);
         }
         if (typeof b?.line === 'string') {
           if (lineChars(b.line) > params.maxLineChars) {
@@ -227,13 +215,16 @@ export function gateReport(doc, ctx = {}) {
   const SKIP_OUTLINE = '未提供 outline.json，本门跳过（视为通过）';
   const SKIP_ART = '未提供 art.json，本门跳过（视为通过）';
 
-  add('duration', `每集时长在目标 ±${Math.round(params.tolerance * 100)}% 内`, eps.length > 0 && bad.duration.length === 0, bad.duration.join('；'));
+  const durationReview=semanticVerdict(doc,'duration');
+  add('duration', `每集时长在目标 ±${Math.round(params.tolerance * 100)}% 内`, durationReview.ok, durationReview.detail);
   add('line-length', `单句台词 ≤ ${params.maxLineChars} 字`, bad.lineLen.length === 0, bad.lineLen.join('；'));
   add('speaker', '说话人在本场人物里，或明确标画外音 VO', bad.speaker.length === 0, bad.speaker.join('；'));
   add('hook-cliff', '每集开场钩子与结尾悬念都落在纸面', eps.length > 0 && bad.hook.length === 0, bad.hook.join('；'));
-  add('hook-open', `钩子的具象在全集前 ${params.hookWindow} 拍内兑现（hookBeat 认领）`, eps.length > 0 && bad.hookOpen.length === 0, bad.hookOpen.join('；'));
+  const hookReview=semanticVerdict(doc,'hook-open');
+  add('hook-open', `钩子的具象在全集前 ${params.hookWindow} 拍内兑现（hookBeat 认领）`, bad.hookOpen.length ? false : hookReview.ok, bad.hookOpen.length ? bad.hookOpen.join('；') : hookReview.detail);
   add('has-action', '每场至少一个动作节拍——纯对白的场是广播剧', eps.length > 0 && bad.noAction.length === 0, bad.noAction.join('；'));
-  add('action-prose', '动作描述叙述体，台词只进 dialogue 字段', bad.prose.length === 0, bad.prose.join('；'));
+  const proseReview=semanticVerdict(doc,'action-prose');
+  add('action-prose', '动作描述叙述体，台词只进 dialogue 字段', proseReview.ok, proseReview.detail);
   add('beats-claimed', '大纲爽点逐集认领', bad.beats.length === 0, outline ? bad.beats.join('；') : SKIP_OUTLINE);
   add('refs-characters', '角色引用对账大纲', bad.chars.length === 0, outline ? bad.chars.join('；') : SKIP_OUTLINE);
   add('refs-scenes', '场景／光照／道具对账美术设定', bad.scenes.length === 0, art ? bad.scenes.join('；') : SKIP_ART);
@@ -275,6 +266,7 @@ export function validateScript(doc, ctx = {}) {
       if (!Array.isArray(sc?.characters)) p(`${sLabel}缺 characters（本场人物，空镜给空数组）`);
       if (!Array.isArray(sc?.flow) || sc.flow.length === 0) p(`${sLabel}的节拍流为空`);
       for (const b of sc?.flow ?? []) {
+        if (b?.durationSeconds !== undefined && (typeof b.durationSeconds !== 'number' || !Number.isFinite(b.durationSeconds) || b.durationSeconds < 0)) p(`${sLabel}的 durationSeconds 必须是非负有限数`);
         const isAction = typeof b?.action === 'string';
         const isLine = typeof b?.line === 'string';
         if (isAction === isLine) {
@@ -398,7 +390,7 @@ const I18N = {
     secSceneTable: '场次总表',
     secCastLines: '台词本',
     secGates: '质量门',
-    timingNote: (tol) => `绿带 = 目标 ±${tol}%；台词按语速折算，动作按节拍估时`,
+    timingNote: (tol) => `绿带 = 目标 ±${tol}%；只汇总已明确提供的节拍时长`,
     scriptNote: '一排两集 · 场次信息超高自动截断，点开看全部',
     sceneTableNote: '自动汇总 · 模型不写',
     castLinesNote: '按角色聚合 · 列表最多显示 6 行可滚动 · 直接对接 TTS 批量生成',
@@ -407,7 +399,7 @@ const I18N = {
     voiceBtn: '音色提示词',
     cliffLabel: '结尾悬念',
     beatsLabel: '认领爽点',
-    estLabel: (est, target) => `预估 ${est} 秒 / 目标 ${target} 秒`,
+    estLabel: (est, target) => `${est == null ? '时长待评审' : `时长 ${est} 秒`} / 目标 ${target} 秒`,
     sceneHead: (i) => `第 ${i} 场`,
     voLabel: '画外音',
     lightingLabel: '光照',
@@ -454,7 +446,7 @@ const I18N = {
     secSceneTable: 'Scene table',
     secCastLines: 'Line book',
     secGates: 'Quality gates',
-    timingNote: (tol) => `green band = target ±${tol}%; dialogue at reading speed, action per beat`,
+    timingNote: (tol) => `green band = target ±${tol}%; only explicitly supplied beat durations are summed`,
     scriptNote: 'two episodes per row · tall scene areas clip, expand to see all',
     sceneTableNote: 'computed, never hand-written',
     castLinesNote: 'grouped by character · lists show 6 rows and scroll · feeds straight into batch TTS',
@@ -463,7 +455,7 @@ const I18N = {
     voiceBtn: 'Voice prompt',
     cliffLabel: 'Cliffhanger',
     beatsLabel: 'Beats claimed',
-    estLabel: (est, target) => `est. ${est}s / target ${target}s`,
+    estLabel: (est, target) => `${est == null ? 'duration pending review' : `duration ${est}s`} / target ${target}s`,
     sceneHead: (i) => `Scene ${i}`,
     voLabel: 'V.O.',
     lightingLabel: 'Lighting',
@@ -587,9 +579,9 @@ export function renderHtml(doc, ctx = {}) {
   const last = eps[eps.length - 1]?.ep;
   const tolPct = Math.round(stats.params.tolerance * 100);
 
-  const fmtMin = (sec) => t.fmtMin(Math.floor(sec / 60), Math.round(sec % 60));
-  const dlgRatio = stats.totals.estSeconds ? Math.round((stats.totals.dialogueSeconds / stats.totals.estSeconds) * 100) : 0;
-  const avgScene = stats.totals.scenes ? r1(stats.totals.estSeconds / stats.totals.scenes) : 0;
+  const fmtMin = (sec) => sec == null ? '—' : t.fmtMin(Math.floor(sec / 60), Math.round(sec % 60));
+  const dlgRatio = stats.totals.estSeconds == null ? '—' : stats.totals.estSeconds ? Math.round((stats.totals.dialogueSeconds / stats.totals.estSeconds) * 100) : 0;
+  const avgScene = stats.totals.estSeconds == null ? '—' : stats.totals.scenes ? r1(stats.totals.estSeconds / stats.totals.scenes) : 0;
 
   // ---- 时长仪表：每集一行，目标区间画成绿带，台词/动作堆叠 ----
   const scaleMax = Math.max(...stats.episodes.map((e) => Math.max(e.est, (e.target ?? 0) * (1 + stats.params.tolerance)))) * 1.08;
@@ -597,6 +589,7 @@ export function renderHtml(doc, ctx = {}) {
     .map((e) => {
       const lo = e.target * (1 - stats.params.tolerance);
       const hi = e.target * (1 + stats.params.tolerance);
+      if (e.est == null) return `<div class="trow"><span class="tep">E${String(e.ep).padStart(2, '0')}</span><div class="track"><span class="band"></span></div><span class="tval">${t.langCode === 'en' ? 'Pending review' : '时长待评审'} / ${e.target}s</span></div>`;
       const inBand = e.est >= lo && e.est <= hi;
       const pct = (v) => `${r1((v / scaleMax) * 100)}%`;
       const status = inBand ? '' : ` <b class="over">${esc(e.est > hi ? t.overBy(r1(e.est - hi)) : t.underBy(r1(lo - e.est)))}</b>`;
@@ -867,7 +860,7 @@ td:first-child{font-family:var(--mono);font-size:12px;color:var(--ink-2);white-s
 <div class="kpis">
   <div class="kpi accent"><div class="l">${esc(t.kpi.eps)}</div><div class="v">${stats.totals.episodes}</div><div class="d">${esc(t.kpi.epsSub(stats.totals.scenes))}</div></div>
   <div class="kpi"><div class="l">${esc(t.kpi.time)}</div><div class="v">${esc(fmtMin(stats.totals.estSeconds))}</div><div class="d">${esc(t.kpi.timeSub(fmtMin(stats.totals.targetSeconds)))}</div></div>
-  <div class="kpi"><div class="l">${esc(t.kpi.lines)}</div><div class="v">${stats.totals.lines} <small>${esc(t.unitLines)}</small></div><div class="d">${esc(t.kpi.linesSub(stats.totals.dialogueSeconds))}</div></div>
+  <div class="kpi"><div class="l">${esc(t.kpi.lines)}</div><div class="v">${stats.totals.lines} <small>${esc(t.unitLines)}</small></div><div class="d">${stats.totals.dialogueSeconds == null ? (t.langCode === 'en' ? 'Duration pending review' : '对白时长待评审') : esc(t.kpi.linesSub(stats.totals.dialogueSeconds))}</div></div>
   <div class="kpi"><div class="l">${esc(t.kpi.dlgRatio)}</div><div class="v">${dlgRatio}<small>%</small></div><div class="d">${esc(t.kpi.dlgRatioSub)}</div></div>
   <div class="kpi"><div class="l">${esc(t.kpi.avgScene)}</div><div class="v">${avgScene} <small>${esc(t.unitSec)}</small></div><div class="d">${esc(t.kpi.avgSceneSub)}</div></div>
 </div>

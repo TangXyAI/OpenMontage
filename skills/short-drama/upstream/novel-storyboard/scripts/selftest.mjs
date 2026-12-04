@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { semanticSource } from '../../semantic-review.mjs';
 import {
   CAMERA_MOVES,
   DEFAULT_PARAMS,
@@ -40,12 +41,14 @@ import {
 } from './novel-storyboard.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = JSON.parse(readFileSync(join(here, '../examples/渡口-storyboard.json'), 'utf8'));
+const RAW_FIXTURE = JSON.parse(readFileSync(join(here, '../examples/渡口-storyboard.json'), 'utf8'));
 const SCRIPT = JSON.parse(readFileSync(join(here, '../references/test-fixtures/upstream/渡口-script.json'), 'utf8'));
 const OUTLINE = JSON.parse(readFileSync(join(here, '../references/test-fixtures/upstream/渡口-outline.json'), 'utf8'));
 const CAST = JSON.parse(readFileSync(join(here, '../references/test-fixtures/upstream/渡口-cast.json'), 'utf8'));
 const ART = JSON.parse(readFileSync(join(here, '../references/test-fixtures/upstream/渡口-art.json'), 'utf8'));
 const CTX = { script: SCRIPT, outline: OUTLINE, cast: CAST, art: ART };
+const mockReviewed = (source,ctx=CTX) => ({...source,semantic_review:{method:'llm',model:'test-double',source:semanticSource(source,{script:ctx.script??null,outline:ctx.outline??null,cast:ctx.cast??null,art:ctx.art??null}),checks:Object.fromEntries(['dialogue-fit','h3-lang','frame-prompt','seedance-shot','size-phrase'].map(id=>[id,{ok:true,detail:'测试模拟评审'}]))}});
+const FIXTURE = mockReviewed(RAW_FIXTURE);
 
 let passed = 0;
 function ok(cond, label) {
@@ -68,7 +71,7 @@ eq(e1.scenes.length, 2, '第 1 集两场');
 eq(e1.scenes[0].beats.length, 13, '第 1 场 13 拍');
 eq(e1.scenes[1].beats.length, 22, '第 2 场 22 拍');
 eq(e1.scenes[0].beats[0].kind, 'action', '第 1 拍是动作');
-eq(e1.scenes[0].beats[0].seconds, 2.5, '动作按 2.5 秒计');
+eq(e1.scenes[0].beats[0].seconds, null, '未提供时长时不推断动作秒数');
 eq(e1.scenes[0].beats[2].speaker, 'C03', '台词带说话人');
 eq(e1.targetSeconds, 120, '目标秒数带出来');
 eq(expandScript(null).size, 0, '空剧本不崩');
@@ -120,7 +123,7 @@ ok(gateReport(FIXTURE, CTX).every((g) => g.ok), '样例带全部上游全部门�
 eq(gateReport(FIXTURE, CTX).length, 18, '十八道门');
 {
   const gates = gateReport(FIXTURE, {});
-  ok(gates.every((g) => g.ok), '不带上游也通过（对账门跳过）');
+  ok(gates.every((g) => g.ok || g.ok === null), '缺上下文时模型语义门保持待评审');
   ok(gates.find((g) => g.id === 'coverage').detail.includes('跳过'), '跳过要明说，不静默');
 }
 
@@ -186,8 +189,8 @@ eq(gateReport(FIXTURE, CTX).length, 18, '十八道门');
   const seg = doc.episodes[0].segments.find((s) => s.id === 'E01-05');
   seg.cuts[0].seconds = 4; // 台词 4.4 秒
   const g = gate(doc, 'dialogue-fit');
-  ok(!g.ok, '台词装不进分镜被拦');
-  ok(g.detail.includes('E01-05#1'), '点名到切');
+  eq(g.ok, null, '镜头变更后台词时长待模型重审');
+  ok(g.detail.includes('待大模型'), '清楚标示待评审');
 }
 // ep-duration
 {
@@ -221,7 +224,7 @@ eq(gateReport(FIXTURE, CTX).length, 18, '十八道门');
 {
   const doc = clone(FIXTURE);
   doc.episodes[0].segments[0].cuts[0].frame = '浓雾清晨的河岸土路，沈知微抱着旧皮箱';
-  ok(!gate(doc, 'size-phrase').ok, '分镜图提示词缺景别词被拦');
+  eq(gate(doc, 'size-phrase').ok, null, '景别语义在提示词变更后待模型评审');
 }
 {
   const doc = clone(FIXTURE);
@@ -275,12 +278,12 @@ eq(gateReport(FIXTURE, CTX).length, 18, '十八道门');
 {
   const doc = clone(FIXTURE);
   doc.episodes[0].segments[0].h3Prompt += ' 浓雾弥漫。';
-  ok(!gate(doc, 'h3-lang').ok, '英文提示词在 <d> 台词之外混中文被拦');
+  eq(gate(doc, 'h3-lang').ok, null, '提示词变更后语言待模型评审');
 }
 {
   const doc = clone(FIXTURE);
   doc.promptLang = 'zh';
-  ok(!gate(doc, 'h3-lang').ok, '设定中文、正文却是英文被拦——语言开关双向都管');
+  eq(gate(doc, 'h3-lang').ok, null, '语言设置变更后待模型评审');
 }
 {
   const doc = clone(FIXTURE);
@@ -298,7 +301,7 @@ eq(h3Remainder('a <d>[Chinese] 你好</d> b "营业中" c'), 'a   b   c', 'h3Rem
 {
   const doc = clone(FIXTURE);
   doc.episodes[0].segments[0].cuts[0].frame = 'medium shot of a young woman running through fog';
-  ok(!gate(doc, 'frame-prompt').ok, '分镜图提示词写成英文被拦——它是中文');
+  eq(gate(doc, 'frame-prompt').ok, null, '非空提示词的语言由模型评审');
 }
 {
   const doc = clone(FIXTURE);
@@ -353,7 +356,8 @@ for (const [bad, why] of [
 ]) {
   const doc = clone(FIXTURE);
   doc.episodes[0].segments[0].cuts[0].shot = bad;
-  ok(!gate(doc, 'seedance-shot').ok, `Seedance 镜头正文${why}被拦`);
+  if (!bad) eq(gate(doc, 'seedance-shot').ok, false, '空镜头正文被结构检查拦截');
+  else eq(gate(doc, 'seedance-shot').ok, null, `Seedance 镜头正文${why}待模型评审`);
 }
 {
   const doc = clone(FIXTURE);
@@ -531,7 +535,7 @@ const withRecipe = () => {
 {
   const doc = clone(FIXTURE);
   doc.episodes[0].segments[0].cuts[0].recipe = 'no-such-card';
-  eq(validateStoryboard(doc, CTX).length, 0, '不挂卡库时 recipe 不进结构检查');
+  eq(validateStoryboard(mockReviewed(doc), CTX).length, 0, '重新评审后不挂卡库时 recipe 不进结构检查');
 }
 
 /* ---------------- 门失败累积 ---------------- */
@@ -728,7 +732,7 @@ eq(seeded.episodes.length, 6, 'seed 全六集');
 eq(seeded.episodes[0].segments.length, 0, 'segments 留空给模型切');
 eq(seeded.episodes[0].seedScenes.length, 2, '工作底稿带两场');
 eq(seeded.episodes[0].seedScenes[0].beats.length, 13, '底稿带全部节拍');
-ok(seeded.episodes[0].seedScenes[0].beats[0].seconds > 0, '每拍带秒数');
+eq(seeded.episodes[0].seedScenes[0].beats[0].seconds, null, '无明确时长时不推断每拍秒数');
 eq(seedFromScript(SCRIPT, [2, 3]).episodes.map((e) => e.ep).join(','), '2,3', '--eps 区间过滤');
 eq(seedFromScript(SCRIPT, null, '9:16').aspectRatio, '9:16', '--aspect 写入正式竖屏画幅');
 ok((() => { try { seedFromScript(SCRIPT, null, '1:1'); return false; } catch (e) { return /aspectRatio/.test(e.message); } })(), 'seed 拒绝不支持的画幅');

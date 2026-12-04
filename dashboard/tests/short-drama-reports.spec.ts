@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { semanticReviewSource } from '../../skills/short-drama/upstream/novel-outline/scripts/outline-analysis.mjs';
+import { semanticSource } from '../../skills/short-drama/upstream/semantic-review.mjs';
 
 function state(stage: string, name: string, data: object, pipeline = 'short-drama') {
   return { project_id:'fixture', title:'示例短剧', pipeline:{pipeline_type:pipeline}, has_pipeline_state:true,
@@ -10,6 +12,28 @@ async function open(page:Page, fixture:object) {
   await page.route('**/api/project/fixture/state',route=>route.fulfill({json:fixture}));
   await page.goto('/p/fixture?static=1');
 }
+test('需求阶段提供多份项目原文链接并标记不可用文件',async({page})=>{
+  const fixture=state('idea','brief',{hook:'故事'});
+  Object.assign(fixture.stages[0],{source_files:[
+    {name:'故事.txt',path:'artifacts/sources/故事.txt',available:true},
+    {name:'故事.docx',path:'artifacts/sources/故事.docx',available:true},
+    {name:'故事.pdf',path:'artifacts/sources/故事.pdf',available:true},
+    {name:'遗失.txt',available:false},
+    {name:'越界.txt',path:'../秘密.txt',available:true},
+  ]});
+  await open(page,fixture);
+  await expect(page.getByRole('heading',{name:'故事原文'})).toBeVisible();
+  const link=page.getByRole('link',{name:/故事.txt/});
+  await expect(link).toHaveAttribute('href','/media/fixture/artifacts/sources/%E6%95%85%E4%BA%8B.txt');
+  await expect(page.getByRole('link',{name:/故事.docx/})).toBeVisible();
+  await expect(page.getByRole('link',{name:/故事.pdf/})).toBeVisible();
+  await expect(page.getByRole('link',{name:/遗失.txt|越界.txt/})).toHaveCount(0);
+  await expect(page.getByText('文件不可用',{exact:true})).toHaveCount(2);
+});
+test('没有原文记录时明确显示暂无原文',async({page})=>{
+  await open(page,state('idea','brief',{hook:'故事'}));
+  await expect(page.getByText('暂无原文',{exact:true})).toBeVisible();
+});
 const cases = [
   ['idea','brief',{hook:'创意钩子',metadata:{short_drama:{total_episodes:3,minutes_per_episode:1}}},'创意钩子'],
   ['adaptation','short_drama_outline',{adaptation:{keep:['忠于原著']},episodes:[{ep:1,synopsis:'第一集故事'}]},'第一集故事'],
@@ -55,8 +79,56 @@ test('改编大纲保留原 HTML 报告的主要栏目与质量门',async({page}
     await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible();
   }
   await expect(page.getByRole('img',{name:'爽点节奏时间轴'})).toBeVisible();
-  await expect(page.getByText(/质量门 14 \/ 14/)).toBeVisible();
-  await expect(page.getByText('全部通过',{exact:true})).toBeVisible();
+  await expect(page.getByText(/质量门 12 \/ 14/)).toBeVisible();
+  await expect(page.getByText('2 项待大模型语义评审',{exact:true})).toBeVisible();
+});
+test('爽点节奏还原原版时间轴与明细表切换',async({page})=>{
+  const example=JSON.parse(await readFile('../skills/short-drama/upstream/novel-outline/examples/渡口-outline.json','utf8'));
+  await open(page,state('adaptation','short_drama_outline',example));
+  const section=page.locator('section').filter({has:page.getByRole('heading',{name:'爽点节奏',exact:true})}).first();
+  const chart=section.getByRole('img',{name:'爽点节奏时间轴'});
+  await expect(chart).toBeVisible();
+  await expect(chart.locator('circle')).toHaveCount(4);
+  await expect(chart.locator('circle.is-major')).toHaveCount(2);
+  await expect(chart.getByText('皮箱谁都不许碰',{exact:true})).toBeVisible();
+  await expect(chart.getByText('1 集空档')).toHaveCount(2);
+  await expect(section.getByRole('tab',{name:'时间轴'})).toHaveAttribute('aria-selected','true');
+  await section.getByRole('tab',{name:'明细表'}).click();
+  await expect(chart).not.toBeVisible();
+  await expect(section.getByRole('table')).toBeVisible();
+  await expect(section.getByRole('table')).toContainText(example.beats[0].payoff);
+  await section.getByRole('tab',{name:'时间轴'}).click();
+  await expect(chart).toBeVisible();
+  await section.getByRole('tab',{name:'时间轴'}).press('ArrowRight');
+  await expect(section.getByRole('tab',{name:'明细表'})).toBeFocused();
+  await expect(section.getByRole('table')).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
+});
+test('长剧按每行二十集折行并突出超阈值空档',async({page})=>{
+  const data={source:'长剧',params:{episodes:40,thresholds:{maxBeatGap:3}},beats:[{id:'B1',episode:1,type:'开场',setup:'起点'},{id:'B2',episode:8,type:'反转',setup:'转折'},{id:'B3',episode:40,type:'结局',setup:'结束'}],episodes:[]};
+  await open(page,state('adaptation','short_drama_outline',data));
+  const chart=page.getByRole('img',{name:'爽点节奏时间轴'});
+  await expect(chart.locator('.rhythm-axis')).toHaveCount(2);
+  await expect(chart.locator('.rhythm-gap.is-over-limit')).toContainText(['— 6 集空档 —']);
+});
+test('同集多个爽点均可辨认且不虚构集内时间间距',async({page})=>{
+  const data={source:'同集',params:{episodes:2},beats:[{id:'B1',episode:1,type:'开场',setup:'起点'},{id:'B2',episode:1,type:'反转',setup:'转折'},{id:'B3',episode:2,type:'结尾',setup:'结束'}],episodes:[]};
+  await open(page,state('adaptation','short_drama_outline',data));
+  const section=page.locator('section').filter({has:page.getByRole('heading',{name:'爽点节奏',exact:true})}).first();
+  const chart=section.getByRole('img',{name:'爽点节奏时间轴'});
+  await expect(chart.locator('circle')).toHaveCount(3);
+  await expect(chart.getByText('B1 · 开场')).toBeVisible();
+  await expect(chart.getByText('B2 · 反转')).toBeVisible();
+  await expect(section.getByText('按情节点顺序排列，间距不代表具体时间。')).toBeVisible();
+});
+test('制作方案的音乐对象不会导致白屏',async({page})=>{
+  await open(page,state('proposal','proposal_packet',{concept_options:[],production_plan:{music_source:{source_type:'none'}},cost_estimate:{}}));
+  await expect(page.getByText('none',{exact:true})).toBeVisible();
+});
+test('旧大纲缺少道具表时不误报引用缺失',async({page})=>{
+  const old={source:'旧数据',params:{episodes:1},characters:[{id:'C01',tier:'lead'}],scenes:[{id:'S01',primary:true}],beats:[],episodes:[{ep:1,synopsis:'',hook:'',suspense:'',sceneIds:['S01'],characterIds:['C01'],propIds:['P01']}]};
+  await open(page,state('adaptation','short_drama_outline',old));
+  await expect(page.getByText(/不存在的道具 P01/)).toHaveCount(0);
 });
 test('改编大纲可以下载原始 outline JSON',async({page})=>{
   const example=JSON.parse(await readFile('../skills/short-drama/upstream/novel-outline/examples/渡口-outline.json','utf8'));
@@ -68,6 +140,15 @@ test('改编大纲可以下载原始 outline JSON',async({page})=>{
   const path=await download.path();
   const exported=JSON.parse(await readFile(path!,'utf8'));
   expect(exported).toEqual(example);
+});
+test('大纲展示已绑定的大模型评审，修改内容后重新等待评审',async({page})=>{
+  const example=JSON.parse(await readFile('../skills/short-drama/upstream/novel-outline/examples/渡口-outline.json','utf8'));
+  const reviewed={...example,semantic_review:{method:'llm',model:'test-double',source:semanticReviewSource(example),checks:{'risk-flag':{ok:true,detail:'模型评审测试'},'no-dialogue':{ok:true,detail:'模型评审测试'}}}};
+  await open(page,state('adaptation','short_drama_outline',reviewed));
+  await expect(page.getByText(/质量门 14 \/ 14/)).toBeVisible();
+  const changed=structuredClone(reviewed);changed.episodes[0].hook='变更后的钩子';
+  await page.unroute('**/api/project/fixture/state');await open(page,state('adaptation','short_drama_outline',changed));
+  await expect(page.getByText(/质量门 12 \/ 14/)).toBeVisible();
 });
 test('素材阶段展示当前检查点绑定的批次计划，并提示不可用资料',async({page})=>{
   const data=state('assets','asset_manifest',{assets:[]}) as any;
@@ -88,4 +169,76 @@ test('短剧阶段展示检查点绑定的完整决策记录',async({page})=>{
   await open(page,data);
   await expect(page.getByText('制作决策记录')).toBeVisible();
   await expect(page.getByText('最终选择',{exact:true})).toBeVisible();
+});
+for (const [stage,name,data] of [
+  ['art','short_drama_art',{source:'测试',scenes:[{id:'S01',name:'屋内'}],props:[]}],
+  ['drama_script','short_drama_script',{source:'测试',episodes:[{ep:1,scenes:[{flow:[{speaker:'C01',line:'你好'}]}]}]}],
+  ['storyboard','short_drama_storyboard',{source:'测试',episodes:[{ep:1,segments:[{id:'E01-01',cuts:[{seconds:3,frame:'画面'}]}]}]}],
+] as const) test(`${stage} 支持导出完整原始数据并显示质量状态`,async({page})=>{
+  await open(page,state(stage,name,data));
+  await expect(page.getByText('质量检查尚未提供',{exact:true})).toBeVisible();
+  const waiting=page.waitForEvent('download');await page.getByRole('button',{name:'导出 JSON'}).click();
+  const file=await (await waiting).path();expect(JSON.parse(await readFile(file!,'utf8'))).toEqual(data);
+});
+test('剧本台词可以单句复制',async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:(text:string)=>{(window as any).__copied=text;return Promise.resolve();}},configurable:true}));
+  await open(page,state('drama_script','short_drama_script',{episodes:[{ep:1,scenes:[{flow:[{speaker:'C01',line:'你好'}]}]}]}));
+  await page.getByRole('button',{name:'复制台词'}).click();
+  await expect.poll(()=>page.evaluate(()=>(window as any).__copied)).toBe('你好');
+});
+test('角色导出包含已展示的项目图片关联',async({page})=>{
+  const data=state('characters','short_drama_characters',{characters:[{name:'林岚',persona:{},image:{},voice:{}}]}) as any;
+  data.character_images={'林岚':'assets/images/anchor.png'};
+  await open(page,data);
+  const waiting=page.waitForEvent('download');await page.getByRole('button',{name:'导出 JSON'}).click();
+  const file=await (await waiting).path();const exported=JSON.parse(await readFile(file!,'utf8'));
+  expect(exported.characters[0].sheetImage).toBe('assets/images/anchor.png');
+});
+test('分镜按剧本引用展示生成批次与台词对齐',async({page})=>{
+  const board={episodes:[{ep:1,segments:[{id:'E01-01',sceneIndex:1,cuts:[{seconds:3,beats:[1,1],characters:['C01'],frame:'画面'}]}]}]};
+  const data=state('storyboard','short_drama_storyboard',board) as any;
+  data.artifacts.short_drama_script={episodes:[{ep:1,scenes:[{sceneId:'S01',lighting:'夜',flow:[{speaker:'C01',line:'你好'}]}]}]};
+  await open(page,data);
+  await expect(page.getByRole('heading',{name:'生成批次单'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'配音对齐单'})).toBeVisible();
+  await expect(page.getByRole('group',{name:'分镜节奏带'})).toBeVisible();
+  await expect(page.getByText('你好',{exact:true})).toBeVisible();
+});
+test('美术报告显示绑定当前数据的模型语义结果',async({page})=>{
+  const art={source:'测试',scenes:[{id:'S01',name:'屋内'}],props:[]};
+  const data={...art,semantic_review:{method:'llm',model:'test-double',source:semanticSource(art),checks:{'no-people':{ok:true,detail:'模型证据'},english:{ok:true,detail:'语言证据'}}}};
+  await open(page,state('art','short_drama_art',data));
+  await expect(page.getByText('语义评审 2 / 2',{exact:true})).toBeVisible();
+  await page.getByText('查看语义评审').click();await expect(page.getByText('模型证据',{exact:true})).toBeVisible();
+});
+test('已评审但失败的语义检查不显示为待评审或通过',async({page})=>{
+  const art={source:'测试',scenes:[{id:'S01',name:'屋内'}],props:[]};
+  const data={...art,semantic_review:{method:'llm',model:'test-double',source:semanticSource(art),checks:{'no-people':{ok:false,detail:'需修改'},english:{ok:true,detail:'语言证据'}}}};
+  await open(page,state('art','short_drama_art',data));
+  await expect(page.getByText('语义评审 2 / 2',{exact:true})).toBeVisible();
+  await expect(page.getByRole('alert').filter({hasText:'1 项未通过'})).toBeVisible();
+});
+test('已完成的创意阶段将集数标为已确认',async({page})=>{
+  const data=state('idea','brief',{metadata:{short_drama:{total_episodes:6}}}) as any;
+  data.stages[0].status='completed';data.stages[0].human_approved=true;await open(page,data);
+  await expect(page.getByText('已确认集数',{exact:true})).toBeVisible();
+});
+test('角色参考图显示显式记录的过期状态',async({page})=>{
+  const refs={scene_images:[],character_references:[{character_id:'C01',status:'generated',approved:false,views:[{role:'portrait_front',path:'assets/images/a.png',stale:true,stale_reason:'锚点已变更'}]}]};
+  await open(page,state('reference_assets','short_drama_reference_assets',refs));
+  await expect(page.getByText('锚点已变更',{exact:true})).toBeVisible();
+  await expect(page.getByText('已过期',{exact:true})).toBeVisible();
+});
+
+for (const [stage,name,data] of [
+  ['idea','brief',{hook:'故事'}],
+  ['characters','short_drama_characters',{characters:[]}],
+  ['reference_assets','short_drama_reference_assets',{scene_images:[],character_references:[]}],
+  ['assets','asset_manifest',{assets:[]}],
+] as const) test(`${stage} 展示已绑定的阶段质量检查`,async({page})=>{
+  const fixture=state(stage,name,data);
+  Object.assign(fixture.stages[0],{review_artifacts:{quality_checks:{checks:[{name:'检查依据',detail:'已核验'}]}}});
+  await open(page,fixture);
+  await page.getByText('查看质量检查',{exact:true}).click();
+  await expect(page.locator('section.studio-review-details').getByText('已核验',{exact:true}).first()).toBeVisible();
 });

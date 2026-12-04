@@ -12,7 +12,6 @@ import {
   DEFAULT_PER_VOLUME,
   DEFAULT_THRESHOLDS,
   MAX_VOLUMES,
-  RISK_PATTERNS,
   STAGES,
   chunkVolumes,
   computeAssets,
@@ -25,9 +24,11 @@ import {
   slug,
   validateOutline,
 } from './novel-outline.mjs';
+import { semanticReviewSource } from './outline-analysis.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = JSON.parse(readFileSync(join(here, '..', 'examples', '渡口-outline.json'), 'utf8'));
+const mockReviewed = (source) => ({...source, semantic_review:{method:'llm',model:'test-double',source:semanticReviewSource(source),checks:{'risk-flag':{ok:true,detail:'测试模拟评审'},'no-dialogue':{ok:true,detail:'测试模拟评审'}}}});
+const FIXTURE = mockReviewed(JSON.parse(readFileSync(join(here, '..', 'examples', '渡口-outline.json'), 'utf8')));
 
 let passed = 0;
 function ok(cond, msg) {
@@ -99,7 +100,7 @@ eq(gateReport(FIXTURE).length, 14, '质量门共 14 项');
   // 如果这两道门判失败，等于所有旧大纲一升级就全红。
   const old = clone(); delete old.props;
   for (const e of old.episodes) delete e.propIds;
-  eq(validateOutline(old).length, 0, '旧大纲没有 props 照常通过 validate');
+  eq(validateOutline(mockReviewed(old)).length, 0, '旧大纲重新评审后没有 props 照常通过 validate');
   ok(gate(old, 'prop-cap').ok, '旧大纲的道具上限门跳过而不是失败');
   ok(gate(old, 'prop-cap').detail.includes('跳过'), '跳过要明说，不静默');
   ok(gate(old, 'refs').ok, '旧大纲的引用门照常通过');
@@ -305,17 +306,13 @@ eq(primarySceneCap(undefined), 8, '没有集数信息给居中值 8');
   ok(gate(o, 'crowd-plan').ok, '两人同框不强制拆解方案');
 }
 
-// G9 生成难点预警
+// G9 生成难点预警由模型评审，内容变动后失效
 {
   const o = clone();
   o.episodes[2].synopsis += '雨点砸在船篷上。';
-  ok(!gate(o, 'risk-flag').ok, '梗概出现雨戏没进预警被拦');
-  o.episodes[2].warnings = ['雨戏'];
-  ok(gate(o, 'risk-flag').ok, '标了预警就放行');
+  eq(gate(o, 'risk-flag').ok, null, '内容变动后语义评审失效');
+  ok(gate(mockReviewed(o), 'risk-flag').ok, '重新提供模型评审后使用其结论');
 }
-ok(Object.keys(RISK_PATTERNS).length === 4, '四类生成难点');
-ok(RISK_PATTERNS['肢体接触'].test('两人拥抱'), '拥抱触发肢体接触');
-ok(RISK_PATTERNS['人群'].test('集市上'), '集市触发人群');
 
 // G10 引用完整
 {
@@ -345,12 +342,12 @@ ok(RISK_PATTERNS['人群'].test('集市上'), '集市触发人群');
 {
   const o = clone();
   o.episodes[1].synopsis = '胡二爷说：「你这箱子里是金条吧。」';
-  ok(!gate(o, 'no-dialogue').ok, '梗概里写对白被拦');
+  eq(gate(o, 'no-dialogue').ok, null, '修改梗概后等待模型重新评审');
 }
 {
   const o = clone();
   o.episodes[1].hook = '他说“跟我走”算不算威胁';
-  ok(!gate(o, 'no-dialogue').ok, '弯引号也被拦');
+  eq(gate(o, 'no-dialogue').ok, null, '引号不通过硬编码规则判定语义');
 }
 
 /* ---------------- validate 结构检查 ---------------- */
@@ -602,7 +599,7 @@ ok(html.includes('gatepill pass'), '页眉徽章是通过态');
 {
   const o = clone();
   o.episodes[0].hook = '';
-  const bad = renderHtml(o);
+  const bad = renderHtml(mockReviewed(o));
   ok(bad.includes('<li class="bad">'), '未过的门标 ✗');
   // 抹掉第 1 集钩子会连坐两道门：ep1-hook + 三栏齐全
   ok(bad.includes('2 项未过'), '总结行报未过数');
