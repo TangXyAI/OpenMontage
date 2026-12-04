@@ -10,7 +10,7 @@ Create the approved short-drama brief that defines the source, series scope, aud
 - Required short-drama inputs: genre and minutes per episode. The episode count is recommended after analyzing the story and then confirmed by the user.
 - Target audience, platform/aspect ratio, language, and adaptation preferences.
 
-If the source is a file, preserve its exact path in brief reference_material and keep the source available to later stages. Do not infer story content from a title alone.
+Preserve every supplied source under the project before writing the brief. Run `python -m lib.short_drama_sources --project projects/<project-id> --file <source-path>` (repeat `--file` for multiple files); for directly supplied text use `--text-stdin` and provide the exact text on standard input. The command returns project-relative paths. Record them in both `brief.reference_material` and `brief.metadata.short_drama.source_paths`, preserving original files and text without summarizing or converting them. Keep any original external path separately if useful for provenance. Never infer story content from a title alone.
 
 ## Process
 
