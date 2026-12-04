@@ -3,6 +3,7 @@ import { Button } from '../components/ui/button';
 import { mediaURL } from '../lib/api';
 import { Characters } from './Characters';
 import { Staging } from './Staging';
+import { OutlineReport } from './OutlineReport';
 
 type Data = Record<string, any>;
 const EMPTY_CONTEXT:Data = {};
@@ -84,22 +85,6 @@ function Value({name,value,project,depth=0}:{name:string;value:unknown;project:s
 function ExpandableValue({title,name,value,project,className}:{title:string;name:string;value:unknown;project:string;className?:string}) {
   const [open,setOpen]=useState(false);
   return <details className={className} onToggle={event=>setOpen(event.currentTarget.open)}><summary>{title}</summary>{open&&<Value name={name} value={value} project={project}/>}</details>;
-}
-
-function OutlineOverview({value,project}:{value:Data;project:string}) {
-  const [showAll,setShowAll]=useState(false);
-  const episodes=records(value.episodes);
-  const people=records(value.characters);
-  const scenes=records(value.scenes);
-  if (!episodes.length) return <p className="muted">尚无分集数据，无法生成分集概览。</p>;
-  const rows:Data[]=[...people.map((p):Data=>({...p,ref:'characterIds',kind:'角色'})),...scenes.map((p):Data=>({...p,ref:'sceneIds',kind:'场景'}))];
-  return <section className="drama-section outline-overview"><div className="report-section-title"><div><span>STORY OVERVIEW</span><h4>故事全貌</h4></div><small>改编大纲</small></div>
-    <div className="outline-metrics"><div><span>总集数</span><b>{episodes.length}<small> 集</small></b></div><div><span>出场人物</span><b>{people.length}<small> 位</small></b></div><div><span>故事场景</span><b>{scenes.length}<small> 处</small></b></div><div><span>关键情节</span><b>{records(value.beats).length}<small> 个</small></b></div></div>
-    <div className="report-section-title episode-heading"><div><span>EPISODE GUIDE</span><h4>分集梗概</h4></div><small>共 {episodes.length} 集</small></div>
-    <ol className="episode-grid">{keyed(episodes).map(({item:ep,key},i)=><li key={key}><div className="episode-card-head"><span>第 {ep.ep??i+1} 集</span><b>{String(ep.ep??i+1).padStart(2,'0')}</b></div>{ep.hook&&<h5>{ep.hook}</h5>}{ep.synopsis&&<p>{ep.synopsis}</p>}{ep.suspense&&<div className="episode-cliff"><span>结尾悬念</span>{ep.suspense}</div>}</li>)}</ol>
-    {!!rows.length&&<details className="outline-matrix"><summary>人物与场景分集矩阵</summary><div className="drama-table"><table><thead><tr><th scope="col">项目</th>{keyed(episodes).map(({item:ep,key},i)=><th scope="col" key={key}>第 {ep.ep??i+1} 集</th>)}</tr></thead><tbody>{keyed(rows).map(({item:row,key})=><tr key={key}><th scope="row">{row.kind} · {row.name||row.id}</th>{keyed(episodes).map(({item:ep,key})=><td key={key}>{Array.isArray(ep[row.ref])?(ep[row.ref].includes(row.id)?'●':'—'):'未知'}</td>)}</tr>)}</tbody></table></div></details>}
-    <details className="outline-matrix" onToggle={event=>setShowAll(event.currentTarget.open)}><summary>查看完整分集信息</summary>{showAll&&<Value name="episodes" value={episodes} project={project}/>}</details>
-  </section>;
 }
 
 function StoryboardOverview({value}:{value:Data}) {
@@ -226,6 +211,7 @@ const specialized:Record<string,ComponentType<SpecializedProps>>={
 };
 
 export function ShortDramaReport({name,value,project,images,context=EMPTY_CONTEXT}:{name:string;value:Data;project:string;images:Data;context?:Data}) {
+  if (name==='short_drama_outline') return <OutlineReport value={value}/>;
   const Specialized=specialized[name];
   if (Specialized) return <Specialized value={value} project={project} images={images} context={context}/>;
   const groups=sections[name]||[['阶段内容',Object.keys(value)]];
@@ -233,7 +219,6 @@ export function ShortDramaReport({name,value,project,images,context=EMPTY_CONTEX
   const remaining=Object.keys(value).filter(k=>!handled.has(k));
   return <article className="artifact drama-report" data-artifact={name}>
     {name!=='short_drama_outline'&&<><span className="section-kicker">短剧阶段报告</span><h3>{titles[name]||label(name)}</h3></>}
-    {name==='short_drama_outline'&&<OutlineOverview value={value} project={project}/>}
     {name==='short_drama_storyboard'&&<StoryboardOverview value={value}/>}
     {groups.map(([heading,keys])=><ReportSection key={heading} heading={heading} keys={name==='short_drama_outline'?keys.filter(key=>key!=='episodes'):keys} value={value} project={project} initialOpen={name!=='short_drama_outline'}/>)}
     {!!remaining.length&&<ReportSection heading="其他记录" keys={remaining} value={value} project={project}/>}

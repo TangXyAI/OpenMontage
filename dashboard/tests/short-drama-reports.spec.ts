@@ -44,9 +44,30 @@ test('其他流程仍保留原有报告',async({page})=>{
 test('真实大纲展示分集钩子、人物场景矩阵和所有分集',async({page})=>{
   const example=JSON.parse(await readFile('../skills/short-drama/upstream/novel-outline/examples/渡口-outline.json','utf8'));
   await open(page,state('adaptation','short_drama_outline',example));
-  await expect(page.getByText('人物与场景分集矩阵')).toBeVisible();
+  await expect(page.getByRole('heading',{name:'每集调度矩阵',exact:true})).toBeVisible();
   await expect(page.getByText(example.episodes[0].hook,{exact:false}).first()).toBeVisible();
   await expect(page.getByText(example.episodes.at(-1).synopsis,{exact:true})).toBeVisible();
+});
+test('改编大纲保留原 HTML 报告的主要栏目与质量门',async({page})=>{
+  const example=JSON.parse(await readFile('../skills/short-drama/upstream/novel-outline/examples/渡口-outline.json','utf8'));
+  await open(page,state('adaptation','short_drama_outline',example));
+  for(const heading of ['爽点节奏','场景概览','关键决策','每集调度矩阵','资产量折算','人物表','改编说明','质量门']) {
+    await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible();
+  }
+  await expect(page.getByRole('img',{name:'爽点节奏时间轴'})).toBeVisible();
+  await expect(page.getByText(/质量门 14 \/ 14/)).toBeVisible();
+  await expect(page.getByText('全部通过',{exact:true})).toBeVisible();
+});
+test('改编大纲可以下载原始 outline JSON',async({page})=>{
+  const example=JSON.parse(await readFile('../skills/short-drama/upstream/novel-outline/examples/渡口-outline.json','utf8'));
+  await open(page,state('adaptation','short_drama_outline',example));
+  const downloadPromise=page.waitForEvent('download');
+  await page.getByRole('button',{name:'导出 JSON'}).click();
+  const download=await downloadPromise;
+  expect(download.suggestedFilename()).toBe('渡口-outline.json');
+  const path=await download.path();
+  const exported=JSON.parse(await readFile(path!,'utf8'));
+  expect(exported).toEqual(example);
 });
 test('素材阶段展示当前检查点绑定的批次计划，并提示不可用资料',async({page})=>{
   const data=state('assets','asset_manifest',{assets:[]}) as any;
