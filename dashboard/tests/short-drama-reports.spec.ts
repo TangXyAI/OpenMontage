@@ -12,6 +12,29 @@ async function open(page:Page, fixture:object) {
   await page.route('**/api/project/fixture/state',route=>route.fulfill({json:fixture}));
   await page.goto('/p/fixture?static=1');
 }
+test('项目回放位于阶段目录下，切换阶段时保持同一回放状态',async({page})=>{
+  const fixture=state('idea','brief',{hook:'故事'});
+  Object.assign(fixture.stages[0],{history_entries:[{timestamp:'2026-01-01T00:00:00Z',status:'in_progress'},{timestamp:'2026-01-01T00:00:10Z',status:'awaiting_human'}]});
+  fixture.stages.push({name:'adaptation',status:'pending',produces:[],artifacts:{},report_path:''});
+  await open(page,fixture);
+  const replay=page.locator('.studio-replay');
+  await expect(page.locator('.studio-navigation + .studio-replay')).toHaveCount(1);
+  await expect(replay).toHaveCount(1);
+  await page.getByRole('button',{name:'回放制作过程'}).click();
+  await page.getByRole('button',{name:'暂停回放'}).click();
+  const slider=page.getByRole('slider',{name:'回放时间'});
+  await slider.focus();await page.keyboard.press('End');
+  const time=await slider.getAttribute('aria-valuenow');
+  await page.getByRole('button',{name:/02 改编大纲/}).click();
+  await expect(page.getByRole('heading',{name:'改编大纲'})).toBeVisible();
+  await expect(replay).toHaveCount(1);
+  await expect(slider).toHaveAttribute('aria-valuenow',time!);
+  await page.setViewportSize({width:375,height:812});
+  await expect(slider).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.getByRole('button',{name:'返回实时'}).click();
+  await expect(page.getByRole('button',{name:'回放制作过程'})).toBeVisible();
+});
 test('需求阶段提供多份项目原文链接并标记不可用文件',async({page})=>{
   const fixture=state('idea','brief',{hook:'故事'});
   Object.assign(fixture.stages[0],{source_files:[
