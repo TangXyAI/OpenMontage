@@ -72,11 +72,18 @@
 .outline-decisions li b{font-weight:600}
 .outline-decisions li p,.outline-decisions>article>p{margin:4px 0 0;color:var(--muted);font-size:10px;line-height:1.6}
 .outline-decisions .outline-decision-note{padding-top:9px;border-top:1px solid var(--line);color:var(--text)}
-.outline-matrix-wrap{overflow-x:auto}
-.outline-matrix-wrap table{min-width:max-content}
-.outline-matrix-group th{padding-top:12px!important;color:var(--accent)!important;background:transparent!important;border-top:1px solid var(--line)}
-.outline-matrix-cell{text-align:center;color:var(--studio-quiet);font-size:10px}
-.outline-matrix-cell:not(:empty){color:var(--accent)}
+.drama-workspace .drama-table.outline-matrix-wrap{padding:16px;overflow-x:auto}
+.drama-workspace .drama-table.outline-matrix-wrap table{width:auto;min-width:max-content;border-collapse:separate;border-spacing:3px;font-size:12px}
+.drama-workspace .drama-table.outline-matrix-wrap th,.drama-workspace .drama-table.outline-matrix-wrap td{border:0;padding:4px 8px;white-space:nowrap;vertical-align:middle}
+.drama-workspace .drama-table.outline-matrix-wrap thead th{background:transparent;text-align:center}
+.drama-workspace .drama-table.outline-matrix-wrap thead th:first-child,.drama-workspace .drama-table.outline-matrix-wrap thead th:nth-child(2){text-align:left}
+.drama-workspace .drama-table.outline-matrix-wrap tbody th[scope=row]{font-weight:600;color:var(--text)}
+.drama-workspace .drama-table.outline-matrix-wrap .outline-matrix-group th{padding:14px 8px 5px;color:var(--accent);font-size:11px;letter-spacing:.08em}
+.drama-workspace .drama-table.outline-matrix-wrap td.outline-matrix-cell{width:26px;min-width:26px;height:24px;padding:0;border:1px solid var(--line);border-radius:3px;background:var(--surface)}
+.drama-workspace .drama-table.outline-matrix-wrap td.outline-matrix-cell.is-used{background:var(--accent);border-color:var(--accent)}
+.drama-workspace .drama-table.outline-matrix-wrap td.outline-matrix-cell.is-scene.is-used{background:#7ca590;border-color:#7ca590}
+.drama-workspace .drama-table.outline-matrix-wrap td.outline-matrix-cell.is-prop.is-used{background:#89a9c2;border-color:#89a9c2}
+.outline-matrix-note{margin:12px 8px 0;color:var(--muted);font-size:12px;line-height:1.6}
 .outline-subheading{margin:20px 0 8px;color:var(--accent);font-size:12px;font-weight:650}
 .outline-core{margin:0 0 15px;color:var(--text);font-family:'Songti SC',STSong,Georgia,serif;font-size:16px;line-height:1.9}
 .outline-gates{list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 20px;margin:0;padding:0}

@@ -95,6 +95,18 @@ test('真实大纲展示分集钩子、人物场景矩阵和所有分集',async(
   await expect(page.getByText(example.episodes[0].hook,{exact:false}).first()).toBeVisible();
   await expect(page.getByText(example.episodes.at(-1).synopsis,{exact:true})).toBeVisible();
 });
+test('调度矩阵还原分色格、道具关联和一次性场景复用说明',async({page})=>{
+  const example=JSON.parse(await readFile('../skills/short-drama/upstream/novel-outline/examples/渡口-outline.json','utf8'));
+  await open(page,state('adaptation','short_drama_outline',example));
+  const section=page.locator('section').filter({has:page.getByRole('heading',{name:'每集调度矩阵',exact:true})}).first();
+  const prop=section.getByRole('row').filter({hasText:'旧皮箱'});
+  await expect(prop).toContainText('B01、B04');
+  await expect(prop.getByLabel(/第 1 集.*出场/)).toBeVisible();
+  await expect(section.getByText(/对岸芦苇滩.*栈桥同一机位换背板/)).toBeVisible();
+  await expect(section.locator('.outline-matrix-cell.is-used')).not.toHaveCount(0);
+  await expect(section.locator('.outline-matrix-cell.is-scene.is-used')).not.toHaveCount(0);
+  await expect(section.locator('.outline-matrix-cell.is-prop.is-used')).not.toHaveCount(0);
+});
 test('改编大纲保留原 HTML 报告的主要栏目与质量门',async({page})=>{
   const example=JSON.parse(await readFile('../skills/short-drama/upstream/novel-outline/examples/渡口-outline.json','utf8'));
   await open(page,state('adaptation','short_drama_outline',example));

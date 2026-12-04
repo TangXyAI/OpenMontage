@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button } from '../components/ui/button';
 import {
   DEFAULT_THRESHOLDS,
+  CHARACTER_TIERS,
   TIER_ASSET_SPEC,
   TIER_LABELS,
   computeAssets,
@@ -108,25 +109,25 @@ function Rhythm({ beats, total, maxBeatGap }: { beats: Data[]; total: number; ma
 function OutlineMatrix({ outline, assets, total }: { outline: Data; assets: Data; total: number }) {
   const episodes = records(outline.episodes);
   const groups = [
-    { title: '人物', rows: assets.characters.map((item: Data) => ({ name: item.name, kind: tierLabels[item.tier] || item.tier || '角色', episodes: item.episodes, uses: item.uses })) },
-    { title: '场景', rows: assets.scenes.map((item: Data) => ({ name: item.name, kind: item.primary ? '主场景' : '一次性场景', episodes: item.episodes, uses: item.uses })) },
-    { title: '道具', rows: assets.props.map((item: Data) => ({ name: item.name, kind: '叙事道具', episodes: item.episodes, uses: item.uses })) },
+    { title: '人物', type:'character', rows: [...assets.characters].sort((a:Data,b:Data)=>CHARACTER_TIERS.indexOf(a.tier)-CHARACTER_TIERS.indexOf(b.tier)).map((item: Data) => ({ name: item.name, kind: tierLabels[item.tier] || item.tier || '角色', episodes: item.episodes, uses: item.uses })) },
+    { title: '场景', type:'scene', rows: assets.scenes.map((item: Data) => ({ name: item.name, kind: item.primary ? '主场景' : '一次性场景', episodes: item.episodes, uses: item.uses })) },
+    { title: '道具', type:'prop', rows: assets.props.map((item: Data) => ({ name: item.name, kind: item.beatIds.join('、') || '无', episodes: item.episodes, uses: item.uses })) },
   ].filter((group) => group.rows.length);
 
   return <section className="outline-section" aria-labelledby="outline-matrix-heading">
     <SectionHeading id="outline-matrix-heading" number="05" title="每集调度矩阵" note="标记人物、场景与叙事道具的出场集数" />
     {!groups.length ? <p className="muted">暂无可用的调度数据。</p> : <div className="drama-table outline-matrix-wrap"><table>
-      <thead><tr><th scope="col">项目</th><th scope="col">分档</th>{Array.from({ length: total }, (_, index) => <th scope="col" key={index}>E{String(index + 1).padStart(2, '0')}</th>)}<th scope="col">集数</th></tr></thead>
+      <thead><tr><th scope="col">角色 / 场景 / 道具</th><th scope="col">层级 / 关联</th>{Array.from({ length: total }, (_, index) => <th scope="col" key={index}>{index + 1}</th>)}<th scope="col">合计</th></tr></thead>
       {groups.map((group) => <tbody key={group.title}>
         <tr className="outline-matrix-group"><th colSpan={total + 3} scope="colgroup">{group.title}</th></tr>
         {group.rows.map((row: Data, index: number) => <tr key={`${row.name}:${index}`}>
           <th scope="row">{row.name || '未命名'}</th><td>{row.kind}</td>
-          {Array.from({ length: total }, (_, epIndex) => <td className="outline-matrix-cell" key={epIndex}>{row.episodes.includes(epIndex + 1) ? '●' : '—'}</td>)}
-          <td>{row.uses}</td>
+          {Array.from({ length: total }, (_, epIndex) => {const used=row.episodes.includes(epIndex + 1);return <td className={`outline-matrix-cell is-${group.type} ${used?'is-used':''}`} key={epIndex} aria-label={`${row.name} 第 ${epIndex+1} 集${used?'出场':'未出场'}`} />;})}
+          <td>{row.uses}{group.type==='scene'&&row.uses===1?' ⚠':''}</td>
         </tr>)}
       </tbody>)}
       {episodes.length === 0 && <tbody><tr><td colSpan={total + 3}>暂无分集数据</td></tr></tbody>}
-    </table></div>}
+    </table>{assets.scenes.filter((scene:Data)=>scene.uses===1&&scene.reusePlan).map((scene:Data)=><p className="outline-matrix-note" key={scene.id}>⚠ {scene.name} · 复用方案：{scene.reusePlan}</p>)}</div>}
   </section>;
 }
 
