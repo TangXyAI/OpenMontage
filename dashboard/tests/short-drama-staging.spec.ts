@@ -51,3 +51,8 @@ test('可用表单调整站位而无需拖动',async({page})=>{
   await page.getByLabel('林岚位置').selectOption('east');
   await expect(page.locator('p').filter({hasText:/林岚.*桌子东侧/})).toBeVisible();
 });
+test('圆形场景物件使用圆形显示',async({page})=>{
+  const doc=structuredClone(document);doc.locations[0].items[0].round=true;
+  await open(page,doc);
+  await expect(page.locator('svg.staging-plan ellipse')).toHaveCount(1);
+});

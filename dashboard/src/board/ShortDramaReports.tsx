@@ -1,9 +1,11 @@
 import { useState, type ComponentType } from 'react';
 import { Button } from '../components/ui/button';
+import { Dialog, DialogContent, DialogTrigger } from '../components/ui/dialog';
 import { mediaURL } from '../lib/api';
 import { Characters } from './Characters';
 import { Staging } from './Staging';
 import { OutlineReport } from './OutlineReport';
+import { semanticVerdict } from '../../../skills/short-drama/upstream/semantic-review.mjs';
 
 type Data = Record<string, any>;
 const EMPTY_CONTEXT:Data = {};
@@ -66,13 +68,18 @@ function Media({path,project}:{path:string;project:string}) {
   return null;
 }
 
+function ImagePreview({path,project,title}:{path:unknown;project:string;title:string}) {
+  if(typeof path!=='string'||!pathIsSafe(path))return null;
+  return <Dialog><DialogTrigger asChild><button type="button" className="art-image" aria-label={`放大${title}`}><Media path={path} project={project}/></button></DialogTrigger><DialogContent title={title}><Media path={path} project={project}/></DialogContent></Dialog>;
+}
+
 function scalarDisplay(name:string,value:unknown):string {
   if(name==='status'&&typeof value==='string')return statuses[value]||value;
   if(name==='approved'&&typeof value==='boolean')return value?'已批准':'未批准';
   return String(value);
 }
 function ScalarValue({name,value,project}:{name:string;value:unknown;project:string}) {
-  return <div className="drama-field"><span className="section-kicker">{label(name)}</span><p>{scalarDisplay(name,value)}</p>{typeof value==='string' && <Media key={value} path={value} project={project}/>}</div>;
+  return <div className="drama-field"><span className="section-kicker">{label(name)}</span><p>{scalarDisplay(name,value)}</p>{typeof value==='string' && <Media key={value} path={value} project={project}/>}{typeof value==='string'&&['prompt','promptLocal','negativePrompt','sheet'].includes(name)&&<CopyText text={value} label="复制提示词"/>}</div>;
 }
 function Value({name,value,project,depth=0}:{name:string;value:unknown;project:string;depth?:number}) {
   if (value==null || value==='') return null;
@@ -82,7 +89,7 @@ function Value({name,value,project,depth=0}:{name:string;value:unknown;project:s
   return <section className={depth ? 'drama-record' : 'drama-content'}>{depth>0 && <h4>{label(name)}</h4>}{entries.length ? entries.map(([key,v])=><Value key={key} name={key} value={v} project={project} depth={depth+1}/>) : <p className="muted">暂无内容</p>}</section>;
 }
 
-function ExpandableValue({title,name,value,project,className}:{title:string;name:string;value:unknown;project:string;className?:string}) {
+export function ExpandableValue({title,name,value,project,className}:{title:string;name:string;value:unknown;project:string;className?:string}) {
   const [open,setOpen]=useState(false);
   return <details className={className} onToggle={event=>setOpen(event.currentTarget.open)}><summary>{title}</summary>{open&&<Value name={name} value={value} project={project}/>}</details>;
 }
@@ -108,13 +115,48 @@ function ReportMasthead({kicker,label,title,code}:{kicker:string;label:string;ti
   return <div className="report-masthead"><div><span className="report-kicker">{kicker} <i/> {label}</span><h2>{title}</h2></div><span className="report-masthead-code">{code}</span></div>;
 }
 
-function BriefReport({value,project}:{value:Data;project:string}) {
+function SemanticPanel({value,checks,context}:{value:Data;checks:[string,string][];context?:Data}) {
+  const results=checks.map(([id,label])=>({id,label,...semanticVerdict(value,id,context)}));
+  const reviewed=results.some(item=>item.ok!==null);
+  return <details className="report-semantic"><summary>查看语义评审</summary><ul>{results.map(item=><li key={item.id}><b>{item.label}：{item.ok===null?'待评审':item.ok?'通过':'未通过'}</b><p>{item.detail}</p></li>)}</ul>{reviewed&&<p>评审模型：{value.semantic_review?.model}</p>}</details>;
+}
+
+function ReportTools({value,project,quality,filename,checks,semanticContext}:{value:Data;project:string;quality?:Data;filename:string;checks?:[string,string][];semanticContext?:Data}) {
+  const download=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);};
+  const verdicts=checks?.map(([id])=>semanticVerdict(value,id,semanticContext).ok);
+  const done=verdicts?.filter(result=>result!==null).length;
+  const failed=verdicts?.filter(result=>result===false).length||0;
+  return <><div className="report-tools"><Button variant="outline" onClick={download}>导出 JSON</Button>{quality?<ExpandableValue title="查看质量检查" name="质量检查" value={quality} project={project}/>:<p className="muted">质量检查尚未提供</p>}{checks&&<span>语义评审 {done} / {checks.length}</span>}{failed>0&&<span role="alert">{failed} 项未通过</span>}</div>{checks&&<SemanticPanel value={value} checks={checks} context={semanticContext}/>}</>;
+}
+
+function CopyText({text,label}:{text:string;label:string}) {
+  const [status,setStatus]=useState('');
+  const copy=async()=>{try{await navigator.clipboard.writeText(text);setStatus('已复制');}catch{setStatus('复制失败');}};
+  return <span className="report-copy"><Button variant="ghost" onClick={copy}>{label}</Button><span role="status">{status}</span></span>;
+}
+
+function ScriptOverview({episodes,characters,locations}:{episodes:Data[];characters:Data[];locations:Data[]}) {
+  const scenes=episodes.flatMap(ep=>records(ep.scenes).map((scene,index)=>({ep:ep.ep,index:index+1,scene})));
+  const lines=new Map<string,string[]>();
+  for(const {scene} of scenes) for(const beat of records(scene.flow)) if(typeof beat.line==='string') {
+    const speaker=String(beat.speaker||'未知');lines.set(speaker,[...(lines.get(speaker)||[]),beat.line]);
+  }
+  const display=(id:string,items:Data[])=>items.find(item=>item.id===id)?.name||id;
+  return <section className="drama-section"><h3>剧本概览</h3><p>{episodes.length} 集 · {scenes.length} 场 · {[...lines.values()].reduce((n,items)=>n+items.length,0)} 句台词</p>
+    <details><summary>场次总表</summary><div className="drama-table"><table><thead><tr><th>集</th><th>场</th><th>场景</th><th>光照</th><th>人物</th></tr></thead><tbody>{scenes.map(({ep,index,scene})=><tr key={`${ep}:${index}`}><td>{ep}</td><td>{index}</td><td>{display(scene.sceneId,locations)}</td><td>{scene.lighting||'—'}</td><td>{(scene.characters||[]).map((id:string)=>display(id,characters)).join('、')}</td></tr>)}</tbody></table></div></details>
+    <details><summary>按角色查看台词</summary>{[...lines.entries()].map(([id,items])=><section key={id}><h4>{display(id,characters)}</h4><CopyText text={items.join('\n')} label={`复制${display(id,characters)}全部台词`}/><ol>{items.map((line,index)=><li key={`${id}:${index}`}>{line}</li>)}</ol></section>)}</details>
+    <p className="muted">时长需要基于实际表演或大模型评审，未使用固定动作时长推断。</p>
+  </section>;
+}
+
+function BriefReport({value,project,approved,sourceFiles=[]}:{value:Data;project:string;approved?:boolean;sourceFiles?:Data[]}) {
   const meta=value.metadata?.short_drama||{};
   const duration=meta.minutes_per_episode!=null?`${meta.minutes_per_episode} 分钟`:value.target_duration_seconds!=null?`${value.target_duration_seconds} 秒`:'待确定';
-  const facts=[['题材',meta.genre],['建议集数',meta.total_episodes!=null?`${meta.total_episodes} 集`:null],['单集时长',duration],['画面比例',meta.aspect_ratio],['发布平台',value.target_platform],['对白语言',meta.language]];
+  const facts=[['题材',meta.genre],[approved?'已确认集数':'建议集数',meta.total_episodes!=null?`${meta.total_episodes} 集`:null],['单集时长',duration],['画面比例',meta.aspect_ratio],['发布平台',value.target_platform],['对白语言',meta.language]];
   return <article className="artifact drama-report brief-report" data-artifact="brief">
     <ReportMasthead kicker="CREATIVE BRIEF" label="创意简报" title="故事的起点" code="01 / BRIEF"/>
     <div className="brief-intro"><span className="brief-intro-label">故事提案</span>{value.hook?<p>{value.hook}</p>:<p className="muted">故事梗概尚未填写。</p>}<span className="brief-intro-foot">从故事出发，确定这部作品的方向。</span></div>
+    <section className="brief-sources"><div className="report-section-title"><div><span>STORY SOURCE</span><h3>故事原文</h3></div><small>{sourceFiles.length} 份文件</small></div>{sourceFiles.length?<ul>{keyed(sourceFiles).map(({item:file,key})=>{const available=file.available===true&&typeof file.path==='string'&&pathIsSafe(file.path);return <li key={key}><span>{available?<a href={mediaURL(project,file.path)} target="_blank" rel="noreferrer">{file.name||'原文文件'} ↗</a>:file.name||'原文文件'}</span>{!available&&<small>文件不可用</small>}</li>;})}</ul>:<p className="muted">暂无原文</p>}</section>
     <div className="report-section-title"><div><span>PROJECT PARAMETERS</span><h4>项目设定</h4></div><small>制作基本信息</small></div>
     <div className="brief-facts">{facts.map(([name,fact])=><div key={name}><span>{name}</span><b className={!fact?'is-empty':''}>{fact||'待确定'}</b></div>)}</div>
     {Array.isArray(value.key_points)&&value.key_points.length>0&&<section className="brief-points"><div className="report-section-title"><div><span>STORY NOTES</span><h4>创作要点</h4></div></div><Value name="key_points" value={value.key_points} project={project}/></section>}
@@ -123,7 +165,7 @@ function BriefReport({value,project}:{value:Data;project:string}) {
   </article>;
 }
 
-function ScreenplayReport({value,project,context}:{value:Data;project:string;context:Data}) {
+function ScreenplayReport({value,project,context,quality}:{value:Data;project:string;context:Data;quality?:Data}) {
   const episodes=records(value.episodes);
   const [selected,setSelected]=useState(0);
   const episode=episodes[Math.min(selected,Math.max(0,episodes.length-1))];
@@ -132,12 +174,14 @@ function ScreenplayReport({value,project,context}:{value:Data;project:string;con
   const nameFor=(id:string,items:Data[])=>items.find(item=>item.id===id)?.name||id;
   return <article className="artifact drama-report screenplay-report" data-artifact="short_drama_script">
     <ReportMasthead kicker="SCREENPLAY" label="分集剧本" title="故事，在这里发生" code="THE SCRIPT"/>
+    <ReportTools value={value} project={project} quality={quality} filename="script.json" checks={[["duration","时长"],["hook-open","钩子兑现"],["action-prose","动作与对白"]]}/>
+    <ScriptOverview episodes={episodes} characters={characters} locations={locations}/>
     {!episode?<p className="muted script-empty">暂无剧本内容。</p>:<>
       <div className="episode-selector" aria-label="选择剧集">{episodes.map((ep,i)=><Button key={ep.ep??JSON.stringify(ep)} variant={selected===i?'default':'ghost'} aria-pressed={selected===i} onClick={()=>setSelected(i)}>第 {ep.ep??i+1} 集</Button>)}</div>
       <div className="script-episode-head"><div><span>EPISODE {String(episode.ep??selected+1).padStart(2,'0')}</span><h4>第 {episode.ep??selected+1} 集</h4></div>{episode.targetSeconds!=null&&<small>目标时长 {episode.targetSeconds} 秒</small>}</div>
       {episode.hook&&<p className="script-hook"><span>本集开场</span>{episode.hook}</p>}
       <div className="script-scenes">{keyed(records(episode.scenes)).map(({item:scene,key},index)=><section className="script-scene" key={key}><div className="script-scene-heading"><span>{String(index+1).padStart(2,'0')}</span><b>{scene.heading||nameFor(scene.sceneId,locations)||'未命名场景'}</b>{scene.lighting&&<small>{scene.lighting}</small>}</div><div className="script-scene-body">{keyed(records(scene.flow)).map(({item:beat,key})=>{
-        if(beat.speaker||beat.line)return <div className="script-dialogue" key={key}><b>{nameFor(beat.speaker,characters)}</b>{beat.delivery&&<small>（{beat.delivery}）</small>}<p>{beat.line||beat.text}</p></div>;
+        if(beat.speaker||beat.line)return <div className="script-dialogue" key={key}><b>{nameFor(beat.speaker,characters)}</b>{beat.delivery&&<small>（{beat.delivery}）</small>}<p>{beat.line||beat.text}</p>{typeof beat.line==='string'&&<CopyText text={beat.line} label="复制台词"/>}</div>;
         if(beat.action||beat.text)return <p className="script-action" key={key}>{beat.action||beat.text}</p>;
         return <Value key={key} name="节拍" value={beat} project={project}/>;
       })}</div><ExpandableValue title="查看场次信息" name="场次" value={Object.fromEntries(Object.entries(scene).filter(([key])=>key!=='flow'))} project={project} className="script-extra"/></section>)}</div>
@@ -147,25 +191,48 @@ function ScreenplayReport({value,project,context}:{value:Data;project:string;con
   </article>;
 }
 
-function StoryboardReport({value,project}:{value:Data;project:string}) {
+function StoryboardProduction({board,script}:{board:Data;script:Data|undefined}) {
+  const episodes=records(script?.episodes);const batches=new Map<string,{scene:string;lighting:string;segments:string[]}>();
+  const dialogue:{segment:string;cut:number;speaker:string;line:string}[]=[];let unmatched=0;let invalidClaims=0;
+  for(const episode of records(board.episodes)) for(const segment of records(episode.segments)) {
+    const source=episodes.find(item=>item.ep===episode.ep);const scene=records(source?.scenes)[Number(segment.sceneIndex)-1];
+    if(!scene){unmatched++;continue;}
+    const key=JSON.stringify([scene.sceneId,scene.lighting]);const batch:{scene:string;lighting:string;segments:string[]}=batches.get(key)||{scene:scene.sceneId||'未注明',lighting:scene.lighting||'未注明',segments:[]};
+    batch.segments.push(segment.id||'未编号');batches.set(key,batch);
+    for(const [index,cut] of records(segment.cuts).entries()) {
+      const flow=Array.isArray(scene.flow)?scene.flow:[];const range=cut.beats;
+      if(!Array.isArray(range)||range.length!==2||!Number.isInteger(range[0])||!Number.isInteger(range[1])||range[0]<1||range[1]<range[0]||range[1]>flow.length){invalidClaims++;continue;}
+      for(const beat of flow.slice(range[0]-1,range[1])) if(beat&&typeof beat.line==='string')dialogue.push({segment:segment.id,cut:index+1,speaker:beat.speaker||'未注明',line:beat.line});
+    }
+  }
+  return <section className="drama-section"><h3>生成批次单</h3>{!script?<p className="muted">未提供对应剧本，无法生成批次。</p>:<>{unmatched>0&&<p role="status">{unmatched} 个段落无法匹配剧本场次。</p>}{[...batches.values()].map(batch=><p key={JSON.stringify([batch.scene,batch.lighting])}>{batch.scene} · {batch.lighting}：{batch.segments.join('、')}</p>)}</>}
+    <h3>配音对齐单</h3><p className="muted">场内对白沿用已确认的原生音频方案。</p>{invalidClaims>0&&<p role="status">{invalidClaims} 个镜头的节拍引用不完整，无法确认其对白。</p>}{dialogue.map((item,index)=><p key={`${item.segment}:${item.cut}:${index}`}>{item.segment} · 镜头 {item.cut} · {item.speaker}：<span>{item.line}</span></p>)}{script&&!dialogue.length&&!invalidClaims&&!unmatched&&<p className="muted">没有可对齐的台词。</p>}
+  </section>;
+}
+
+function StoryboardReport({value,project,quality,context}:{value:Data;project:string;quality?:Data;context:Data}) {
   const episodes=records(value.episodes);
   const [selected,setSelected]=useState(0);
   const episode=episodes[Math.min(selected,Math.max(0,episodes.length-1))];
   return <article className="artifact drama-report storyboard-report" data-artifact="short_drama_storyboard">
     <ReportMasthead kicker="STORYBOARD" label="镜头设计" title="从故事到画面" code="SHOT BY SHOT"/>
+    <ReportTools value={value} project={project} quality={quality} filename="storyboard.json" checks={[["dialogue-fit","对白时长"],["h3-lang","提示词语言"],["frame-prompt","画面提示词"],["seedance-shot","镜头正文"],["size-phrase","景别一致性"]]} semanticContext={{script:context.short_drama_script??null,outline:context.short_drama_outline??null,cast:context.short_drama_characters??null,art:context.short_drama_art??null}}/>
     {!episode?<p className="muted script-empty">暂无分镜内容。</p>:<>
       <div className="episode-selector" aria-label="选择剧集">{episodes.map((ep,i)=><Button key={ep.ep??JSON.stringify(ep)} variant={selected===i?'default':'ghost'} aria-pressed={selected===i} onClick={()=>setSelected(i)}>第 {ep.ep??i+1} 集</Button>)}</div>
       <StoryboardOverview value={{episodes:[episode]}}/>
-      {records(episode.segments).map((segment,index)=><section className="shot-segment" key={segment.id||JSON.stringify(segment)}><div className="report-section-title"><div><span>SEQUENCE {String(index+1).padStart(2,'0')}</span><h4>{segment.id||`段落 ${index+1}`}</h4></div><small>{records(segment.cuts).length} 个镜头</small></div><div className="shot-grid">{keyed(records(segment.cuts)).map(({item:cut,key},i)=><article className="shot-card" key={key}><div className="shot-card-head"><span>镜头 {String(i+1).padStart(2,'0')}</span><small>{cut.seconds!=null?`${cut.seconds} 秒`:''}</small></div><div className="shot-tags">{cut.size&&<span>{cut.size}</span>}{cut.camera&&<span>{cut.camera}</span>}{cut.lens&&<span>{cut.lens}</span>}</div>{(cut.frame||cut.description)&&<p>{cut.frame||cut.description}</p>}{cut.shot&&<p className="shot-action"><span>镜头动作</span>{cut.shot}</p>}<ExpandableValue title="查看镜头细节" name="镜头" value={cut} project={project}/></article>)}</div><ExpandableValue title="查看段落信息" name="段落" value={Object.fromEntries(Object.entries(segment).filter(([key])=>key!=='cuts'))} project={project} className="script-extra"/></section>)}
+      <div className="storyboard-rhythm" role="group" aria-label="分镜节奏带">{records(episode.segments).map((segment,index)=><div className="rhythm-segment" key={segment.id||JSON.stringify(segment)}>{keyed(records(segment.cuts)).map(({item:cut,key},cutIndex)=><button type="button" key={key} style={{flexGrow:typeof cut.seconds==='number'&&cut.seconds>0?cut.seconds:1}} onClick={()=>document.getElementById(`segment-${segment.id||index}`)?.scrollIntoView({block:'start'})} aria-label={`${segment.id||index+1} 镜头 ${cutIndex+1}，${cut.seconds??'未知'} 秒`}>{cut.seconds??'—'}s</button>)}</div>)}</div>
+      {records(episode.segments).map((segment,index)=><section id={`segment-${segment.id||index}`} className="shot-segment" key={segment.id||JSON.stringify(segment)}><div className="report-section-title"><div><span>SEQUENCE {String(index+1).padStart(2,'0')}</span><h4>{segment.id||`段落 ${index+1}`}</h4></div><small>{records(segment.cuts).length} 个镜头</small></div><div className="shot-grid">{keyed(records(segment.cuts)).map(({item:cut,key},i)=><article className="shot-card" key={key}><div className="shot-card-head"><span>镜头 {String(i+1).padStart(2,'0')}</span><small>{cut.seconds!=null?`${cut.seconds} 秒`:''}</small></div><div className="shot-tags">{cut.size&&<span>{cut.size}</span>}{cut.camera&&<span>{cut.camera}</span>}{cut.lens&&<span>{cut.lens}</span>}</div>{(cut.frame||cut.description)&&<p>{cut.frame||cut.description}</p>}{typeof cut.frame==='string'&&<CopyText text={cut.frame} label="复制画面提示词"/>}{cut.shot&&<p className="shot-action"><span>镜头动作</span>{cut.shot}</p>}<ExpandableValue title="查看镜头细节" name="镜头" value={cut} project={project}/></article>)}</div>{typeof segment.h3Prompt==='string'&&<details><summary>H3 提示词</summary><pre>{segment.h3Prompt}</pre><CopyText text={segment.h3Prompt} label="复制 H3 提示词"/></details>}<ExpandableValue title="查看段落信息" name="段落" value={Object.fromEntries(Object.entries(segment).filter(([key])=>key!=='cuts'))} project={project} className="script-extra"/></section>)}
     </>}
+    <StoryboardProduction board={value} script={context.short_drama_script}/>
     <ExpandableValue title="查看完整分镜数据" name="分镜" value={value} project={project} className="report-data"/>
   </article>;
 }
 
-function ArtReport({value,project}:{value:Data;project:string}) {
+function ArtReport({value,project,quality}:{value:Data;project:string;quality?:Data}) {
   const sections:[string,string,Data[]][]=[['LOCATIONS','场景设定',records(value.scenes)],['STORY PROPS','叙事道具',records(value.props)]];
-  return <article className="artifact drama-report art-report" data-artifact="short_drama_art"><ReportMasthead kicker="ART DIRECTION" label="美术设定" title="构建故事的世界" code="THE WORLD"/>
-    {sections.map(([en,title,items])=><section className="art-section" key={en}><div className="report-section-title"><div><span>{en}</span><h4>{title}</h4></div><small>{items.length} 项</small></div>{items.length?<div className="art-grid">{items.map((item,i)=><article className="art-card" key={item.id||JSON.stringify(item)}><div className="art-card-number">{item.id||String(i+1).padStart(2,'0')}</div><h5>{item.name||'未命名'}</h5>{item.summary&&<p>{item.summary}</p>}{records(item.anchors).length>0&&<div className="art-anchors"><span>视觉锚点</span>{records(item.anchors).map(anchor=><i key={anchor.name||JSON.stringify(anchor)}>{anchor.name}</i>)}</div>}<ExpandableValue title="查看完整设定" name={title} value={item} project={project}/></article>)}</div>:<p className="muted">暂无{title}。</p>}</section>)}
+  const checks:[string,string][]=[["no-people","无人"],["english","提示词语言"],...(records(value.props).length?[["prop-scale","道具尺度"],["prop-hands","无手"],["prop-white","白色背景"]] as [string,string][]:[])];
+  return <article className="artifact drama-report art-report" data-artifact="short_drama_art"><ReportMasthead kicker="ART DIRECTION" label="美术设定" title="构建故事的世界" code="THE WORLD"/><ReportTools value={value} project={project} quality={quality} filename="art.json" checks={checks}/>
+    {sections.map(([en,title,items])=><section className="art-section" key={en}><div className="report-section-title"><div><span>{en}</span><h4>{title}</h4></div><small>{items.length} 项</small></div>{items.length?<div className="art-grid">{items.map((item,i)=><article className="art-card" key={item.id||JSON.stringify(item)}><div className="art-card-number">{item.id||String(i+1).padStart(2,'0')}</div><ImagePreview path={item.sheetImage} project={project} title={item.name||title}/><h5>{item.name||'未命名'}</h5>{item.summary&&<p>{item.summary}</p>}{records(item.anchors).length>0&&<div className="art-anchors"><span>视觉锚点</span>{records(item.anchors).map(anchor=><i key={anchor.name||JSON.stringify(anchor)}>{anchor.name}</i>)}</div>}<ExpandableValue title="查看完整设定" name={title} value={item} project={project}/></article>)}</div>:<p className="muted">暂无{title}。</p>}</section>)}
     <ExpandableValue title="查看完整美术数据" name="美术设定" value={value} project={project} className="report-data"/>
   </article>;
 }
@@ -178,7 +245,7 @@ function ReferenceAssetsReport({value,project,context}:{value:Data;project:strin
   const status=(item:Data)=>item.approved===true?'已批准':statuses[item.status]||item.status||'待确认';
   return <article className="artifact drama-report reference-report" data-artifact="short_drama_reference_assets"><ReportMasthead kicker="VISUAL REFERENCES" label="参考素材" title="让画面有迹可循" code="THE REFERENCES"/>
     <section className="reference-section"><div className="report-section-title"><div><span>LOCATIONS</span><h4>场景参考</h4></div><small>{scenes.length} 个场景</small></div>{scenes.length?<div className="reference-grid">{scenes.map((item,i)=><article className="reference-card" key={item.scene_id||JSON.stringify(item)}><div className="reference-image">{item.path&&pathIsSafe(item.path)?<Media path={item.path} project={project}/>:<div className="reference-placeholder">暂无参考图</div>}<span className="reference-number">{item.scene_id||String(i+1).padStart(2,'0')}</span></div><div className="reference-card-body"><div className="reference-card-title"><h5>{nameFor(item.scene_id,locations)||'未命名场景'}</h5><span>{status(item)}</span></div>{item.approved===false&&<small className="reference-unapproved">未批准</small>}{item.description&&<p>{item.description}</p>}{item.path&&<small className="reference-path">{item.path}</small>}<ExpandableValue title="查看素材信息" name="场景参考" value={item} project={project}/></div></article>)}</div>:<p className="muted">暂无场景参考图。</p>}</section>
-    <section className="reference-section"><div className="report-section-title"><div><span>CHARACTERS</span><h4>角色参考</h4></div><small>{characters.length} 位角色</small></div>{characters.length?<div className="reference-grid">{characters.map((item,i)=><article className="reference-card" key={item.character_id||JSON.stringify(item)}><div className="reference-card-body"><div className="reference-card-title"><h5>{nameFor(item.character_id,cast)||`角色 ${i+1}`}</h5><span>{status(item)}</span></div>{item.approved===false&&<small className="reference-unapproved">未批准</small>}{item.anchor_path&&<div className="reference-image"><Media path={item.anchor_path} project={project}/></div>}{records(item.views).length>0&&<div className="reference-views">{records(item.views).map(view=><div key={view.role||view.path}><Media path={view.path||''} project={project}/><small>{view.role}</small></div>)}</div>}<ExpandableValue title="查看参考细节" name="角色参考" value={item} project={project}/></div></article>)}</div>:<p className="reference-empty">尚未添加角色参考素材</p>}</section>
+    <section className="reference-section"><div className="report-section-title"><div><span>CHARACTERS</span><h4>角色参考</h4></div><small>{characters.length} 位角色</small></div>{characters.length?<div className="reference-grid">{characters.map((item,i)=><article className="reference-card" key={item.character_id||JSON.stringify(item)}><div className="reference-card-body"><div className="reference-card-title"><h5>{nameFor(item.character_id,cast)||`角色 ${i+1}`}</h5><span>{status(item)}</span></div>{item.approved===false&&<small className="reference-unapproved">未批准</small>}{item.anchor_path&&<div className="reference-image"><Media path={item.anchor_path} project={project}/></div>}{records(item.views).length>0&&<div className="reference-views">{records(item.views).map(view=><div key={view.role||view.path}><Media path={view.path||''} project={project}/><small>{view.role}</small>{view.stale===true&&<><small className="reference-unapproved">已过期</small>{typeof view.stale_reason==='string'&&view.stale_reason&&<small>{view.stale_reason}</small>}</>}</div>)}</div>}<ExpandableValue title="查看参考细节" name="角色参考" value={item} project={project}/></div></article>)}</div>:<p className="reference-empty">尚未添加角色参考素材</p>}</section>
     <ExpandableValue title="查看完整参考素材信息" name="参考素材" value={value} project={project} className="report-data"/>
   </article>;
 }
@@ -194,7 +261,8 @@ function AssetReport({value,project}:{value:Data;project:string}) {
 function ProposalReport({value,project}:{value:Data;project:string}) {
   const concepts=records(value.concept_options);const selected=value.selected_concept?.concept_id;
   const plan=value.production_plan||{};const cost=value.cost_estimate||{};
-  const facts=[['制作流程',plan.pipeline],['合成方式',plan.render_runtime],['音乐方案',plan.music_source],['预计费用',cost.total_estimated_usd!=null?`$${Number(cost.total_estimated_usd).toFixed(2)}`:null]];
+  const music=typeof plan.music_source==='object'&&plan.music_source!==null ? plan.music_source.source_type : plan.music_source;
+  const facts=[['制作流程',plan.pipeline],['合成方式',plan.render_runtime],['音乐方案',music],['预计费用',cost.total_estimated_usd!=null?`$${Number(cost.total_estimated_usd).toFixed(2)}`:null]];
   return <article className="artifact drama-report proposal-report" data-artifact="proposal_packet"><ReportMasthead kicker="PRODUCTION PLAN" label="制作方案" title="把故事变成作品" code="THE TREATMENT"/>
     <section className="proposal-section"><div className="report-section-title"><div><span>CREATIVE DIRECTION</span><h4>创作方向</h4></div><small>{concepts.length} 个方案</small></div>{concepts.length?<div className="proposal-grid">{concepts.map((concept,i)=><article className={`proposal-card ${concept.id===selected?'is-selected':''}`} key={concept.id||JSON.stringify(concept)}><div className="proposal-card-head"><span>方向 {String(i+1).padStart(2,'0')}</span>{concept.id===selected&&<b>已选方案</b>}</div><h5>{concept.title||concept.name||concept.id||'未命名方向'}</h5>{(concept.description||concept.hook||concept.summary)&&<p>{concept.description||concept.hook||concept.summary}</p>}<ExpandableValue title="查看方案细节" name="创作方向" value={concept} project={project}/></article>)}</div>:<p className="reference-empty">尚未提供制作方向。</p>}{value.selected_concept?.rationale&&<p className="proposal-rationale"><span>选择依据</span>{value.selected_concept.rationale}</p>}</section>
     <section className="proposal-section"><div className="report-section-title"><div><span>PRODUCTION AT A GLANCE</span><h4>制作概览</h4></div></div><div className="brief-facts proposal-facts">{facts.map(([label,entry])=><div key={label}><span>{label}</span><b className={!entry?'is-empty':''}>{entry||'待确定'}</b></div>)}</div></section>
@@ -202,18 +270,34 @@ function ProposalReport({value,project}:{value:Data;project:string}) {
   </article>;
 }
 
-type SpecializedProps={value:Data;project:string;images:Data;context:Data};
+function EditReport({value,project,quality}:{value:Data;project:string;quality?:Data}) {
+  const episodes=records(value.episodes);
+  return <article className="artifact drama-report" data-artifact="short_drama_edit_decisions"><ReportMasthead kicker="EPISODE EDIT" label="分集剪辑" title="镜头与时间线" code="THE EDIT"/><ReportTools value={value} project={project} quality={quality} filename="edit.json"/>
+    {episodes.map((episode,index)=><section className="drama-section" key={episode.episode_id||episode.ep||JSON.stringify(episode)}><h3>第 {episode.ep??episode.episode_id??index+1} 集</h3><div className="drama-table"><table><thead><tr><th>顺序</th><th>镜头</th><th>目标时长</th><th>文件</th></tr></thead><tbody>{records(episode.shot_outputs).map((shot,i)=><tr key={shot.shot_id||JSON.stringify(shot)}><td>{i+1}</td><td>{shot.shot_id||'—'}</td><td>{shot.target_seconds??shot.target_duration_seconds??'—'}</td><td>{shot.final_path||shot.path||'—'}</td></tr>)}</tbody></table></div><ExpandableValue title="查看完整时间线" name="时间线" value={episode} project={project}/></section>)}
+    {!episodes.length&&<p className="muted">暂无分集剪辑记录。</p>}
+  </article>;
+}
+
+function RenderReport({value,project,quality}:{value:Data;project:string;quality?:Data}) {
+  const episodes=records(value.episodes);
+  return <article className="artifact drama-report" data-artifact="short_drama_render_report"><ReportMasthead kicker="FINAL DELIVERY" label="成片审查" title="逐集交付" code="THE MASTERS"/><ReportTools value={value} project={project} quality={quality} filename="render-report.json"/>
+    <div className="reference-grid">{episodes.map((episode,index)=><article className="reference-card" key={episode.ep||episode.episode_id||JSON.stringify(episode)}><div className="reference-card-body"><div className="reference-card-title"><h5>第 {episode.ep??episode.episode_id??index+1} 集</h5><span>{episode.review_status||episode.status||'待审查'}</span></div>{episode.master_output&&<><small className="reference-path">{episode.master_output}</small><Media path={episode.master_output} project={project}/></>}<p>{episode.duration_seconds!=null?`${episode.duration_seconds} 秒 · `:''}{episode.resolution||''}{episode.fps?` · ${episode.fps} fps`:''}</p><ExpandableValue title="查看审查与镜头" name="成片" value={episode} project={project}/></div></article>)}</div>{!episodes.length&&<p className="muted">暂无成片记录。</p>}
+  </article>;
+}
+
+type SpecializedProps={value:Data;project:string;images:Data;context:Data;quality?:Data;approved?:boolean;sourceFiles?:Data[]};
 function CastReport({value,project,images}:SpecializedProps){return <Characters cast={value} project={project} images={images}/>;}
 const specialized:Record<string,ComponentType<SpecializedProps>>={
   short_drama_characters:CastReport, short_drama_staging:Staging, brief:BriefReport,
   short_drama_script:ScreenplayReport, short_drama_storyboard:StoryboardReport, short_drama_art:ArtReport,
   short_drama_reference_assets:ReferenceAssetsReport, asset_manifest:AssetReport, proposal_packet:ProposalReport,
+  short_drama_edit_decisions:EditReport, short_drama_render_report:RenderReport,
 };
 
-export function ShortDramaReport({name,value,project,images,context=EMPTY_CONTEXT}:{name:string;value:Data;project:string;images:Data;context?:Data}) {
+export function ShortDramaReport({name,value,project,images,context=EMPTY_CONTEXT,quality,approved,sourceFiles}:{name:string;value:Data;project:string;images:Data;context?:Data;quality?:Data;approved?:boolean;sourceFiles?:Data[]}) {
   if (name==='short_drama_outline') return <OutlineReport value={value}/>;
   const Specialized=specialized[name];
-  if (Specialized) return <Specialized value={value} project={project} images={images} context={context}/>;
+  if (Specialized) return <Specialized value={value} project={project} images={images} context={context} quality={quality} approved={approved} sourceFiles={sourceFiles}/>;
   const groups=sections[name]||[['阶段内容',Object.keys(value)]];
   const handled=new Set(groups.flatMap(([,keys])=>keys));
   const remaining=Object.keys(value).filter(k=>!handled.has(k));
