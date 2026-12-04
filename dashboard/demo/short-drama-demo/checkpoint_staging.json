@@ -326,9 +326,9 @@
               "name": "芦苇浪线",
               "alt": "reed line",
               "plan": [
-                0.0,
+                0,
                 0.04,
-                1.0,
+                1,
                 0.16
               ],
               "on": false,
@@ -377,9 +377,9 @@
               "name": "河面",
               "alt": "open river",
               "plan": [
-                0.0,
+                0,
                 0.3,
-                1.0,
+                1,
                 0.74
               ],
               "on": false,
@@ -970,7 +970,13 @@
     }
   },
   "metadata": {
-    "demo": true
+    "demo": true,
+    "review_artifacts": {
+      "quality_checks": {
+        "path": "artifacts/reviews/staging-checks.json",
+        "sha256": "45c7f771564554de84b6d83588e806c4b3c1d57a3bf96e0be2d9757389bb391f"
+      }
+    }
   },
   "review": {
     "summary": "演示数据：所有阶段仅供查看，未进行真实生产或审批。"

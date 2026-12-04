@@ -1,0 +1,119 @@
+{
+  "model": "session-llm",
+  "method": "llm",
+  "scope": "《渡口》演示数据，按现有材料评审；不代表人工审批或正式成片审核",
+  "checks": [
+    {
+      "id": "lead-cap",
+      "name": "主角组 1–5 人",
+      "result": "通过",
+      "detail": "2 位",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "support-cap",
+      "name": "重要配角 ≤ 10 人",
+      "result": "通过",
+      "detail": "2 位",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "functional-cap",
+      "name": "功能性角色 ≤ 10 人",
+      "result": "通过",
+      "detail": "1 位",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "scene-cap",
+      "name": "主场景 ≤ 5",
+      "result": "通过",
+      "detail": "2 个",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "prop-cap",
+      "name": "叙事道具 ≤ 8 件",
+      "result": "通过",
+      "detail": "2 件",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "once-scene",
+      "name": "一次性场景已标注规避方案",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "beat-gap",
+      "name": "爽点间隔 ≤ 3 集，无真空区",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "ep1-hook",
+      "name": "第 1 集有钩子",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "major-early",
+      "name": "大爆点不在最后一集才首次出现",
+      "result": "通过",
+      "detail": "最早在第 3 集",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "ep-fields",
+      "name": "每集梗概三栏齐全（含【钩子】【悬念】）",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "crowd-plan",
+      "name": "三人以上同框已标注拆解方案",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "risk-flag",
+      "name": "生成难点已进预警清单",
+      "result": "未通过",
+      "detail": "第1集抱箱、按住箱盖涉及手与道具交互，第3集四人关注口袋和掏砚涉及多人反应及手部动作，但两集 warnings 为空；应针对这些制作难点补充预警。",
+      "method": "llm",
+      "run": true
+    },
+    {
+      "id": "refs",
+      "name": "场景/角色/道具引用完整，无失业角色、无空转场景、无零集道具",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "no-dialogue",
+      "name": "梗概是叙述体，无引号对白",
+      "result": "未通过",
+      "detail": "第5集梗概以“只对沈知微说了一句话：县城北门外早就没有姓沈的接应了”呈现人物直接说的话，虽无引号，仍是对白；可改为叙述老周告知她接应已不在。",
+      "method": "llm",
+      "run": true
+    }
+  ]
+}

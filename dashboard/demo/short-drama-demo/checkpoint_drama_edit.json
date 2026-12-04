@@ -23,7 +23,13 @@
     }
   },
   "metadata": {
-    "demo": true
+    "demo": true,
+    "review_artifacts": {
+      "quality_checks": {
+        "path": "artifacts/reviews/drama_edit-checks.json",
+        "sha256": "0b938d389f47a7e70782df057b5685f98d9adcee7632dbd3a915c7edbddd7b0f"
+      }
+    }
   },
   "review": {
     "summary": "演示数据：所有阶段仅供查看，未进行真实生产或审批。"

@@ -1,0 +1,94 @@
+{
+  "model": "session-llm",
+  "method": "llm",
+  "scope": "《渡口》演示数据，按现有材料评审；不代表人工审批或正式成片审核",
+  "checks": [
+    {
+      "id": "duration",
+      "name": "每集时长在目标 ±15% 内",
+      "result": "待评审",
+      "detail": "待大模型语义评审",
+      "method": "llm",
+      "run": false
+    },
+    {
+      "id": "line-length",
+      "name": "单句台词 ≤ 35 字",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "speaker",
+      "name": "说话人在本场人物里，或明确标画外音 VO",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "hook-cliff",
+      "name": "每集开场钩子与结尾悬念都落在纸面",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "hook-open",
+      "name": "钩子的具象在全集前 3 拍内兑现（hookBeat 认领）",
+      "result": "未通过",
+      "detail": "第2集钩子是陆行远为何替旧案说话，认领的首拍却是他攥紧口袋及胡二爷递炒豆；第3集钩子涉及县衙砚台，首拍只展示口袋硬物，未出现砚或县衙印。两处首拍未兑现所认领的具体钩子。",
+      "method": "llm",
+      "run": true
+    },
+    {
+      "id": "has-action",
+      "name": "每场至少一个动作节拍——纯对白的场是广播剧",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "action-prose",
+      "name": "动作描述叙述体，台词只进 dialogue 字段",
+      "result": "通过",
+      "detail": "已审阅六集动作节拍；实际台词和心声分别写在 line 字段。动作中有“开口时”“她说没事”等对先前或随后对白的叙述，但未把完整的现场对白直接写进 action 字段。",
+      "method": "llm",
+      "run": true
+    },
+    {
+      "id": "beats-claimed",
+      "name": "大纲爽点逐集认领",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "refs-characters",
+      "name": "角色引用对账大纲",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "refs-scenes",
+      "name": "场景／光照／道具对账美术设定",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "name": "时长评审的依据",
+      "result": "待评审",
+      "detail": "六集剧本均以120秒为目标，但节拍未记录实际表演时长，也没有试演、配音或成片；无法确认各集落在目标容差内。",
+      "method": "llm",
+      "run": false
+    }
+  ]
+}

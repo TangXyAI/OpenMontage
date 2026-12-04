@@ -41,7 +41,13 @@
     }
   },
   "metadata": {
-    "demo": true
+    "demo": true,
+    "review_artifacts": {
+      "quality_checks": {
+        "path": "artifacts/reviews/proposal-checks.json",
+        "sha256": "6b55febd6930ad26156f0b3c42f55f0a5d84d16f8e5128a7bc04e3eda1ddf236"
+      }
+    }
   },
   "review": {
     "summary": "演示数据：所有阶段仅供查看，未进行真实生产或审批。"

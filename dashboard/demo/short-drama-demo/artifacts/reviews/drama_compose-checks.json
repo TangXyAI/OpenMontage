@@ -1,0 +1,21 @@
+{
+  "model": "session-llm",
+  "method": "llm",
+  "scope": "《渡口》演示数据，按现有材料评审；不代表人工审批或正式成片审核",
+  "checks": [
+    {
+      "name": "成片视听质量",
+      "result": "待评审",
+      "detail": "第1集成片状态为 pending，项目没有真实成片；未执行画面、音频、字幕或编码审查。",
+      "method": "llm",
+      "run": false
+    },
+    {
+      "name": "逐集交付完整性",
+      "result": "未通过",
+      "detail": "简报为6集，成片报告只有第1集待处理条目，尚无6集成片和最终评审结果。",
+      "method": "llm",
+      "run": true
+    }
+  ]
+}

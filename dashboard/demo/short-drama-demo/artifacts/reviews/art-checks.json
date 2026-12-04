@@ -1,0 +1,87 @@
+{
+  "model": "session-llm",
+  "method": "llm",
+  "scope": "《渡口》演示数据，按现有材料评审；不代表人工审批或正式成片审核",
+  "checks": [
+    {
+      "id": "anchors",
+      "name": "一致性锚点 3–5 个",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "lighting",
+      "name": "光照状态至少 1 个且落成提示词",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "no-people",
+      "name": "参考图无人",
+      "result": "通过",
+      "detail": "S01、S02、S03 的场景主提示与设定图均要求空景、无人；P01、P02 也要求无人物。此结论仅针对提示词，不代表生成图片已核验。",
+      "method": "llm",
+      "run": true
+    },
+    {
+      "id": "english",
+      "name": "出图提示词语言",
+      "result": "通过",
+      "detail": "已阅读三个场景的出图及光照提示词和两个道具的出图提示词；生成说明使用英文，中文名称与设定摘要属于编辑信息。",
+      "method": "llm",
+      "run": true
+    },
+    {
+      "id": "no-names",
+      "name": "提示词不含角色名",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "variants",
+      "name": "变体引用完整（variantOf 存在且带 changes）",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "prop-states",
+      "name": "道具状态至少 1 个且落成提示词",
+      "result": "通过",
+      "detail": "结构检查已执行",
+      "method": "结构检查",
+      "run": true
+    },
+    {
+      "id": "prop-scale",
+      "name": "道具尺度参照",
+      "result": "通过",
+      "detail": "旧皮箱和县衙旧砚的主提示与设定图均描述可手持尺度；具体尺寸未给出，制作时仍应明确相对大小。",
+      "method": "llm",
+      "run": true
+    },
+    {
+      "id": "prop-hands",
+      "name": "道具参考图无手",
+      "result": "通过",
+      "detail": "皮箱与旧砚的主提示和设定图均明确排除手和人物；此项只评估文字要求。",
+      "method": "llm",
+      "run": true
+    },
+    {
+      "id": "prop-white",
+      "name": "道具设定图纯白背景",
+      "result": "通过",
+      "detail": "皮箱与旧砚的主提示和设定图均要求纯白背景；实际图像尚未生成，未做视觉核验。",
+      "method": "llm",
+      "run": true
+    }
+  ]
+}
