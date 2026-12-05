@@ -66,7 +66,7 @@
 
 ### Dashboard 展示
 
-人物阶段的角色工作台按角色 ID 展示该角色当前锚点/视图、待审或已批准状态，以及版本和来源。角色已有 `sheetImage` 且出现新锚点时，两张图并列显示，旧图的查看与复制操作保留。待审图片必须醒目标记，不能显示成正式获批素材，也不能同时显示“尚未出图”。不可用的派生图要说明原因。显示角色阶段的早期图不会代替后续“参考素材”阶段报告。Dashboard 继续不写项目文件、不批准关卡、不调用生成工具。
+人物阶段的角色工作台按角色 ID 展示该角色当前锚点/视图、待审或已批准状态，以及版本和来源。角色已有 `sheetImage` 且出现新锚点时，两张图并列显示，旧图的查看与复制操作保留。待审图片必须醒目标记，不能显示成正式获批素材，也不能同时显示“尚未出图”。不可用的锚点或派生图要说明原因。显示角色阶段的早期图不会代替后续“参考素材”阶段报告。Dashboard 继续不写项目文件、不批准关卡、不调用生成工具。
 
 ## 约束与实现判断
 
@@ -95,6 +95,7 @@
 10. 历史项目仍可读取；其他短剧阶段、非短剧流程、场景图质量门与逐镜视频审批不退化。
 11. A C01 media request cannot serve a symlink resolving to a C02 image, while a legacy project-local media URL still works.
 12. A character with both an approved `sheetImage` and a pending new anchor sees both; the old sheet's preview/copy operation remains available.
+13. A view tied to an old anchor digest appears stale even without an explicit stale flag. A recorded but unsupported anchor format retains its status and explains the preview limitation; “尚未出图” appears only when no image record or old sheet exists.
 
 ## 留给实现者
 
