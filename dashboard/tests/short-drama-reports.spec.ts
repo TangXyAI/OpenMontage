@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { semanticReviewSource } from '../../skills/short-drama/upstream/novel-outline/scripts/outline-analysis.mjs';
 import { semanticSource } from '../../skills/short-drama/upstream/semantic-review.mjs';
 
+const fixturePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOIq1gBAAK2AX/CkPfYAAAAAElFTkSuQmCC', 'base64');
+
 function state(stage: string, name: string, data: object, pipeline = 'short-drama') {
   return { project_id:'fixture', title:'示例短剧', pipeline:{pipeline_type:pipeline}, has_pipeline_state:true,
     stages:[{name:stage,status:'awaiting_human',produces:[name],artifacts:{[name]:data},report_path:'artifacts/report.html'}],
@@ -10,6 +12,12 @@ function state(stage: string, name: string, data: object, pipeline = 'short-dram
 }
 async function open(page:Page, fixture:object) {
   await page.route('**/api/project/fixture/state',route=>route.fulfill({json:fixture}));
+  await page.route(/\/(?:media|thumb)\/fixture\//, route => {
+    const { pathname } = new URL(route.request().url());
+    return pathname.endsWith('.png')
+      ? route.fulfill({ contentType: 'image/png', body: fixturePng })
+      : route.fulfill({ status: 404, body: 'Fixture media unavailable' });
+  });
   await page.goto('/p/fixture?static=1');
 }
 test('项目回放始终与阶段标题同行并保持回放状态',async({page})=>{
@@ -116,6 +124,99 @@ test('待审参考图明确标记批准状态',async({page})=>{
   await expect(page.getByText('待生成',{exact:true})).toBeVisible();
   await expect(page.getByText('未批准',{exact:true})).toBeVisible();
 });
+
+const viewRoles = ['portrait_front', 'portrait_side', 'full_body_front_headless', 'full_body_side_headless', 'full_body_back_headed'];
+const anchorDir = 'assets/images/characters/C01/v1';
+const digest = 'a'.repeat(64);
+const imageProvenance = {
+  source_prompt: 'Full-body reference in a canvas coat', source_prompt_sha256: digest,
+  visual_style_sha256: digest, summary: '帆布外套，全身正面', version: 1,
+  source_tool: 'image_selector', provider: 'fixture-provider', model: 'fixture-model',
+};
+const earlyPack = {
+  character_id: 'C01', status: 'planned', approved: false,
+  source_tool: imageProvenance.source_tool, model: imageProvenance.model,
+  source_character_sha256: digest, visual_style_sha256: digest,
+  anchor_status: 'generated', anchor_path: `${anchorDir}/anchor.png`, anchor_sha256: digest,
+  ...Object.fromEntries(Object.entries(imageProvenance).map(([key,value]) => [`anchor_${key}`, value])),
+  views: [],
+};
+const referenceInventory = {
+  version: '1.0', scene_images: [],
+  metadata: { character_reference_style: { label: '低饱和写实', palette: { shadows: '冷灰阴影' } } },
+};
+
+test('人物设定展示本阶段的待审锚点图、视觉风格和生成来源', async ({page}) => {
+  const fixture = state('characters', 'short_drama_reference_assets', {
+    ...referenceInventory, character_references: [earlyPack],
+  });
+  fixture.stages[0].produces.unshift('short_drama_characters');
+  fixture.stages[0].artifacts.short_drama_characters = { characters: [] };
+  fixture.artifacts.short_drama_reference_assets = { ...referenceInventory, character_references: [] };
+  await open(page, fixture);
+
+  const report = page.locator('[data-artifact="short_drama_reference_assets"]');
+  const anchor = report.getByRole('img', {name:'锚点图'});
+  await expect(anchor).toHaveAttribute('src', '/media/fixture/assets/images/characters/C01/v1/anchor.png');
+  await anchor.scrollIntoViewIfNeeded();
+  await expect.poll(() => anchor.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect(report.getByText('锚点：待审', {exact:true})).toBeVisible();
+  await expect(report.getByText('参考图组：待生成', {exact:true})).toBeVisible();
+  await expect(report.getByRole('img')).toHaveCount(1);
+  await expect(report.getByText('低饱和写实', {exact:true})).toBeVisible();
+  await expect(report.getByText('冷灰阴影', {exact:true})).toBeVisible();
+  await expect(report.getByText(/fixture-provider.*fixture-model/)).toBeVisible();
+  await expect(report.getByRole('button', {name:/批准|生成/})).toHaveCount(0);
+});
+
+test('参考素材区分批准的完整图组与过期锚点', async ({page}) => {
+  const approvedPack = {
+    ...earlyPack, anchor_status: 'approved', status: 'approved', approved: true,
+    views: viewRoles.map(role => ({ role, path: `${anchorDir}/${role}.png`, sha256: digest, ...imageProvenance })),
+  };
+  const stalePack = {
+    ...approvedPack, character_id: 'C02', anchor_path: anchorDir.replace('C01','C02') + '/anchor.png',
+    anchor_stale: true, anchor_stale_reason: '人物设定已更新',
+    views: approvedPack.views.map(view => ({ ...view, path: view.path.replace('C01','C02') })),
+  };
+  await open(page, state('reference_assets', 'short_drama_reference_assets', {
+    ...referenceInventory, character_references: [approvedPack, stalePack],
+  }));
+
+  const cards = page.locator('[data-artifact="short_drama_reference_assets"] .reference-card');
+  const approved = cards.filter({has:page.getByRole('heading',{name:'C01'})});
+  await expect(approved.getByText('锚点：已批准', {exact:true})).toBeVisible();
+  await expect(approved.getByText('参考图组：已批准', {exact:true})).toBeVisible();
+  for (const role of viewRoles) {
+    await expect(approved.getByText(role, {exact:true})).toBeVisible();
+    await expect(approved.getByRole('img', {name:role, exact:true})).toBeVisible();
+  }
+  const stale = cards.filter({has:page.getByRole('heading',{name:'C02'})});
+  await expect(stale.getByText('锚点：已过期', {exact:true})).toBeVisible();
+  await expect(stale.getByText('人物设定已更新', {exact:true})).toBeVisible();
+  await expect(stale.getByText('参考图组：已过期', {exact:true})).toBeVisible();
+});
+
+test('参考素材不为越界或外部图片路径创建预览', async ({page}) => {
+  await open(page, state('characters', 'short_drama_reference_assets', {
+    ...referenceInventory,
+    character_references: [{
+      ...earlyPack, anchor_status: 'approved', anchor_path: '../../outside/anchor.png',
+      views: [
+        {role:'portrait_front', path:'https://example.invalid/portrait.png', sha256:digest, ...imageProvenance},
+        {role:'portrait_side', path:'C:\\outside\\side.png', sha256:digest, ...imageProvenance},
+      ],
+    }],
+  }));
+
+  const report = page.locator('[data-artifact="short_drama_reference_assets"]');
+  await expect(report.getByText('暂无可用锚点图', {exact:true})).toBeVisible();
+  await expect(report.locator('img')).toHaveCount(0);
+  await report.getByText('查看参考细节', {exact:true}).click();
+  await expect(report.getByText('../../outside/anchor.png', {exact:true})).toBeVisible();
+  await expect(report.locator('img')).toHaveCount(0);
+});
+
 test('其他流程仍保留原有报告',async({page})=>{
   await open(page,state('idea','brief',{hook:'原流程'},'cinematic'));
   await expect(page.locator('iframe')).toHaveCount(1);
@@ -315,9 +416,16 @@ test('已完成的创意阶段将集数标为已确认',async({page})=>{
   data.stages[0].status='completed';data.stages[0].human_approved=true;await open(page,data);
   await expect(page.getByText('已确认集数',{exact:true})).toBeVisible();
 });
-test('角色参考图显示显式记录的过期状态',async({page})=>{
-  const refs={scene_images:[],character_references:[{character_id:'C01',status:'generated',approved:false,views:[{role:'portrait_front',path:'assets/images/a.png',stale:true,stale_reason:'锚点已变更'}]}]};
+test('旧版角色参考图保留五个视图并显示显式记录的过期状态',async({page})=>{
+  const views = viewRoles.map(role => ({role, path:`assets/images/${role}.png`, sha256:digest}));
+  Object.assign(views[0], {stale:true, stale_reason:'锚点已变更'});
+  const refs = {scene_images:[], character_references:[{
+    character_id:'C01', status:'generated', approved:false, source_tool:'legacy-tool', model:'legacy-model', views,
+  }]};
   await open(page,state('reference_assets','short_drama_reference_assets',refs));
+  const report = page.locator('[data-artifact="short_drama_reference_assets"]');
+  await expect(report.getByRole('img')).toHaveCount(5);
+  await expect(report.getByText('未批准',{exact:true})).toBeVisible();
   await expect(page.getByText('锚点已变更',{exact:true})).toBeVisible();
   await expect(page.getByText('已过期',{exact:true})).toBeVisible();
 });

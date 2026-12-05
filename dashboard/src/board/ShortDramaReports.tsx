@@ -34,6 +34,9 @@ const labels: Record<string,string> = {
   frame:'画面', shot:'镜头动作', camera:'运镜', seconds:'时长（秒）', size:'景别',
   anchors:'视觉锚点', states:'状态变化', warnings:'风险提示', suspense:'结尾悬念',
   review:'审查', reason:'原因', result:'结果', approval:'确认状态', scene_id:'场景编号',
+  label:'名称', palette:'色彩', source_tool:'生成工具', provider:'服务商', model:'模型', version:'版本',
+  views:'派生视图', role:'视图类型', anchor_path:'锚点图路径', anchor_summary:'锚点图摘要',
+  anchor_source_prompt:'锚点图提示词', source_prompt:'生成提示词',
 };
 const label = (key:string) => labels[key] || key.replaceAll('_',' ');
 const statuses:Record<string,string>={planned:'待生成',pending:'待确认',unapproved:'未批准',approved:'已批准',rejected:'已拒绝',completed:'已完成',failed:'失败',awaiting_human:'等待确认'};
@@ -43,7 +46,7 @@ function keyed<T>(items:T[]) {
   return items.map(item=>{const base=JSON.stringify(item)??String(item);const count=counts.get(base)??0;counts.set(base,count+1);return {item,key:`${base}:${count}`};});
 }
 const records=(v:unknown):Data[]=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'&&!Array.isArray(x)):[];
-const pathIsSafe = (path:string) => !!path && !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..') && !/^[a-z]+:/i.test(path);
+const pathIsSafe = (path:unknown):path is string => typeof path==='string' && !!path && !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..') && !/^[a-z][a-z0-9+.-]*:/i.test(path);
 const sections:Record<string,Array<[string,string[]]>>={
   brief:[['创作目标',['hook','target_platform','target_duration_seconds','tone','style','key_points']],['短剧需求',['metadata','reference_material']]],
   short_drama_outline:[['改编说明',['source','params','adaptation']],['人物、场景与道具',['characters','scenes','props']],['关键情节与分集',['beats','episodes']]],
@@ -58,12 +61,12 @@ const sections:Record<string,Array<[string,string[]]>>={
   final_review:[['整体审查结果',['status','issues','checks','metadata']]],
 };
 
-function Media({path,project}:{path:string;project:string}) {
+function Media({path,project,alt='项目素材预览'}:{path:string;project:string;alt?:string}) {
   const [missing,setMissing]=useState(false);
   if (!pathIsSafe(path)) return null;
   const url=mediaURL(project,path);
   if (missing) return <p className="muted">素材无法加载，请检查项目文件。</p>;
-  if (/\.(png|jpe?g|webp|gif)$/i.test(path)) return <img className="drama-media" loading="lazy" src={url} alt="项目素材预览" onError={()=>setMissing(true)}/>;
+  if (/\.(png|jpe?g|webp|gif)$/i.test(path)) return <img className="drama-media" loading="lazy" src={url} alt={alt} onError={()=>setMissing(true)}/>;
   if (/\.(mp4|webm|mov)$/i.test(path)) return <video className="drama-media" controls preload="metadata" src={url} onError={()=>setMissing(true)}/>;
   if (/\.(mp3|wav|m4a|ogg)$/i.test(path)) return <audio controls preload="none" src={url} onError={()=>setMissing(true)}/>;
   return null;
@@ -233,15 +236,70 @@ function ArtReport({value,project,quality}:{value:Data;project:string;quality?:D
   </article>;
 }
 
+const characterImageStatus = (status:string) => status==='generated' ? '待审' : statuses[status]||status||'待确认';
+const referenceStatus = (item:Data) => item.approved===true?'已批准':statuses[item.status]||item.status||'待确认';
+
+function CharacterReferenceCard({item,name,project}:{item:Data;name:string;project:string}) {
+  const views=records(item.views);
+  const hasAnchorStatus=typeof item.anchor_status==='string';
+  const anchorPath=pathIsSafe(item.anchor_path)?item.anchor_path:null;
+  const anchorStale=item.anchor_stale===true;
+  const packStale=item.stale===true || anchorStale || views.some(view=>view.stale===true);
+  const anchorStatus=anchorStale?'已过期':characterImageStatus(item.anchor_status);
+  const packStatus=hasAnchorStatus&&packStale?'已过期'
+    :hasAnchorStatus&&item.status==='generated'&&item.approved!==true?'待审'
+    :referenceStatus(item);
+  const anchorSource=[item.anchor_source_tool,item.anchor_provider,item.anchor_model]
+    .filter(part=>typeof part==='string'&&part).join(' · ');
+
+  return <article className="reference-card">
+    <div className="reference-card-body">
+      <div className="reference-card-title">
+        <h5>{name}</h5>
+        <span>{hasAnchorStatus?`参考图组：${packStatus}`:packStatus}</span>
+      </div>
+      {!hasAnchorStatus&&item.approved===false&&<small className="reference-unapproved">未批准</small>}
+      {item.stale===true&&typeof item.stale_reason==='string'&&<p>{item.stale_reason}</p>}
+      {hasAnchorStatus&&<p>锚点：{anchorStatus}</p>}
+      {anchorStale&&typeof item.anchor_stale_reason==='string'&&<p>{item.anchor_stale_reason}</p>}
+      {(hasAnchorStatus||anchorPath)&&<div className="reference-image [&>.drama-media]:object-contain!">
+        {anchorPath?<Media key={anchorPath} path={anchorPath} project={project} alt={`${name}锚点图`}/>:<div className="reference-placeholder">暂无可用锚点图</div>}
+      </div>}
+      {typeof item.anchor_summary==='string'&&<p>{item.anchor_summary}</p>}
+      {anchorSource&&<p>生成来源：{anchorSource}</p>}
+      {views.length>0&&<div className="reference-views">
+        {views.map(view=><div key={view.role||view.path}>
+          {pathIsSafe(view.path)&&<Media key={view.path} path={view.path} project={project} alt={view.role}/>}
+          <small>{view.role}</small>
+          {view.stale===true&&<>
+            <small className="reference-unapproved">已过期</small>
+            {typeof view.stale_reason==='string'&&view.stale_reason&&<small>{view.stale_reason}</small>}
+          </>}
+        </div>)}
+      </div>}
+      <ExpandableValue title="查看参考细节" name="角色参考" value={item} project={project}/>
+    </div>
+  </article>;
+}
+
 function ReferenceAssetsReport({value,project,context}:{value:Data;project:string;context:Data}) {
   const scenes=records(value.scene_images);const characters=records(value.character_references);
   const locations=records(context.short_drama_outline?.scenes);
   const cast=records(context.short_drama_outline?.characters);
+  const style=value.metadata?.character_reference_style;
   const nameFor=(id:string,items:Data[])=>items.find(item=>item.id===id)?.name||id;
-  const status=(item:Data)=>item.approved===true?'已批准':statuses[item.status]||item.status||'待确认';
   return <article className="artifact drama-report reference-report" data-artifact="short_drama_reference_assets"><ReportMasthead kicker="VISUAL REFERENCES" label="参考素材" title="让画面有迹可循" code="THE REFERENCES"/>
-    <section className="reference-section"><div className="report-section-title"><div><span>LOCATIONS</span><h4>场景参考</h4></div><small>{scenes.length} 个场景</small></div>{scenes.length?<div className="reference-grid">{scenes.map((item,i)=><article className="reference-card" key={item.scene_id||JSON.stringify(item)}><div className="reference-image">{item.path&&pathIsSafe(item.path)?<Media path={item.path} project={project}/>:<div className="reference-placeholder">暂无参考图</div>}<span className="reference-number">{item.scene_id||String(i+1).padStart(2,'0')}</span></div><div className="reference-card-body"><div className="reference-card-title"><h5>{nameFor(item.scene_id,locations)||'未命名场景'}</h5><span>{status(item)}</span></div>{item.approved===false&&<small className="reference-unapproved">未批准</small>}{item.description&&<p>{item.description}</p>}{item.path&&<small className="reference-path">{item.path}</small>}<ExpandableValue title="查看素材信息" name="场景参考" value={item} project={project}/></div></article>)}</div>:<p className="muted">暂无场景参考图。</p>}</section>
-    <section className="reference-section"><div className="report-section-title"><div><span>CHARACTERS</span><h4>角色参考</h4></div><small>{characters.length} 位角色</small></div>{characters.length?<div className="reference-grid">{characters.map((item,i)=><article className="reference-card" key={item.character_id||JSON.stringify(item)}><div className="reference-card-body"><div className="reference-card-title"><h5>{nameFor(item.character_id,cast)||`角色 ${i+1}`}</h5><span>{status(item)}</span></div>{item.approved===false&&<small className="reference-unapproved">未批准</small>}{item.anchor_path&&<div className="reference-image"><Media path={item.anchor_path} project={project}/></div>}{records(item.views).length>0&&<div className="reference-views">{records(item.views).map(view=><div key={view.role||view.path}><Media path={view.path||''} project={project}/><small>{view.role}</small>{view.stale===true&&<><small className="reference-unapproved">已过期</small>{typeof view.stale_reason==='string'&&view.stale_reason&&<small>{view.stale_reason}</small>}</>}</div>)}</div>}<ExpandableValue title="查看参考细节" name="角色参考" value={item} project={project}/></div></article>)}</div>:<p className="reference-empty">尚未添加角色参考素材</p>}</section>
+    <section className="reference-section"><div className="report-section-title"><div><span>LOCATIONS</span><h4>场景参考</h4></div><small>{scenes.length} 个场景</small></div>{scenes.length?<div className="reference-grid">{scenes.map((item,i)=><article className="reference-card" key={item.scene_id||JSON.stringify(item)}><div className="reference-image">{item.path&&pathIsSafe(item.path)?<Media path={item.path} project={project}/>:<div className="reference-placeholder">暂无参考图</div>}<span className="reference-number">{item.scene_id||String(i+1).padStart(2,'0')}</span></div><div className="reference-card-body"><div className="reference-card-title"><h5>{nameFor(item.scene_id,locations)||'未命名场景'}</h5><span>{referenceStatus(item)}</span></div>{item.approved===false&&<small className="reference-unapproved">未批准</small>}{item.description&&<p>{item.description}</p>}{item.path&&<small className="reference-path">{item.path}</small>}<ExpandableValue title="查看素材信息" name="场景参考" value={item} project={project}/></div></article>)}</div>:<p className="muted">暂无场景参考图。</p>}</section>
+    <section className="reference-section">
+      <div className="report-section-title"><div><span>CHARACTERS</span><h4>角色参考</h4></div><small>{characters.length} 位角色</small></div>
+      {style&&typeof style==='object'&&!Array.isArray(style)&&Object.keys(style).length>0&&<section className="drama-section">
+        <h5>角色参考视觉风格</h5>
+        <Value name="角色参考视觉风格" value={style} project={project}/>
+      </section>}
+      {characters.length?<div className="reference-grid">
+        {characters.map((item,i)=><CharacterReferenceCard key={item.character_id||JSON.stringify(item)} item={item} name={nameFor(item.character_id,cast)||`角色 ${i+1}`} project={project}/>)}
+      </div>:<p className="reference-empty">尚未添加角色参考素材</p>}
+    </section>
   </article>;
 }
 
