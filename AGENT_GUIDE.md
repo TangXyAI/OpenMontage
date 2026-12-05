@@ -735,7 +735,7 @@ The `.agents/skills/` directory is large. When you're not coming in through a to
 - Do not hardcode provider names, API key names, or setup URLs. Read them from the registry's `install_instructions` and `dependencies` fields.
 - Do not tell a restricted shared-installation user to add credentials manually, create a `.env`, or export a key. Surface the unavailable provider as an administrator setup request and continue only with centrally provisioned capabilities.
 - Before offering a direct vendor credential, check the registry for an available wrapper through an already configured provider (for example, a partner model hosted by fal.ai).
-- Do not begin asset generation before user approval on the production plan.
+- Obtain production-plan approval before generating assets. The [short-drama pipeline](skills/pipelines/short-drama/executive-producer.md) permits one exception for character reference images. During `characters`, obtain approval of the text bible and then of the exact image plan and visual style before generating the first anchor sample. Follow the [character director](skills/pipelines/short-drama/characters-director.md) for anchor and pack approvals.
 - Do not hide degraded paths. Record substitutions and blocked options explicitly.
 - Do not present a single unavailable tool in isolation. Always show the full capability picture: "X of Y providers configured for this capability."
 - Do not skip the Provider Menu at preflight. The user must see what they have AND what they could unlock.

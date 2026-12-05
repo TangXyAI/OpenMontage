@@ -390,6 +390,23 @@ function RenderReport({value,project,quality}:{value:Data;project:string;quality
 }
 
 type SpecializedProps={value:Data;project:string;images:Data;context:Data;quality?:Data;approved?:boolean;sourceFiles?:Data[]};
+function CharacterAnchorSample({value,project,context}:SpecializedProps) {
+  const {character_id:characterId, path, sha256} = value;
+  const anchors = records(context.short_drama_reference_assets?.character_references)
+    .filter(row => row.character_id===characterId);
+  const samplePath = typeof characterId==='string' ? referenceImagePath(path,characterId) : null;
+  const matches = samplePath && anchors.length===1 && isSha256(sha256) &&
+    sha256===anchors[0].anchor_sha256 && samplePath===referenceImagePath(anchors[0].anchor_path,characterId);
+
+  return <article className="artifact drama-report" data-artifact="character_anchor_sample">
+    <h3>人物锚点样张</h3>
+    {matches
+      ? <ReferenceViewPreview path={samplePath} characterId={characterId} project={project} role={`${characterId} 锚点样张`}/>
+      : <p className="muted">无法预览样张：当前阶段没有角色、路径和图片摘要都相符的锚点记录。</p>}
+    <Value name="样张记录" value={value} project={project} previewPath={()=>null}/>
+  </article>;
+}
+
 function CastReport({value,project,images,context}:SpecializedProps) {
   const references=records(context.short_drama_reference_assets?.character_references);
   return <Characters cast={value} project={project} images={images} renderReference={character=>{
@@ -403,6 +420,7 @@ function CastReport({value,project,images,context}:SpecializedProps) {
   }}/>;
 }
 const specialized:Record<string,ComponentType<SpecializedProps>>={
+  character_anchor_sample:CharacterAnchorSample,
   short_drama_characters:CastReport, short_drama_staging:Staging, brief:BriefReport,
   short_drama_script:ScreenplayReport, short_drama_storyboard:StoryboardReport, short_drama_art:ArtReport,
   short_drama_reference_assets:ReferenceAssetsReport, asset_manifest:AssetReport, proposal_packet:ProposalReport,

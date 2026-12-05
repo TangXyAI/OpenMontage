@@ -562,9 +562,14 @@ for (const [stage, artifactName, planName, sampleName, directory] of [
   const plannedPath = `${directory}/future-output.png`;
   const samplePath = `${directory}/generated-sample.png`;
   const fixture = state(stage, artifactName, stage==='characters' ? {characters:[]} : referenceInventory);
+  if (stage==='characters') fixture.stages[0].artifacts.short_drama_reference_assets = {
+    ...referenceInventory, character_references:[{...earlyPack, anchor_path:samplePath}],
+  };
   Object.assign(fixture.stages[0], {review_artifacts:{
     [planName]:{items:[{output_path:plannedPath}]},
-    [sampleName]:{path:samplePath, status:'approved'},
+    [sampleName]:stage==='characters'
+      ? {character_id:'C01', path:samplePath, sha256:digest, status:'generated'}
+      : {path:samplePath, status:'approved'},
   }});
   const plannedRequests: string[] = [];
   page.on('request', request => {
@@ -580,11 +585,42 @@ for (const [stage, artifactName, planName, sampleName, directory] of [
   await expect(destination).toBeVisible();
   await destination.scrollIntoViewIfNeeded();
   const sample = page.locator(`[data-artifact="${sampleName}"]`).getByRole('img');
-  await expect(sample).toHaveAttribute('src', `/media/fixture/${samplePath}`);
+  const expectedUrl = `/media/fixture/${samplePath}` + (stage==='characters' ? '?character_id=C01' : '');
+  await expect(sample).toHaveAttribute('src', expectedUrl);
   await sample.scrollIntoViewIfNeeded();
   await expect.poll(() => sample.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await expect.soft(plan.getByRole('img')).toHaveCount(0);
   expect(plannedRequests).toEqual([]);
+});
+
+const recordedSample = {character_id:'C01', path:earlyPack.anchor_path, sha256:digest};
+const otherDirectory = 'assets/images/characters/C02/v1/anchor.png';
+for (const [reason, sample, anchors] of [
+  ['缺少检查点记录', recordedSample, []],
+  ['缺少角色编号', {path:earlyPack.anchor_path, sha256:digest}, [earlyPack]],
+  ['角色编号不符', {...recordedSample, character_id:'C02'}, [earlyPack]],
+  ['路径不符', {...recordedSample, path:anchorDir+'/another.png'}, [earlyPack]],
+  ['缺少摘要', {character_id:'C01', path:earlyPack.anchor_path}, [earlyPack]],
+  ['摘要不符', {...recordedSample, sha256:'b'.repeat(64)}, [earlyPack]],
+  ['目录不符', {...recordedSample, path:otherDirectory}, [{...earlyPack, anchor_path:otherDirectory}]],
+] as const) test(`人物锚点样张遇到${reason}时说明原因并阻止预览`, async ({page}) => {
+  const fixture = state('characters','short_drama_characters',{characters:[]});
+  fixture.stages[0].artifacts.short_drama_reference_assets = {character_references:anchors};
+  fixture.artifacts.short_drama_reference_assets = {character_references:[earlyPack]};
+  Object.assign(fixture.stages[0], {review_artifacts:{character_anchor_sample:sample}});
+  const unscopedRequests:string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/media/fixture/') && !url.searchParams.has('character_id')) {
+      unscopedRequests.push(url.pathname);
+    }
+  });
+  await open(page,fixture);
+  const report = page.locator('[data-artifact="character_anchor_sample"]');
+  await report.scrollIntoViewIfNeeded();
+  await expect(report.getByText(/无法预览/)).toBeVisible();
+  await expect(report.getByRole('img')).toHaveCount(0);
+  expect(unscopedRequests).toEqual([]);
 });
 
 test('旧报告中缺失或异常的分集条目不会使页面崩溃',async({page})=>{

@@ -29,6 +29,8 @@ Build the character bible and identity prompts from the adaptation outline and s
 
 ## Anchor and Pack Approval
 
+For sample review, save a versioned JSON snapshot with `character_id`, `path` and `sha256` from the matching partial inventory row's `character_id`, `anchor_path` and `anchor_sha256`. The snapshot's `sha256` is the digest of the image bytes. Bind the snapshot to the same checkpoint under `metadata.review_artifacts.character_anchor_sample` with its JSON file path and the SHA-256 of the JSON bytes.
+
 1. Generate only the selected sample first, a front full-body anchor. Record it with `anchor_status="generated"` pending review. Present the actual image for comparison with the approved bible, checking identity, age, face, clothing, full-body framing and style. Set `anchor_status="approved"` only after explicit approval of those exact image bytes. Only then generate the other selected anchors and obtain the same approval for each.
 2. For a refused anchor, save `anchor_status="rejected"` and rerun only that anchor in the next approved version. For a stale anchor, preserve the prior approval in history, record `anchor_stale` and `anchor_stale_reason`, and get new approval. Any views of a replaced anchor must be regenerated and reviewed against the new one. If a retry falls outside the approved scope or budget, get approval of the revised image plan before making the retry call.
 3. Wait until all selected anchors are approved and their SHA-256 digests still match. Derive each set from each character's own approved anchor as the sole image reference, using `image_selector` and the approved text prompts. Keep the five views ordered as follows.
