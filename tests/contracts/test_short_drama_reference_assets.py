@@ -175,6 +175,23 @@ def test_inventory_requires_new_derived_path_under_character_images():
         _validate(artifact)
 
 
+@pytest.mark.parametrize("segments", ["./", "linked/../", "linked\\..\\"])
+def test_inventory_rejects_new_anchor_dot_segments(segments):
+    artifact = _early_artifact()
+    character = _approve_artifact(artifact)
+    character["anchor_path"] = f"assets/images/characters/C01/{segments}anchor.png"
+    with pytest.raises(jsonschema.ValidationError, match="anchor_path"):
+        _validate(artifact)
+
+
+def test_inventory_rejects_new_view_dot_segments():
+    artifact = _early_artifact()
+    character = _approve_artifact(artifact)
+    character["views"][0]["path"] = "assets/images/characters/C01/./portrait.png"
+    with pytest.raises(jsonschema.ValidationError, match="path"):
+        _validate(artifact)
+
+
 def test_inventory_accepts_partial_views_after_anchor_approval():
     artifact = _early_artifact()
     character = _approve_artifact(artifact)
@@ -201,8 +218,8 @@ def test_inventory_requires_provenance_for_new_anchor_and_views():
         _validate(artifact)
 
 
-def test_inventory_preserves_legacy_complete_pack_and_scene_fields():
-    _validate({
+def _legacy_artifact():
+    return {
         "version": "1.0",
         "scene_images": [_scene_image()],
         "character_references": [{
@@ -213,8 +230,41 @@ def test_inventory_preserves_legacy_complete_pack_and_scene_fields():
                 "sha256": "e" * 64,
             } for role in VIEW_ROLES],
             "source_tool": "image_selector",
+            "provider": "test-provider",
             "model": "test-model",
             "status": "approved",
             "approved": True,
         }],
-    })
+    }
+
+
+def test_inventory_preserves_legacy_complete_pack_and_scene_fields():
+    _validate(_legacy_artifact())
+
+
+@pytest.mark.parametrize(("level", "field", "value"), [
+    ("anchor", "anchor_source_prompt_sha256", "a" * 64),
+    ("anchor", "anchor_reference_prompt_version", 1),
+    ("anchor", "anchor_version", 1),
+    ("anchor", "anchor_stale", False),
+    ("anchor", "anchor_provider", "test-provider"),
+    ("view", "visual_style_sha256", "b" * 64),
+    ("view", "version", 1),
+    ("view", "source_tool", "image_selector"),
+])
+def test_inventory_rejects_partial_early_provenance_on_legacy_shape(level, field, value):
+    artifact = _legacy_artifact()
+    artifact["metadata"] = {"character_reference_style": {"label": "Naturalistic drama"}}
+    character = artifact["character_references"][0]
+    target = character["views"][0] if level == "view" else character
+    target[field] = value
+    with pytest.raises(jsonschema.ValidationError, match="anchor_status"):
+        _validate(artifact)
+
+
+def test_inventory_preserves_legacy_stale_markers_without_early_provenance():
+    artifact = _legacy_artifact()
+    character = artifact["character_references"][0]
+    character.update(stale=True, stale_reason="Legacy pack superseded.")
+    character["views"][0].update(stale=True, stale_reason="Legacy view superseded.")
+    _validate(artifact)

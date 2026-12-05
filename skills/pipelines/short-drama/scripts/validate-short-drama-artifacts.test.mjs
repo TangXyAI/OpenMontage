@@ -93,6 +93,21 @@ async function fixture(t) {
   };
 }
 
+function useLegacyPack(input) {
+  const { views } = input.referenceAssets.character_references[0];
+  const pack = {
+    character_id: "C01",
+    approved: true,
+    status: "approved",
+    source_tool: "image_selector",
+    provider: "test-provider",
+    model: "test-model",
+    views: views.map(({ role, path, sha256 }) => ({ role, path, sha256 })),
+  };
+  input.referenceAssets.character_references[0] = pack;
+  return pack;
+}
+
 test("validates scene files and counts an approved character pack", async (t) => {
   assert.deepEqual(await validateReferenceAssets(await fixture(t)), {
     scene_count: 1, approved_character_count: 1, stale_character_ids: [],
@@ -169,7 +184,7 @@ test("requires an anchor path and digest for a pack with provenance", async (t) 
 test("rejects two bound images pointing to the same resolved path", async (t) => {
   const input = await fixture(t);
   const pack = input.referenceAssets.character_references[0];
-  pack.views[0].path = pack.anchor_path.replace("/anchor.png", "/./anchor.png");
+  pack.views[0].path = pack.anchor_path.replaceAll("/", "\\");
   pack.views[0].sha256 = pack.anchor_sha256;
   await assert.rejects(validateReferenceAssets(input), /C01.*six distinct image paths/);
   pack.anchor_stale = true;
@@ -215,7 +230,26 @@ test("rejects an anchor submitted under the wrong character ID even if it resolv
   const input = await fixture(t);
   const pack = input.referenceAssets.character_references[0];
   pack.anchor_path = pack.anchor_path.replace("/C01/", "/C02/../C01/");
-  await assert.rejects(validateReferenceAssets(input), /anchor C01.*assets\/images\/characters\/C01\//);
+  await assert.rejects(validateReferenceAssets(input), /anchor C01.*dot segment/);
+});
+
+test("rejects a new anchor path containing a single-dot segment", async (t) => {
+  const input = await fixture(t);
+  const pack = input.referenceAssets.character_references[0];
+  pack.anchor_path = pack.anchor_path.replace("/anchor.png", "/./anchor.png");
+  await assert.rejects(validateReferenceAssets(input), /anchor C01.*dot segment/);
+});
+
+test("rejects a new view path containing a junction followed by a parent segment", async (t) => {
+  const input = await fixture(t);
+  const pack = input.referenceAssets.character_references[0];
+  const outside = path.join(input.projectRoot, "assets/images/other");
+  const target = path.join(outside, "nested");
+  await mkdir(target, { recursive: true });
+  await writeFile(path.join(outside, "portrait_front.png"), "different image");
+  await symlink(target, path.join(input.projectRoot, "assets/images/characters/C01/v1/linked"), "junction");
+  pack.views[0].path = pack.views[0].path.replace("/portrait_front.png", "/linked/../portrait_front.png");
+  await assert.rejects(validateReferenceAssets(input), /portrait_front.*dot segment/);
 });
 
 test("rejects a pending view whose link resolves outside its character directory", async (t) => {
@@ -286,6 +320,30 @@ test("recognizes explicitly stale anchor and view approvals", async (t) => {
   assert.deepEqual(await validateReferenceAssets(input), stale);
 });
 
+for (const [level, field, value] of [
+  ["anchor", "anchor_source_prompt_sha256", hash("an anchor prompt")],
+  ["anchor", "anchor_reference_prompt_version", 1],
+  ["anchor", "anchor_stale", false],
+  ["anchor", "anchor_model", "test-model"],
+  ["view", "visual_style_sha256", hash("old style")],
+  ["view", "version", 1],
+  ["view", "source_tool", "image_selector"],
+]) {
+  test(`rejects an anchorless pack carrying only new ${level} field ${field}`, async (t) => {
+    const input = await fixture(t);
+    const pack = useLegacyPack(input);
+    const target = level === "view" ? pack.views[0] : pack;
+    target[field] = value;
+    await assert.rejects(validateReferenceAssets(input), /C01.*anchor_status/);
+  });
+}
+
+test("rejects incomplete view provenance on an otherwise complete new pack", async (t) => {
+  const input = await fixture(t);
+  delete input.referenceAssets.character_references[0].views[0].source_prompt_sha256;
+  await assert.rejects(validateReferenceAssets(input), /C01.*portrait_front.*source_prompt_sha256/);
+});
+
 for (const withStyleDecision of [false, true]) {
   const styleContext = withStyleDecision ? "with a style decision" : "without a style decision";
   test(`counts an anchorless legacy five-view pack ${styleContext}`, async (t) => {
@@ -295,14 +353,8 @@ for (const withStyleDecision of [false, true]) {
       input.proposal = {};
       input.decisionLog.decisions = [];
     }
-    const { views } = input.referenceAssets.character_references[0];
-    input.referenceAssets.character_references[0] = {
-      character_id: "C01",
-      approved: true,
-      status: "approved",
-      views: views.map(({ role, path, sha256 }) => ({ role, path, sha256 })),
-    };
-    const legacyView = input.referenceAssets.character_references[0].views[0];
+    const pack = useLegacyPack(input);
+    const legacyView = pack.views[0];
     const legacyPath = "assets/images/legacy-portrait.png";
     await copyFile(path.join(input.projectRoot, legacyView.path), path.join(input.projectRoot, legacyPath));
     legacyView.path = legacyPath;
@@ -310,6 +362,9 @@ for (const withStyleDecision of [false, true]) {
       scene_count: 1, approved_character_count: 1, stale_character_ids: [],
     });
     legacyView.stale = true;
+    legacyView.stale_reason = "Legacy view superseded.";
+    pack.stale = true;
+    pack.stale_reason = "Legacy pack superseded.";
     assert.deepEqual(await validateReferenceAssets(input), {
       scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"],
     });
