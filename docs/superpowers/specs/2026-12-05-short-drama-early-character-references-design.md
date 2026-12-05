@@ -68,6 +68,8 @@
 
 人物阶段的角色工作台按角色 ID 展示该角色当前锚点/视图、待审或已批准状态，以及版本和来源。角色已有 `sheetImage` 且出现新锚点时，两张图并列显示，旧图的查看与复制操作保留。待审图片必须醒目标记，不能显示成正式获批素材，也不能同时显示“尚未出图”。不可用的锚点或派生图要说明原因。显示角色阶段的早期图不会代替后续“参考素材”阶段报告。Dashboard 继续不写项目文件、不批准关卡、不调用生成工具。
 
+`image_batch_plan` 和 `character_image_batch_plan` 里的输出路径表示将来的文件位置，只以文本展示。实际样图或已生成图片通过对应的媒体记录预览。
+
 新版角色包中，派生视图的 `source_anchor_sha256` 与当前锚点的 `anchor_sha256` 不一致时，该视图和整组参考图均显示“已过期”。锚点按自身的批准与过期状态显示，旧版五视图包继续按显式 `stale` 标记显示。已有记录但格式不支持预览的图片保留审核状态，并显示“此格式不支持图片预览”。仅当角色既没有可用的旧设定图，也没有锚点或派生视图的图片路径记录时，角色工作台才显示“尚未出图”。
 
 ## 约束与实现判断
@@ -97,7 +99,8 @@
 10. 历史项目仍可读取；其他短剧阶段、非短剧流程、场景图质量门与逐镜视频审批不退化。
 11. A C01 media request cannot serve a symlink resolving to a C02 image, while a legacy project-local media URL still works.
 12. A character with both an approved `sheetImage` and a pending new anchor sees both; the old sheet's preview/copy operation remains available.
-13. A view tied to an old anchor digest appears stale even without an explicit stale flag. A recorded but unsupported anchor format retains its status and explains the preview limitation; “尚未出图” appears only when no image record or old sheet exists.
+13. A view tied to an old anchor digest marks itself and its pack stale even without an explicit stale flag. Views tied to the current digest retain their status. A recorded anchor in an unsupported format retains its status and explains the preview limitation. “尚未出图” appears only when no image record or old sheet exists.
+14. Output paths in both image batch plans appear as text and trigger zero media requests. Separately bound sample media remains previewable.
 
 ## 留给实现者
 

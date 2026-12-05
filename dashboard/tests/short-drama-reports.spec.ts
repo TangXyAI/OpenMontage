@@ -353,6 +353,31 @@ test('绑定旧锚点的视图及图组显示为过期', async ({page}) => {
   }
 });
 
+test('五视图图组仅将绑定旧锚点的视图标为过期', async ({page}) => {
+  const staleRole = 'portrait_side';
+  const approvedPack = {
+    ...earlyPack, anchor_status:'approved', status:'approved', approved:true,
+    views:viewRoles.map(role => ({
+      ...imageProvenance, role, path:`${anchorDir}/${role}.png`, sha256:digest,
+      source_anchor_sha256:role===staleRole ? 'b'.repeat(64) : digest,
+    })),
+  };
+  await open(page, state('reference_assets', 'short_drama_reference_assets', {
+    ...referenceInventory, character_references:[approvedPack],
+  }));
+
+  const card = page.locator('[data-artifact="short_drama_reference_assets"] .reference-card');
+  await expect(card.getByText('锚点：已批准', {exact:true})).toBeVisible();
+  await expect(card.getByText('参考图组：已过期', {exact:true})).toBeVisible();
+  const views = card.locator('.reference-views');
+  const staleView = views.locator(':scope > div').filter({has:page.getByText(staleRole, {exact:true})});
+  await expect(staleView.getByText('已过期', {exact:true})).toBeVisible();
+  await expect(views.getByText('已过期', {exact:true})).toHaveCount(1);
+  for (const role of viewRoles) {
+    await expect(views.getByRole('img', {name:role, exact:true})).toBeVisible();
+  }
+});
+
 test('参考素材不为越界或外部图片路径创建预览', async ({page}) => {
   const unsafeRequests: string[] = [];
   page.on('request', request => {
@@ -529,6 +554,39 @@ test('素材阶段展示当前检查点绑定的批次计划，并提示不可�
   await expect(page.getByText('E01-C01',{exact:true})).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('sample_shot');
 });
+
+for (const [stage, artifactName, planName, sampleName, directory] of [
+  ['characters','short_drama_characters','character_image_batch_plan','character_anchor_sample',anchorDir],
+  ['reference_assets','short_drama_reference_assets','image_batch_plan','location_sheet_sample','assets/images/locations'],
+] as const) test(`${planName} 只显示计划路径并保留实际样图预览`, async ({page}) => {
+  const plannedPath = `${directory}/future-output.png`;
+  const samplePath = `${directory}/generated-sample.png`;
+  const fixture = state(stage, artifactName, stage==='characters' ? {characters:[]} : referenceInventory);
+  Object.assign(fixture.stages[0], {review_artifacts:{
+    [planName]:{items:[{output_path:plannedPath}]},
+    [sampleName]:{path:samplePath, status:'approved'},
+  }});
+  const plannedRequests: string[] = [];
+  page.on('request', request => {
+    const {pathname} = new URL(request.url());
+    if (/^\/(?:media|thumb)\/fixture\//.test(pathname) && pathname.endsWith(`/${plannedPath}`)) {
+      plannedRequests.push(request.url());
+    }
+  });
+  await open(page, fixture);
+
+  const plan = page.locator(`[data-artifact="${planName}"]`);
+  const destination = plan.getByText(plannedPath, {exact:true});
+  await expect(destination).toBeVisible();
+  await destination.scrollIntoViewIfNeeded();
+  const sample = page.locator(`[data-artifact="${sampleName}"]`).getByRole('img');
+  await expect(sample).toHaveAttribute('src', `/media/fixture/${samplePath}`);
+  await sample.scrollIntoViewIfNeeded();
+  await expect.poll(() => sample.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect.soft(plan.getByRole('img')).toHaveCount(0);
+  expect(plannedRequests).toEqual([]);
+});
+
 test('旧报告中缺失或异常的分集条目不会使页面崩溃',async({page})=>{
   await open(page,state('adaptation','short_drama_outline',{episodes:[null,{ep:1,synopsis:'可用内容'}],characters:[null],scenes:[]}));
   await expect(page.getByText('可用内容',{exact:true})).toBeVisible();

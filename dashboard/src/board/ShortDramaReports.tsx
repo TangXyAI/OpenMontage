@@ -113,10 +113,10 @@ function StoryboardOverview({value}:{value:Data}) {
   })}</tbody></table></div></section>;
 }
 
-function ReportSection({heading,keys,value,project,initialOpen=true}:{heading:string;keys:string[];value:Data;project:string;initialOpen?:boolean}) {
+function ReportSection({heading,keys,value,project,initialOpen=true,previewPath}:{heading:string;keys:string[];value:Data;project:string;initialOpen?:boolean;previewPath?:PreviewPath}) {
   const [open,setOpen]=useState(initialOpen);
   const fields=keys.filter(k=>value[k]!=null);
-  return <section className="drama-section"><div className="panel-title"><h4>{heading}</h4><Button variant="ghost" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?'收起':'展开'}{heading}</Button></div>{open&&(fields.length?fields.map(k=><Value key={k} name={k} value={value[k]} project={project}/>):<p className="muted">暂无相关数据。</p>)}</section>;
+  return <section className="drama-section"><div className="panel-title"><h4>{heading}</h4><Button variant="ghost" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?'收起':'展开'}{heading}</Button></div>{open&&(fields.length?fields.map(k=><Value key={k} name={k} value={value[k]} project={project} previewPath={previewPath}/>):<p className="muted">暂无相关数据。</p>)}</section>;
 }
 
 function ReportMasthead({kicker,label,title,code}:{kicker:string;label:string;title:string;code:string}) {
@@ -414,14 +414,15 @@ export function ShortDramaReport({name,value,project,images,context=EMPTY_CONTEX
   if (name==='quality_checks') return <details className="artifact drama-report quality-report" data-artifact={name}><summary><span><span className="section-kicker">短剧阶段报告</span><h3>质量门与统计</h3></span><ChevronDown size={18} aria-hidden="true"/></summary><div className="quality-report-content"><Value name="质量检查" value={value} project={project}/><p className="muted">质量门与统计以已记录的检查结果为准；缺少的结果需重新检查。</p></div></details>;
   const Specialized=specialized[name];
   if (Specialized) return <Specialized value={value} project={project} images={images} context={context} quality={quality} approved={approved} sourceFiles={sourceFiles}/>;
+  const previewPath=name==='image_batch_plan'||name==='character_image_batch_plan' ? ()=>null : undefined;
   const groups=sections[name]||[['阶段内容',Object.keys(value)]];
   const handled=new Set(groups.flatMap(([,keys])=>keys));
   const remaining=Object.keys(value).filter(k=>!handled.has(k));
   return <article className="artifact drama-report" data-artifact={name}>
     {name!=='short_drama_outline'&&<><span className="section-kicker">短剧阶段报告</span><h3>{titles[name]||label(name)}</h3></>}
     {name==='short_drama_storyboard'&&<StoryboardOverview value={value}/>}
-    {groups.map(([heading,keys])=><ReportSection key={heading} heading={heading} keys={name==='short_drama_outline'?keys.filter(key=>key!=='episodes'):keys} value={value} project={project} initialOpen={name!=='short_drama_outline'}/>)}
-    {!!remaining.length&&<ReportSection heading="其他记录" keys={remaining} value={value} project={project}/>}
+    {groups.map(([heading,keys])=><ReportSection key={heading} heading={heading} keys={name==='short_drama_outline'?keys.filter(key=>key!=='episodes'):keys} value={value} project={project} initialOpen={name!=='short_drama_outline'} previewPath={previewPath}/>)}
+    {!!remaining.length&&<ReportSection heading="其他记录" keys={remaining} value={value} project={project} previewPath={previewPath}/>}
     <p className="muted">质量门与统计以已记录的检查结果为准；缺少的结果需重新检查。</p>
   </article>;
 }
