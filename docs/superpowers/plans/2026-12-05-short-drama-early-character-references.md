@@ -1,0 +1,121 @@
+# Short Drama Early Character References Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Add an optional, approved anchor-first character-reference flow to the short-drama `characters` stage and reuse its approved images in later stages.
+
+**Architecture:** Keep `short_drama_characters` text-only and extend `short_drama_reference_assets` to carry the early character-image states and later scene images. The characters stage owns the image plan and anchor/derived-image approvals; `reference_assets` merges scene images into the same canonical inventory. Backlot remains read-only and displays the checkpoint-local state.
+
+**Tech Stack:** Python checkpoint and Backlot state, YAML pipeline manifests, JSON Schema, Node.js artifact validation, React/TypeScript Dashboard, pytest, Node test runner, Playwright.
+
+**Spec:** `docs/superpowers/specs/2026-12-05-short-drama-early-character-references-design.md`
+
+## Global Constraints
+
+- Early character images are optional; show the exact character list and budget before generation.
+- Approve the text character bible before opening the image subflow; approve the image plan before any image call.
+- A character anchor is a front full-body image; derived views wait until the anchor is approved.
+- A complete identity pack has one anchor plus the five required views, or six images per character.
+- Store character images under `projects/<project-id>/assets/images/characters/<character-id>/`; paths are project-relative and old versions are never overwritten.
+- Approve and record the character visual style during early planning; the later production proposal must preserve it.
+- The five identity views remain `portrait_front`, `portrait_side`, `full_body_front_headless`, `full_body_side_headless`, and `full_body_back_headed`.
+- `reference_assets` still requires one approved, hash-matching location image per art scene before staging.
+- Do not change the read-only behavior of Dashboard or the later staging, H3 route, shot, audio, or batch gates.
+
+## Review Focus
+
+- Empty image selection or explicit skip: no image tool call occurs, and the characters stage can continue. Pin in Task 2's pipeline-contract test.
+- Rejected or stale anchor: derived views and catalog registration remain blocked; only the affected anchor can be regenerated. Pin in Task 1's schema/validator cases and Task 2's workflow contract.
+- A production proposal changes the approved visual style: the old character images become stale and the same `style_selection` category/subject receives an appended decision. Pin in Task 2's decision-flow contract.
+- Partial references with `scene_images: []`: valid in the characters checkpoint but insufficient to complete `reference_assets` or enter staging. Pin in Task 1's schema and validator cases.
+- Path escapes or file hashes differ: reject downstream use, and do not expose an unsafe media path in Dashboard. Pin in Task 1's validator cases and Task 4's UI case.
+
+---
+
+### Task 1: Define Partial and Complete Reference-Asset Contracts
+
+**Files:**
+- Modify: `schemas/artifacts/short_drama_reference_assets.schema.json`
+- Modify: `skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs`
+- Create: `skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.test.mjs`
+- Create: `tests/contracts/test_short_drama_reference_assets.py`
+
+**Interfaces:**
+- Consumes: the existing `short_drama_art` scene list and `short_drama_reference_assets` artifact.
+- Produces: `validateReferenceAssets({ projectRoot, referenceAssets, art, characters, proposal, decisionLog }) -> { scene_count: number, approved_character_count: number, stale_character_ids: string[] }` in `validate-short-drama-artifacts.mjs`.
+- The schema keeps existing `anchor_path` and `anchor_sha256`; adds `anchor_status` (`planned`, `generated`, `approved`, `rejected`), `anchor_stale`, and `anchor_stale_reason`; and permits a `planned` record before a complete five-view pack exists. Anchor and derived-view records store the full source prompt, prompt/style SHA-256, summary, version, source tool, provider, and model. Each character pack also stores `source_character_sha256` and `visual_style_sha256`. A generated or approved pack still contains exactly the five existing view roles; a stale marker blocks use even if the earlier approval is retained for history.
+- New records carry the additional provenance fields; legacy full reference records remain valid and continue to satisfy their existing scene/view contract.
+- `short_drama_reference_assets.metadata.character_reference_style` stores the complete selected decision option object; each character stores its source-profile and style digests. The proposal carries the identical object at `proposal_packet.metadata.character_reference_style`.
+- The schema permits an empty `scene_images` array in an intermediate characters checkpoint. `validateReferenceAssets` is the stricter stage-boundary check: every art scene has exactly one approved image whose project-local file and SHA-256 match.
+
+- [ ] **Step 1: Add failing Python schema cases** for an empty-scene early artifact with a pending anchor, a complete five-view pack, invalid anchor field/status combinations, duplicate/unknown view roles, stale markers, and an incomplete approved pack.
+- [ ] **Step 2: Run `pytest tests/contracts/test_short_drama_reference_assets.py -q`** and confirm the new intermediate artifact and state cases fail under the current schema.
+- [ ] **Step 3: Add failing Node validator cases** for a missing scene image, an unapproved scene image, an escaping path, a hash mismatch, a changed character-profile hash, a changed style hash, a proposal/style-decision mismatch, and a valid approved inventory.
+- [ ] **Step 4: Run `node --test skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.test.mjs`** and confirm the cases fail because `validateReferenceAssets` is not implemented.
+- [ ] **Step 5: Extend the schema** to validate partial anchors and complete packs while preserving the current scene-image fields and backward compatibility for existing full reference artifacts.
+- [ ] **Step 6: Implement `validateReferenceAssets`** and add a `reference-assets` command accepting `--project-root`, `--art`, `--characters`, `--proposal`, `--decision-log`, and `--reference-assets`. It must validate scene completeness, project-local paths, file hashes, complete roles on approved packs, agreement between the latest style decision and proposal metadata, and stored character/style hashes against current inputs; return stale character IDs without treating them as usable references.
+- [ ] **Step 7: Run both focused commands** and confirm all schema and validator cases pass.
+- [ ] **Step 8: Commit** as `feat: support early short-drama character references`.
+
+### Task 2: Add the Approved Early-Generation Workflow
+
+**Files:**
+- Modify: `pipeline_defs/short-drama.yaml`
+- Modify: `skills/pipelines/short-drama/characters-director.md`
+- Modify: `skills/pipelines/short-drama/reference-assets-director.md`
+- Modify: `skills/pipelines/short-drama/assets-director.md`
+- Modify: `skills/pipelines/short-drama/proposal-director.md`
+- Modify: `skills/pipelines/short-drama/executive-producer.md`
+- Create: `tests/contracts/test_short_drama_early_character_references.py`
+
+**Interfaces:**
+- Consumes: Task 1's partial `short_drama_reference_assets` shape and `validateReferenceAssets` contract.
+- Produces: a `characters` stage that declares `short_drama_characters`, `short_drama_reference_assets`, and `decision_log`; its `character_image_batch_plan`, `character_anchor_sample`, and `character_reference_pack` sub-stages declare `image_selector` and human approval.
+- `reference_assets` accepts a prior `short_drama_reference_assets` artifact as optional input and merges scene images without replacing approved character records.
+- `assets-director.md` calls the reference validator against the current character bible, proposal, and approved style before any H3 submission; stale character refs block RefMod use and send the project back for review.
+- `proposal-director.md` carries the exact approved style object at `proposal_packet.metadata.character_reference_style`; a later change appends a `style_selection` decision with subject `Character reference visual style` and invalidates affected image records.
+- `characters-director.md` writes the selected style object and its digest to `short_drama_reference_assets.metadata.character_reference_style` and records the matching decision in the cumulative log.
+
+- [ ] **Step 1: Add failing workflow-contract assertions** that `characters` is still human-gated, explicit skip activates no image generation, derived views require an approved anchor, the style decision uses the exact category/subject, proposal metadata carries the same style object, `text_only` binds no identity RefMods, `identity_refmod` requires a complete approved pack, the stage emits the early reference artifact, and `assets` keeps its current approved inputs.
+- [ ] **Step 2: Run `pytest tests/contracts/test_short_drama_early_character_references.py -q`** and confirm the workflow-contract assertions fail.
+- [ ] **Step 3: Update the manifest** with the early image-plan, anchor-review, and pack-review gates; keep the existing stage order and later asset gates.
+- [ ] **Step 4: Update the stage directors** with text approval before image planning, capability preflight, exact image count/cost/style approval, sample-anchor approval, per-anchor approval before derivation, and project-relative versioned outputs.
+- [ ] **Step 5: Update governance, proposal, and assets instructions** with the scoped pre-proposal character-image exception, `text_only`/`identity_refmod` behavior, style carry-forward, rework behavior, decision-log revision rules, reference hash validation before H3, and the requirement to merge rather than replace early references.
+- [ ] **Step 6: Run `pytest tests/contracts/test_short_drama_early_character_references.py tests/contracts/test_pipeline_catalog.py -q`** and confirm the short-drama manifest and declared approval gates load as specified.
+- [ ] **Step 7: Commit** as `feat: gate early short-drama character image generation`.
+
+### Task 3: Preserve the Latest Project Reference Inventory
+
+**Files:**
+- Modify: `backlot/state.py`
+- Modify: `tests/backlot/test_state.py`
+
+**Interfaces:**
+- Consumes: checkpoints containing the partial characters-stage artifact and the later completed `reference_assets` artifact.
+- Produces: `_collect_artifacts(project_dir, checkpoints)` keeps artifact files authoritative; when falling back to checkpoint payloads, the latest checkpoint by `_mtime` wins for duplicate artifact names. Stage-local `stage.artifacts` snapshots remain unchanged.
+
+- [ ] **Step 1: Add a failing state case** with an early `characters` checkpoint containing one anchor and a later `reference_assets` checkpoint containing the merged scenes and character pack; assert project-level `state.artifacts.short_drama_reference_assets` is the later inventory while both stage entries retain their own snapshots.
+- [ ] **Step 2: Run `pytest tests/backlot/test_state.py -q`** and confirm the project-level artifact currently resolves to the earlier partial snapshot.
+- [ ] **Step 3: Update `_collect_artifacts`** to process checkpoint payloads in ascending `_mtime` order and replace duplicate checkpoint-derived artifact values with the latest value, without overwriting a canonical artifact file already read from `artifacts/`.
+- [ ] **Step 4: Run `pytest tests/backlot/test_state.py tests/backlot/test_short_drama_review_data.py -q`** and confirm latest-project and stage-local behavior both pass.
+- [ ] **Step 5: Commit** as `fix: prefer latest checkpoint artifact in Backlot state`.
+
+### Task 4: Show Early Character Images and Approval State in Dashboard
+
+**Files:**
+- Modify: `dashboard/src/board/ShortDramaReports.tsx`
+- Modify: `dashboard/tests/short-drama-reports.spec.ts`
+
+**Interfaces:**
+- Consumes: the checkpoint-local `short_drama_reference_assets` shown during `characters` and `reference_assets`.
+- Produces: the existing `ReferenceAssetsReport` with separate anchor and pack statuses, safe project-media previews, and the visual-style metadata; no generation or approval controls.
+
+- [ ] **Step 1: Add a failing UI case** opening the `characters` stage with a pending anchor, then assert the anchor image and “待审” state are visible while no derived views are shown as approved.
+- [ ] **Step 2: Add a failing UI case** for an approved full pack and a stale anchor; assert the five view roles, approval state, and stale notice are accurately displayed.
+- [ ] **Step 3: Add a failing UI case** with an escaping image path and assert Dashboard renders no external or out-of-project image.
+- [ ] **Step 4: Run `npm run test:ui -- tests/short-drama-reports.spec.ts`** from `dashboard/` and confirm the new states are not displayed correctly.
+- [ ] **Step 5: Update `ReferenceAssetsReport`** to render early anchor status, pack status, style/provenance, and existing five-view previews. Keep all image paths behind `pathIsSafe` and `mediaURL`.
+- [ ] **Step 6: Run `npm run test:ui -- tests/short-drama-reports.spec.ts`** and confirm all new cases and existing reference-asset reports pass.
+- [ ] **Step 7: Run `npm run build`** from `dashboard/` and confirm the TypeScript/Vite build succeeds.
+- [ ] **Step 8: Commit** as `feat: display early character references in short-drama reports`.
+
