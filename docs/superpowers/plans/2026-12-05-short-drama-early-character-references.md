@@ -160,9 +160,8 @@
 - For a new pack, `ReferenceAssetsReport` treats a view as stale when its `source_anchor_sha256` differs from the current `anchor_sha256`, even without an explicit `stale` flag. Legacy packs continue to use explicit stale markers.
 - A recorded anchor with an unsupported preview extension retains its approval status and displays an unavailable-preview reason. “尚未出图” is reserved for a character with neither a usable legacy sheet nor any recorded anchor/view image.
 
-- [ ] **Step 1: Add failing Playwright cases** for an approved pack whose five view hashes refer to an old anchor, a pending `.avif` anchor with no sheet, and a character with no sheet and no recorded reference. Assert the first is stale, the second keeps “待审” with a preview explanation and no “尚未出图”, and the third still says “尚未出图”.
-- [ ] **Step 2: Run `Remove-Item Env:NO_COLOR,Env:FORCE_COLOR -ErrorAction SilentlyContinue; npm run test:ui -- tests/short-drama-reports.spec.ts`** from `dashboard/` and confirm the new cases fail.
-- [ ] **Step 3: Update the report and workbench status calculation** to infer pack/view staleness from anchor digests for new provenance records and distinguish missing images from recorded images with unsupported preview formats.
-- [ ] **Step 4: Re-run the focused Playwright suite and `npm run build`** from `dashboard/`.
-- [ ] **Step 5: Commit** as `fix: surface stale anchors and unsupported previews`.
-
+- [x] **Step 1: Add failing Playwright cases** for an approved pack whose five view hashes refer to an old anchor, a pending `.avif` anchor with no sheet, and a character with no sheet and no recorded reference. Assert the first is stale, the second keeps “待审” with a preview explanation and no “尚未出图”, and the third still says “尚未出图”.
+- [x] **Step 2: Run `Remove-Item Env:NO_COLOR,Env:FORCE_COLOR -ErrorAction SilentlyContinue; npm run test:ui -- tests/short-drama-reports.spec.ts`** from `dashboard/` and confirm the new cases fail.
+- [x] **Step 3: Update the report and workbench status calculation** to infer pack/view staleness from anchor digests for new provenance records and distinguish missing images from recorded images with unsupported preview formats.
+- [x] **Step 4: Re-run the focused Playwright suite and `npm run build`** from `dashboard/`.
+- [x] **Step 5: Commit** as `fix: surface stale anchors and unsupported previews`.
