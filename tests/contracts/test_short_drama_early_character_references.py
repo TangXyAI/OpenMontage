@@ -175,6 +175,18 @@ def test_legacy_identity_without_shot_bindings_recovers_approved_packs_from_cut_
     assert "block before H3" in identity
 
 
+def test_legacy_identity_requires_both_cast_packs_when_only_one_was_deferred():
+    identity = director("assets-director").split("## Character Identity Bindings\n", 1)[1]
+    identity = identity.split("## RefMods and Per-Shot Video\n", 1)[0]
+    fallback = next(line for line in identity.splitlines() if "no existing character bindings" in line)
+    assert "full `cut.characters` list, excluding `VO`" in fallback
+    assert "Image batch membership cannot narrow the required IDs" in fallback
+    deferred_example = next((line for line in identity.splitlines() if "deferred image batch" in line), "")
+    assert "a cut with `C01` and `C02` requires both packs" in deferred_example
+    assert "lists only `C02`" in deferred_example
+    assert "block before H3 if `C01` lacks a valid approved pack" in deferred_example
+
+
 def test_assets_keeps_approved_inputs_and_gates_and_binds_only_the_chosen_strategy(manifest):
     assets = stage(manifest, "assets")
     assert set(assets["required_artifacts_in"]) == {
