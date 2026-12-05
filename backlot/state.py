@@ -337,10 +337,11 @@ def _collect_artifacts(project_dir: Path, checkpoints: dict[str, dict]) -> dict[
         data = _read_json(project_dir / "decision_log.json")
         if data is not None:
             artifacts["decision_log"] = data
-    # Backfill from checkpoint-embedded artifacts.
-    for cp in checkpoints.values():
+    # Keep file-backed artifacts authoritative and let newer checkpoints replace older snapshots.
+    file_artifact_names = set(artifacts)
+    for cp in sorted(checkpoints.values(), key=lambda c: c.get("_mtime", 0)):
         for name, value in (cp.get("artifacts") or {}).items():
-            if name not in artifacts:
+            if name not in file_artifact_names:
                 resolved = _resolve_artifact(project_dir, value)
                 if resolved is not None:
                     artifacts[name] = resolved

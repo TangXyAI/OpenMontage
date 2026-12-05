@@ -1,6 +1,7 @@
 """Unit tests for Backlot BoardState derivation (backlot/state.py)."""
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -52,6 +53,40 @@ SCRIPT = {
 
 
 class TestBoardState:
+    @pytest.mark.parametrize("latest_stage", ["characters", "reference_assets"])
+    def test_project_reference_inventory_uses_latest_checkpoint(self, projects_root, latest_stage):
+        p = _make_project(projects_root, "drama")
+        _write(p / "project.json", {"pipeline_type": "short-drama"})
+        artifact_name = "short_drama_reference_assets"
+        anchor = {
+            "character_id": "C01",
+            "anchor_path": "assets/images/characters/C01/anchor.png",
+        }
+        inventories = {
+            "characters": {"version": "1.0", "scene_images": [], "character_references": [anchor]},
+            "reference_assets": {
+                "version": "1.0",
+                "scene_images": [{"scene_id": "S01", "path": "assets/images/scenes/S01.png"}],
+                "character_references": [{
+                    **anchor,
+                    "views": [{"role": role, "path": f"assets/images/characters/C01/{role}.png"}
+                              for role in ("portrait_front", "portrait_side", "full_body_front_headless",
+                                           "full_body_side_headless", "full_body_back_headed")],
+                }],
+            },
+        }
+        for stage, inventory in inventories.items():
+            checkpoint = p / f"checkpoint_{stage}.json"
+            _write(checkpoint, {"status": "completed", "artifacts": {artifact_name: inventory}})
+            mtime = 1_800_000_060 if stage == latest_stage else 1_800_000_000
+            os.utime(checkpoint, (mtime, mtime))
+
+        state = load_board_state(p)
+        stages = {stage["name"]: stage for stage in state["stages"]}
+        assert stages["characters"]["artifacts"][artifact_name] == inventories["characters"]
+        assert stages["reference_assets"]["artifacts"][artifact_name] == inventories["reference_assets"]
+        assert state["artifacts"][artifact_name] == inventories[latest_stage]
+
     def test_stage_artifacts_remain_scoped_to_their_checkpoint(self, projects_root):
         p = _make_project(projects_root, "scoped")
         _write(p / "project.json", {"pipeline_type": "short-drama"})
@@ -83,10 +118,11 @@ class TestBoardState:
         _write(p / "checkpoint_script.json", {
             "version": "1.0", "project_id": "film", "pipeline_type": "cinematic",
             "stage": "script", "status": "completed", "timestamp": "2026-01-01T01:00:00Z",
-            "human_approved": True, "artifacts": {},
+            "human_approved": True, "artifacts": {"script": {"title": "Checkpoint script"}},
         })
 
         s = load_board_state(p)
+        assert s["artifacts"]["script"] == SCRIPT
         assert s["title"] == "My Film"
         assert s["pipeline"]["pipeline_type"] == "cinematic"
         assert s["pipeline"]["known"] is True
@@ -171,7 +207,6 @@ class TestLibrary:
         old = _make_project(projects_root, "old-film")
         _write(old / "checkpoint_script.json", {"stage": "script", "status": "completed"})
         # backdate everything in old-film
-        import os
         past = time.time() - 60 * 60 * 24 * 30
         for f in old.rglob("*"):
             if f.is_file():
