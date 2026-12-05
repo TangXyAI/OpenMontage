@@ -165,3 +165,21 @@
 - [x] **Step 3: Update the report and workbench status calculation** to infer pack/view staleness from anchor digests for new provenance records and distinguish missing images from recorded images with unsupported preview formats.
 - [x] **Step 4: Re-run the focused Playwright suite and `npm run build`** from `dashboard/`.
 - [x] **Step 5: Commit** as `fix: surface stale anchors and unsupported previews`.
+
+### Task 7: Keep Planned Output Paths Text-Only
+
+**Files:**
+- Modify: `dashboard/src/board/ShortDramaReports.tsx`
+- Modify: `dashboard/tests/short-drama-reports.spec.ts`
+- Modify: `docs/superpowers/specs/2026-12-05-short-drama-early-character-references-design.md`
+
+**Interfaces:**
+- Planned `image_batch_plan` and `character_image_batch_plan` output paths render as text and never call `Media`; separately bound generated samples and approved reference records continue to preview through their safe media paths.
+- An approved new pack shows its aggregate stale state when any view's anchor digest is old, and marks only the mismatched view stale.
+
+- [x] **Step 1: Add a failing UI case** with `character_image_batch_plan` containing a future `.png` output path; assert the path is readable text, no media request or image preview is created for it, and a separately bound sample remains previewable.
+- [x] **Step 2: Add a mixed-digest regression case** for an approved pack where one view uses the old anchor digest; assert the pack is stale, that one view is marked stale, and the other four keep their current status. If this already passes before the batch-plan fix, record it as existing behavior and do not change production code for it.
+- [x] **Step 3: Run `Remove-Item Env:NO_COLOR,Env:FORCE_COLOR -ErrorAction SilentlyContinue; npm run test:ui -- tests/short-drama-reports.spec.ts`** from `dashboard/` and confirm both new cases fail.
+- [x] **Step 4: Update the report's batch-plan rendering** to suppress media preview for planned destination paths while preserving actual sample previews; add the mixed-digest test coverage.
+- [x] **Step 5: Re-run the focused Playwright suite and `npm run build`** from `dashboard/`.
+- [x] **Step 6: Commit** as `fix: avoid previewing planned character image paths`.
