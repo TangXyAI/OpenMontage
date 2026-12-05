@@ -53,6 +53,23 @@ SCRIPT = {
 
 
 class TestBoardState:
+    def test_canonical_reference_inventory_wins_over_partial_checkpoint_snapshots(self, projects_root):
+        project = _make_project(projects_root, "drama")
+        _write(project / "project.json", {"pipeline_type": "short-drama"})
+        name = "short_drama_reference_assets"
+        early = {"scene_images": [], "character_references": [{"character_id": "C01"}]}
+        partial = {**early, "scene_images": [{"scene_id": "S01"}]}
+        complete = {**early, "scene_images": [{"scene_id": "S01"}, {"scene_id": "S02"}]}
+        _write(project / "artifacts" / f"{name}.json", complete)
+        for stage, inventory in [("characters", early), ("reference_assets", partial)]:
+            _write(project / f"checkpoint_{stage}.json", {"status": "in_progress", "artifacts": {name: inventory}})
+
+        state = load_board_state(project)
+        snapshots = {stage["name"]: stage["artifacts"] for stage in state["stages"]}
+        assert snapshots["characters"][name] == early
+        assert snapshots["reference_assets"][name] == partial
+        assert state["artifacts"][name] == complete
+
     @pytest.mark.parametrize("latest_stage", ["characters", "reference_assets"])
     def test_project_reference_inventory_uses_latest_checkpoint(self, projects_root, latest_stage):
         p = _make_project(projects_root, "drama")

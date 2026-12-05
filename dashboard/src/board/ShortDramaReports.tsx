@@ -7,6 +7,7 @@ import { Characters } from './Characters';
 import { Staging } from './Staging';
 import { OutlineReport } from './OutlineReport';
 import { semanticVerdict } from '../../../skills/short-drama/upstream/semantic-review.mjs';
+import { hasEarlyProvenance } from '../../../skills/pipelines/short-drama/scripts/character-reference-provenance.mjs';
 
 type Data = Record<string, any>;
 const EMPTY_CONTEXT:Data = {};
@@ -83,20 +84,22 @@ function scalarDisplay(name:string,value:unknown):string {
   if(name==='approved'&&typeof value==='boolean')return value?'已批准':'未批准';
   return String(value);
 }
-function ScalarValue({name,value,project}:{name:string;value:unknown;project:string}) {
-  return <div className="drama-field"><span className="section-kicker">{label(name)}</span><p>{scalarDisplay(name,value)}</p>{typeof value==='string' && <Media key={value} path={value} project={project}/>}{typeof value==='string'&&['prompt','promptLocal','negativePrompt','sheet'].includes(name)&&<CopyText text={value} label="复制提示词"/>}</div>;
+type PreviewPath = (value:string, name:string)=>string|null;
+function ScalarValue({name,value,project,previewPath}:{name:string;value:unknown;project:string;previewPath?:PreviewPath}) {
+  const path = typeof value==='string' ? (previewPath ? previewPath(value,name) : value) : null;
+  return <div className="drama-field"><span className="section-kicker">{label(name)}</span><p>{scalarDisplay(name,value)}</p>{path && <Media key={path} path={path} project={project}/>}{typeof value==='string'&&['prompt','promptLocal','negativePrompt','sheet'].includes(name)&&<CopyText text={value} label="复制提示词"/>}</div>;
 }
-function Value({name,value,project,depth=0}:{name:string;value:unknown;project:string;depth?:number}) {
+function Value({name,value,project,depth=0,previewPath}:{name:string;value:unknown;project:string;depth?:number;previewPath?:PreviewPath}) {
   if (value==null || value==='') return null;
-  if (typeof value!=='object') return <ScalarValue name={name} value={value} project={project}/>;
-  if (list(value)) return <section className="drama-group"><h4>{label(name)} <span className="muted">{value.length}</span></h4>{value.length ? keyed(value).map(({item,key},i)=><Value key={key} name={`${label(name)} ${i+1}`} value={item} project={project} depth={depth+1}/>) : <p className="muted">暂无内容</p>}</section>;
+  if (typeof value!=='object') return <ScalarValue name={name} value={value} project={project} previewPath={previewPath}/>;
+  if (list(value)) return <section className="drama-group"><h4>{label(name)} <span className="muted">{value.length}</span></h4>{value.length ? keyed(value).map(({item,key},i)=><Value key={key} name={`${label(name)} ${i+1}`} value={item} project={project} depth={depth+1} previewPath={previewPath}/>) : <p className="muted">暂无内容</p>}</section>;
   const entries=Object.entries(value as Data);
-  return <section className={depth ? 'drama-record' : 'drama-content'}>{depth>0 && <h4>{label(name)}</h4>}{entries.length ? entries.map(([key,v])=><Value key={key} name={key} value={v} project={project} depth={depth+1}/>) : <p className="muted">暂无内容</p>}</section>;
+  return <section className={depth ? 'drama-record' : 'drama-content'}>{depth>0 && <h4>{label(name)}</h4>}{entries.length ? entries.map(([key,v])=><Value key={key} name={key} value={v} project={project} depth={depth+1} previewPath={previewPath}/>) : <p className="muted">暂无内容</p>}</section>;
 }
 
-export function ExpandableValue({title,name,value,project,className}:{title:string;name:string;value:unknown;project:string;className?:string}) {
+export function ExpandableValue({title,name,value,project,className,previewPath}:{title:string;name:string;value:unknown;project:string;className?:string;previewPath?:PreviewPath}) {
   const [open,setOpen]=useState(false);
-  return <details className={className} onToggle={event=>setOpen(event.currentTarget.open)}><summary>{title}</summary>{open&&<Value name={name} value={value} project={project}/>}</details>;
+  return <details className={className} onToggle={event=>setOpen(event.currentTarget.open)}><summary>{title}</summary>{open&&<Value name={name} value={value} project={project} previewPath={previewPath}/>}</details>;
 }
 
 function StoryboardOverview({value}:{value:Data}) {
@@ -240,17 +243,42 @@ function ArtReport({value,project,quality}:{value:Data;project:string;quality?:D
 const characterImageStatus = (status:string) => status==='generated' ? '待审' : statuses[status]||status||'待确认';
 const referenceStatus = (item:Data) => item.approved===true?'已批准':statuses[item.status]||item.status||'待确认';
 
-function ReferenceViewPreview({path,project,role}:{path:unknown;project:string;role?:string}) {
+function referenceImagePath(path:unknown, characterId?:string):string|null {
+  if (typeof path!=='string' || !path.trim() || path.includes(':')) return null;
+  const normalized=path.replaceAll('\\','/');
+  if (normalized.startsWith('/')) return null;
+  const segments=normalized.split('/');
+  if (characterId!==undefined) {
+    if (!/^C\d{2}$/.test(characterId) || !normalized.startsWith(`assets/images/characters/${characterId}/`) ||
+        segments.includes('.') || segments.includes('..')) return null;
+  }
+  const parts:string[]=[];
+  for (const segment of segments) {
+    if (!segment || segment==='.') continue;
+    if (segment==='..') {
+      if (!parts.length) return null;
+      parts.pop();
+    } else parts.push(segment);
+  }
+  const result=parts.join('/');
+  return pathIsSafe(result) ? result : null;
+}
+
+function ReferenceViewPreview({path,project,role,characterId}:{path:unknown;project:string;role?:string;characterId?:string}) {
   if (typeof path!=='string'||!path) return <small>缺少图片路径</small>;
-  if (!pathIsSafe(path)) return <small>图片路径不在项目内</small>;
-  if (!imagePreviewExtension.test(path)) return <small>此格式不支持图片预览</small>;
-  return <Media key={path} path={path} project={project} alt={role}/>;
+  const resolved=referenceImagePath(path,characterId);
+  if (!resolved) return <small>{characterId && referenceImagePath(path) ? '图片路径不符合角色目录要求' : '图片路径不在项目内'}</small>;
+  if (!imagePreviewExtension.test(resolved)) return <small>此格式不支持图片预览</small>;
+  return <Media key={resolved} path={resolved} project={project} alt={role}/>;
 }
 
 function CharacterReferenceCard({item,name,project}:{item:Data;name:string;project:string}) {
   const views=records(item.views);
   const hasAnchorStatus=typeof item.anchor_status==='string';
-  const anchorPath=pathIsSafe(item.anchor_path)?item.anchor_path:null;
+  const characterId=hasEarlyProvenance(item,views) ? String(item.character_id??'') : undefined;
+  const detailPreviewPath:PreviewPath=(value,field)=>['anchor_path','path'].includes(field) && imagePreviewExtension.test(value)
+    ? referenceImagePath(value,characterId) : null;
+  const anchorPath=detailPreviewPath(item.anchor_path,'anchor_path');
   const anchorStale=item.anchor_stale===true;
   const packStale=item.stale===true || anchorStale || views.some(view=>view.stale===true);
   const anchorStatus=anchorStale?'已过期':characterImageStatus(item.anchor_status);
@@ -270,14 +298,14 @@ function CharacterReferenceCard({item,name,project}:{item:Data;name:string;proje
       {item.stale===true&&typeof item.stale_reason==='string'&&<p>{item.stale_reason}</p>}
       {hasAnchorStatus&&<p>锚点：{anchorStatus}</p>}
       {anchorStale&&typeof item.anchor_stale_reason==='string'&&<p>{item.anchor_stale_reason}</p>}
-      {(hasAnchorStatus||anchorPath)&&<div className="reference-image [&>.drama-media]:object-contain!">
+      {(hasAnchorStatus||item.anchor_path)&&<div className="reference-image [&>.drama-media]:object-contain!">
         {anchorPath?<Media key={anchorPath} path={anchorPath} project={project} alt={`${name}锚点图`}/>:<div className="reference-placeholder">暂无可用锚点图</div>}
       </div>}
       {typeof item.anchor_summary==='string'&&<p>{item.anchor_summary}</p>}
       {anchorSource&&<p>生成来源：{anchorSource}</p>}
       {views.length>0&&<div className="reference-views">
         {views.map(view=><div key={view.role||view.path}>
-          <ReferenceViewPreview path={view.path} project={project} role={view.role}/>
+          <ReferenceViewPreview path={view.path} project={project} role={view.role} characterId={characterId}/>
           <small>{view.role}</small>
           {view.stale===true&&<>
             <small className="reference-unapproved">已过期</small>
@@ -285,7 +313,7 @@ function CharacterReferenceCard({item,name,project}:{item:Data;name:string;proje
           </>}
         </div>)}
       </div>}
-      <ExpandableValue title="查看参考细节" name="角色参考" value={item} project={project}/>
+      <ExpandableValue title="查看参考细节" name="角色参考" value={item} project={project} previewPath={detailPreviewPath}/>
     </div>
   </article>;
 }
@@ -345,7 +373,13 @@ function RenderReport({value,project,quality}:{value:Data;project:string;quality
 }
 
 type SpecializedProps={value:Data;project:string;images:Data;context:Data;quality?:Data;approved?:boolean;sourceFiles?:Data[]};
-function CastReport({value,project,images}:SpecializedProps){return <Characters cast={value} project={project} images={images}/>;}
+function CastReport({value,project,images,context}:SpecializedProps) {
+  const references=records(context.short_drama_reference_assets?.character_references);
+  return <Characters cast={value} project={project} images={images} renderReference={character=>{
+    const reference=references.find(row=>typeof character.id==='string' && row.character_id===character.id);
+    return reference ? <CharacterReferenceCard key={character.id} item={reference} name={character.name} project={project}/> : null;
+  }}/>;
+}
 const specialized:Record<string,ComponentType<SpecializedProps>>={
   short_drama_characters:CastReport, short_drama_staging:Staging, brief:BriefReport,
   short_drama_script:ScreenplayReport, short_drama_storyboard:StoryboardReport, short_drama_art:ArtReport,

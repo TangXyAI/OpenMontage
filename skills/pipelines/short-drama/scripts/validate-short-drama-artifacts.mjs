@@ -5,6 +5,7 @@ import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderHtml } from "../../../short-drama/upstream/novel-staging/scripts/novel-staging.mjs";
+import { EARLY_PACK_DIGESTS, hasEarlyProvenance, IMAGE_PROVENANCE, isSha256 } from "./character-reference-provenance.mjs";
 
 function fail(message) { throw new Error(message); }
 function assert(condition, message) { if (!condition) fail(message); }
@@ -13,29 +14,7 @@ function samePath(a, b) { return String(a).replaceAll("\\", "/") === String(b).r
 const CHARACTER_VIEW_ROLES = [
   "portrait_front", "portrait_side", "full_body_front_headless", "full_body_side_headless", "full_body_back_headed",
 ];
-const EARLY_PACK_DIGESTS = ["source_character_sha256", "visual_style_sha256"];
-const EARLY_PACK_MARKERS = [...EARLY_PACK_DIGESTS, "anchor_status", "anchor_stale", "anchor_stale_reason"];
 const ANCHOR_STATUSES = ["planned", "generated", "approved", "rejected"];
-
-function isNonemptyString(value) {
-  return typeof value === "string" && value.length > 0;
-}
-
-function isSha256(value) {
-  return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
-}
-
-const IMAGE_PROVENANCE = {
-  source_prompt: isNonemptyString,
-  source_prompt_sha256: isSha256,
-  visual_style_sha256: isSha256,
-  summary: isNonemptyString,
-  version: (value) => isNonemptyString(value) || (Number.isInteger(value) && value > 0),
-  source_tool: isNonemptyString,
-  provider: isNonemptyString,
-  model: isNonemptyString,
-};
-const IMAGE_PROVENANCE_FIELDS = Object.keys(IMAGE_PROVENANCE);
 
 async function readJson(file) {
   return JSON.parse(await readFile(path.resolve(file), "utf8"));
@@ -148,17 +127,11 @@ function currentCharacterStyle(proposal, decisionLog) {
   ));
   const proposalStyle = proposal.metadata?.character_reference_style;
   if (!decision && proposalStyle === undefined) return undefined;
+  assert(decision?.user_approved === true, "The latest style decision must be explicitly approved.");
   const style = decision?.style_details;
   assert(style && typeof style === "object" && !Array.isArray(style), "Character reference style requires a latest style decision with style_details.");
   assert(canonicalJson(proposalStyle) === canonicalJson(style), "Proposal character reference style differs from the latest style decision.");
   return style;
-}
-
-function hasEarlyProvenance(record, views) {
-  return EARLY_PACK_MARKERS.some((field) => Object.hasOwn(record, field)) ||
-    IMAGE_PROVENANCE_FIELDS.some((field) => Object.hasOwn(record, `anchor_${field}`)) ||
-    Object.keys(record).some((field) => /^anchor_(?:.*_)?prompt/.test(field)) ||
-    views.some((view) => IMAGE_PROVENANCE_FIELDS.some((field) => Object.hasOwn(view, field)));
 }
 
 function requireImageProvenance(image, label, prefix = "") {
@@ -186,7 +159,10 @@ function requireEarlyProvenance(record, views, approved) {
   }
   if (views.length) {
     assert(record.anchor_status === "approved", `${label} needs an approved anchor before recording derived views.`);
-    for (const view of views) requireImageProvenance(view, `${label} ${view.role}`);
+    for (const view of views) {
+      requireImageProvenance(view, `${label} ${view.role}`);
+      assert(isSha256(view.source_anchor_sha256), `${label} ${view.role} requires a valid source_anchor_sha256 digest.`);
+    }
   }
 }
 
@@ -202,13 +178,14 @@ function hasOutdatedProvenance(record, views, profile, styleHash, inventoryStyle
   if (!profile || record.source_character_sha256 !== sha256(canonicalJson(profile))) return true;
   if (!styleHash || styleHash !== inventoryStyleHash || record.visual_style_sha256 !== styleHash) return true;
   if (record.anchor_visual_style_sha256 !== styleHash || !matchesPrompt(record.anchor_source_prompt, record.anchor_source_prompt_sha256)) return true;
-  return views.some((view) => view.visual_style_sha256 !== styleHash || !matchesPrompt(view.source_prompt, view.source_prompt_sha256));
+  return views.some((view) => view.source_anchor_sha256 !== record.anchor_sha256 ||
+    view.visual_style_sha256 !== styleHash || !matchesPrompt(view.source_prompt, view.source_prompt_sha256));
 }
 
 async function resolveCharacterImages(projectRoot, record, views, directory) {
   const id = record.character_id;
   const images = views.map(({ path: imagePath, sha256, role }) => ({
-    path: imagePath, sha256, label: `Character reference ${id} ${role}`,
+    role, path: imagePath, sha256, label: `Character reference ${id} ${role}`,
   }));
   if (directory ? record.anchor_path !== undefined : record.anchor_path) {
     images.unshift({
@@ -225,7 +202,7 @@ async function resolveCharacterImages(projectRoot, record, views, directory) {
 }
 
 export async function validateReferenceAssets({ projectRoot, referenceAssets, art, characters, proposal, decisionLog }) {
-  assert(Array.isArray(art.scenes), "Art has no scene inventory.");
+  assert(Array.isArray(art.scenes) && art.scenes.length > 0, "Art has no scene inventory.");
   assert(Array.isArray(referenceAssets.scene_images), "Reference assets have no scene image inventory.");
   const approvedByScene = approvedScenesById(referenceAssets.scene_images);
   const sceneIds = new Set();
@@ -260,17 +237,19 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
         `Approved character reference ${id} must contain all five distinct view roles.`);
     }
     if (bound) requireEarlyProvenance(record, views, approved);
-    const boundImages = bound ? await resolveCharacterImages(projectRoot, record, views, `assets/images/characters/${id}`) : undefined;
-    if (boundImages && approved) {
-      const paths = new Set(boundImages.map((image) => image.file));
-      assert(paths.size === 6, `Approved character reference ${id} must have six distinct image paths.`);
+    const directory = bound ? `assets/images/characters/${id}` : undefined;
+    const images = bound || approved ? await resolveCharacterImages(projectRoot, record, views, directory) : [];
+    if (approved) {
+      const requiredImages = bound ? images : images.filter((image) => image.role);
+      const paths = new Set(requiredImages.map((image) => image.file));
+      const requiredPaths = bound ? "six distinct image paths" : "five distinct view paths";
+      assert(paths.size === requiredImages.length, `Approved character reference ${id} must have ${requiredPaths}.`);
     }
     if (hasStaleMarker(record, views) || (bound && hasOutdatedProvenance(record, views, profiles.get(id), styleHash, inventoryStyleHash))) {
       staleCharacterIds.push(id);
       continue;
     }
     if (!approved) continue;
-    const images = boundImages ?? await resolveCharacterImages(projectRoot, record, views);
     for (const image of images) {
       if (!image.legacyUnhashedAnchor) await verifyReferenceHash(image.file, image.sha256, image.label);
     }

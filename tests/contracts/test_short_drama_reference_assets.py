@@ -59,6 +59,7 @@ def _approve_artifact(artifact):
             "role": role,
             "path": f"assets/images/characters/C01/v1/{role}.png",
             "sha256": "e" * 64,
+            "source_anchor_sha256": "d" * 64,
             **_provenance(),
         } for role in VIEW_ROLES],
     )
@@ -101,7 +102,21 @@ def test_inventory_accepts_complete_approved_pack_with_matching_file_digests():
     artifact = _early_artifact()
     character = _approve_artifact(artifact)
     character["anchor_sha256"] = character["views"][0]["sha256"]
+    for view in character["views"]:
+        view["source_anchor_sha256"] = character["anchor_sha256"]
     _validate(artifact)
+
+
+@pytest.mark.parametrize("source_digest", [None, "invalid"])
+def test_new_view_requires_source_anchor_digest(source_digest):
+    artifact = _early_artifact()
+    view = _approve_artifact(artifact)["views"][0]
+    if source_digest is None:
+        del view["source_anchor_sha256"]
+    else:
+        view["source_anchor_sha256"] = source_digest
+    with pytest.raises(jsonschema.ValidationError, match="source_anchor_sha256|invalid"):
+        _validate(artifact)
 
 
 @pytest.mark.parametrize("fields", [
@@ -251,6 +266,7 @@ def test_inventory_preserves_legacy_complete_pack_and_scene_fields():
     ("view", "visual_style_sha256", "b" * 64),
     ("view", "version", 1),
     ("view", "source_tool", "image_selector"),
+    ("view", "source_anchor_sha256", "d" * 64),
 ])
 def test_inventory_rejects_partial_early_provenance_on_legacy_shape(level, field, value):
     artifact = _legacy_artifact()

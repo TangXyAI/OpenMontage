@@ -315,6 +315,7 @@ ARTIFACT_FILES = {
     "proposal_packet": "proposal_packet.json",
     "script": "script.json",
     "scene_plan": "scene_plan.json",
+    "short_drama_reference_assets": "short_drama_reference_assets.json",
     "asset_manifest": "asset_manifest.json",
     "edit_decisions": "edit_decisions.json",
     "render_report": "render_report.json",

@@ -169,10 +169,87 @@ test('人物设定展示本阶段的待审锚点图、视觉风格和生成来�
   await expect(report.getByRole('button', {name:/批准|生成/})).toHaveCount(0);
 });
 
+test('角色工作台随选择展示本阶段对应角色的锚点和审核状态', async ({page}) => {
+  const cast = {characters: [{id:'C01', name:'林夏'}, {id:'C02', name:'顾舟'}, {id:'C03', name:'李安'}]};
+  const fixture = state('characters', 'short_drama_characters', cast);
+  const secondAnchor = 'assets/images/characters/C02/v2/anchor.png';
+  fixture.stages[0].produces.push('short_drama_reference_assets');
+  fixture.stages[0].artifacts.short_drama_reference_assets = {
+    ...referenceInventory, character_references: [
+      {...earlyPack, character_id:'C02', anchor_status:'approved', anchor_path:secondAnchor},
+      earlyPack,
+    ],
+  };
+  fixture.artifacts.short_drama_reference_assets = {...referenceInventory, character_references:[]};
+  await open(page, fixture);
+  const workbench = page.locator('.characters');
+  await expect(workbench.getByRole('img')).toHaveAttribute('src', '/media/fixture/' + earlyPack.anchor_path);
+  await expect(workbench.getByText('锚点：待审', {exact:true})).toBeVisible();
+  await expect(workbench.getByText('尚未出图', {exact:true})).toHaveCount(0);
+  await workbench.getByRole('button', {name:'顾舟'}).click();
+  await expect(workbench.getByRole('img')).toHaveAttribute('src', '/media/fixture/' + secondAnchor);
+  await expect(workbench.getByText('锚点：已批准', {exact:true})).toBeVisible();
+  await expect(workbench.getByText('锚点：待审', {exact:true})).toHaveCount(0);
+  await workbench.getByRole('button', {name:'李安'}).click();
+  await expect(workbench.getByRole('img')).toHaveCount(0);
+  await expect(workbench.getByText('尚未出图', {exact:true})).toBeVisible();
+});
+
+test('角色预览和展开详情只加载本角色目录内无点路径段的新版图像', async ({page}) => {
+  const wrongPaths = [
+    'assets/images/characters/C02/other-anchor.png',
+    anchorDir + '/./dot-view.png',
+    anchorDir + '/../v1/parent-view.png',
+    'assets/images/other-view.png',
+  ];
+  const inventory = {
+    ...referenceInventory,
+    character_references: [{
+      character_id:'C01', anchor_path:wrongPaths[0],
+      views:wrongPaths.slice(1).map((path,i)=>({role:viewRoles[i], path, source_anchor_sha256:digest})),
+    }],
+  };
+  const requests:string[] = [];
+  page.on('request', request=>{if (/\/(?:media|thumb)\/fixture\//.test(request.url())) requests.push(request.url());});
+  await open(page, state('reference_assets', 'short_drama_reference_assets', inventory));
+  const card = page.locator('.reference-card');
+  await expect(card).toBeVisible();
+  await expect(card.locator('img')).toHaveCount(0);
+  await card.getByText('查看参考细节').click();
+  for (const path of wrongPaths) await expect(card.getByText(path,{exact:true})).toBeVisible();
+  await expect(card.locator('img')).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
+test('角色预览和展开详情规范化 Windows 图片路径并保留旧版项目路径', async ({page}) => {
+  const viewPath = anchorDir + '/view.png';
+  const legacyPath = 'assets/images/legacy-view.png';
+  const windows = (path:string)=>path.replaceAll('/', '\\');
+  const inventory = {
+    ...referenceInventory,
+    character_references: [
+      {...earlyPack, anchor_path:windows(earlyPack.anchor_path),
+        views:[{role:viewRoles[0], path:windows(viewPath), source_anchor_sha256:digest}]},
+      {character_id:'C02', views:[{role:viewRoles[0], path:legacyPath}]},
+    ],
+  };
+  await open(page, state('reference_assets', 'short_drama_reference_assets', inventory));
+  const early = page.locator('.reference-card').filter({has:page.getByRole('heading',{name:'C01'})});
+  const legacy = page.locator('.reference-card').filter({has:page.getByRole('heading',{name:'C02'})});
+  for (const path of [earlyPack.anchor_path, viewPath]) {
+    await expect(early.locator(`img[src="/media/fixture/${path}"]`)).toHaveCount(1);
+  }
+  await early.getByText('查看参考细节').click();
+  for (const path of [earlyPack.anchor_path, viewPath]) {
+    await expect(early.locator('details').locator(`img[src="/media/fixture/${path}"]`)).toBeVisible();
+  }
+  await expect(legacy.locator('img')).toHaveAttribute('src','/media/fixture/'+legacyPath);
+});
+
 test('参考素材区分批准的完整图组与过期锚点', async ({page}) => {
   const approvedPack = {
     ...earlyPack, anchor_status: 'approved', status: 'approved', approved: true,
-    views: viewRoles.map(role => ({ role, path: `${anchorDir}/${role}.png`, sha256: digest, ...imageProvenance })),
+    views: viewRoles.map(role => ({ role, path: `${anchorDir}/${role}.png`, sha256: digest, source_anchor_sha256: digest, ...imageProvenance })),
   };
   const stalePack = {
     ...approvedPack, character_id: 'C02', anchor_path: anchorDir.replace('C01','C02') + '/anchor.png',

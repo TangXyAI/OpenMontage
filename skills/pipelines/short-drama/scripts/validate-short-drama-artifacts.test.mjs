@@ -70,6 +70,7 @@ async function fixture(t) {
     ...Object.fromEntries(Object.entries(provenance).map(([key, value]) => [`anchor_${key}`, value])),
     views: await Promise.all(VIEW_ROLES.map(async (role) => ({
       role,
+      source_anchor_sha256: anchor.sha256,
       ...provenance,
       ...await addImage(role, characterDir),
     }))),
@@ -87,6 +88,7 @@ async function fixture(t) {
     proposal: { metadata: { character_reference_style: structuredClone(style) } },
     decisionLog: { decisions: [{
       category: "style_selection",
+      user_approved: true,
       subject: "Character reference visual style",
       style_details: structuredClone(style),
     }] },
@@ -118,6 +120,13 @@ test("requires every art scene to have an approved image", async (t) => {
   const input = await fixture(t);
   input.art.scenes.push({ id: "S02" });
   await assert.rejects(validateReferenceAssets(input), /S02.*exactly one approved/);
+});
+
+test("rejects an empty art scene list even with an empty image inventory", async (t) => {
+  const input = await fixture(t);
+  input.art.scenes = [];
+  input.referenceAssets.scene_images = [];
+  await assert.rejects(validateReferenceAssets(input), /art.*scene/i);
 });
 
 test("excludes an unapproved scene image", async (t) => {
@@ -190,6 +199,41 @@ test("rejects two bound images pointing to the same resolved path", async (t) =>
   pack.anchor_stale = true;
   pack.anchor_stale_reason = "Character profile was revised.";
   await assert.rejects(validateReferenceAssets(input), /C01.*six distinct image paths/);
+});
+
+test("rejects duplicate resolved view paths on an approved legacy pack", async (t) => {
+  const input = await fixture(t);
+  const pack = useLegacyPack(input);
+  const [front, side] = pack.views;
+  side.path = front.path.replace("/v1/", "/v1/../v1/");
+  side.sha256 = front.sha256;
+  // Legacy packs may also carry an optional anchor. It cannot substitute for a view.
+  pack.anchor_path = "assets/images/station.png";
+  await assert.rejects(validateReferenceAssets(input), /C01.*five distinct.*paths/);
+  pack.stale = true;
+  await assert.rejects(validateReferenceAssets(input), /C01.*five distinct.*paths/);
+});
+
+test("expires views of a replaced anchor until every view derives from the new anchor", async (t) => {
+  const input = await fixture(t);
+  const pack = input.referenceAssets.character_references[0];
+  pack.anchor_path = pack.anchor_path.replace("anchor.png", "anchor-v2.png");
+  await writeFile(path.join(input.projectRoot, pack.anchor_path), "new approved anchor");
+  pack.anchor_sha256 = hash("new approved anchor");
+  for (const view of pack.views.slice(0, -1)) view.source_anchor_sha256 = pack.anchor_sha256;
+  assert.deepEqual(await validateReferenceAssets(input), {
+    scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"],
+  });
+  pack.views.at(-1).source_anchor_sha256 = pack.anchor_sha256;
+  assert.deepEqual(await validateReferenceAssets(input), {
+    scene_count: 1, approved_character_count: 1, stale_character_ids: [],
+  });
+});
+
+test("rejects a new view missing its source anchor digest", async (t) => {
+  const input = await fixture(t);
+  delete input.referenceAssets.character_references[0].views[0].source_anchor_sha256;
+  await assert.rejects(validateReferenceAssets(input), /C01.*portrait_front.*source_anchor_sha256/);
 });
 
 test("accepts matching image digests at distinct resolved paths", async (t) => {
@@ -309,6 +353,20 @@ test("requires the proposal to match the latest style decision", async (t) => {
   await assert.rejects(validateReferenceAssets(input), /proposal.*latest style decision/i);
 });
 
+test("rejects an initial style selection without explicit approval", async (t) => {
+  const input = await fixture(t);
+  input.decisionLog.decisions[0].user_approved = false;
+  await assert.rejects(validateReferenceAssets(input), /latest style decision.*approv/i);
+});
+
+test("a pending style revision blocks validation despite a previous approval", async (t) => {
+  const input = await fixture(t);
+  const pending = { ...input.decisionLog.decisions[0] };
+  delete pending.user_approved;
+  input.decisionLog.decisions.push(pending);
+  await assert.rejects(validateReferenceAssets(input), /latest style decision.*approv/i);
+});
+
 test("recognizes explicitly stale anchor and view approvals", async (t) => {
   const input = await fixture(t);
   const pack = input.referenceAssets.character_references[0];
@@ -328,6 +386,7 @@ for (const [level, field, value] of [
   ["view", "visual_style_sha256", hash("old style")],
   ["view", "version", 1],
   ["view", "source_tool", "image_selector"],
+  ["view", "source_anchor_sha256", hash("anchor")],
 ]) {
   test(`rejects an anchorless pack carrying only new ${level} field ${field}`, async (t) => {
     const input = await fixture(t);
