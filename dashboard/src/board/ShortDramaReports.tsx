@@ -7,7 +7,7 @@ import { Characters } from './Characters';
 import { Staging } from './Staging';
 import { OutlineReport } from './OutlineReport';
 import { semanticVerdict } from '../../../skills/short-drama/upstream/semantic-review.mjs';
-import { hasEarlyProvenance } from '../../../skills/pipelines/short-drama/scripts/character-reference-provenance.mjs';
+import { hasEarlyProvenance, isSha256 } from '../../../skills/pipelines/short-drama/scripts/character-reference-provenance.mjs';
 
 type Data = Record<string, any>;
 const EMPTY_CONTEXT:Data = {};
@@ -242,9 +242,11 @@ function ArtReport({value,project,quality}:{value:Data;project:string;quality?:D
 
 const characterImageStatus = (status:string) => status==='generated' ? '待审' : statuses[status]||status||'待确认';
 const referenceStatus = (item:Data) => item.approved===true?'已批准':statuses[item.status]||item.status||'待确认';
+const hasRecordedImagePath = (path:unknown):path is string => typeof path==='string' && path.trim().length>0;
+const unsupportedImagePreview = '此格式不支持图片预览';
 
 function referenceImagePath(path:unknown, characterId?:string):string|null {
-  if (typeof path!=='string' || !path.trim() || path.includes(':')) return null;
+  if (!hasRecordedImagePath(path) || path.includes(':')) return null;
   const normalized=path.replaceAll('\\','/');
   if (normalized.startsWith('/')) return null;
   const segments=normalized.split('/');
@@ -265,26 +267,35 @@ function referenceImagePath(path:unknown, characterId?:string):string|null {
 }
 
 function ReferenceViewPreview({path,project,role,characterId}:{path:unknown;project:string;role?:string;characterId?:string}) {
-  if (typeof path!=='string'||!path) return <small>缺少图片路径</small>;
+  if (!hasRecordedImagePath(path)) return <small>缺少图片路径</small>;
   const resolved=referenceImagePath(path,characterId);
   if (!resolved) return <small>{characterId && referenceImagePath(path) ? '图片路径不符合角色目录要求' : '图片路径不在项目内'}</small>;
-  if (!imagePreviewExtension.test(resolved)) return <small>此格式不支持图片预览</small>;
+  if (!imagePreviewExtension.test(resolved)) return <small>{unsupportedImagePreview}</small>;
   return <Media key={resolved} path={resolved} project={project} alt={role} characterId={characterId}/>;
 }
 
-function CharacterReferenceCard({item,name,project,showEmptyState=false}:{item:Data;name:string;project:string;showEmptyState?:boolean}) {
+function CharacterReferenceCard({item,name,project}:{item:Data;name:string;project:string}) {
   const views=records(item.views);
   const hasAnchorStatus=typeof item.anchor_status==='string';
-  const characterId=hasEarlyProvenance(item,views) ? String(item.character_id??'') : undefined;
+  const isEarlyPack=hasEarlyProvenance(item,views);
+  const characterId=isEarlyPack ? String(item.character_id??'') : undefined;
   const detailPreviewPath:PreviewPath=(value,field)=>{
     if (!['anchor_path','path'].includes(field) || !imagePreviewExtension.test(value)) return null;
     const path=referenceImagePath(value,characterId);
     return path ? {path,characterId} : null;
   };
-  const anchor=detailPreviewPath(item.anchor_path,'anchor_path');
-  const empty=showEmptyState && !anchor && !views.some(view=>detailPreviewPath(view.path,'path'));
+  const anchorPath=referenceImagePath(item.anchor_path,characterId);
+  const showAnchorPreview=hasRecordedImagePath(item.anchor_path) ||
+    (hasAnchorStatus && item.anchor_status!=='planned');
+  const anchorPreviewable=anchorPath && imagePreviewExtension.test(anchorPath);
+  const currentAnchorDigest=isEarlyPack && isSha256(item.anchor_sha256) ? item.anchor_sha256 : null;
+  const viewEntries=views.map(view=>({
+    view,
+    stale:view.stale===true || (currentAnchorDigest!==null &&
+      isSha256(view.source_anchor_sha256) && view.source_anchor_sha256!==currentAnchorDigest),
+  }));
   const anchorStale=item.anchor_stale===true;
-  const packStale=item.stale===true || anchorStale || views.some(view=>view.stale===true);
+  const packStale=item.stale===true || anchorStale || viewEntries.some(entry=>entry.stale);
   const anchorStatus=anchorStale?'已过期':characterImageStatus(item.anchor_status);
   const packStatus=packStale?'已过期'
     :hasAnchorStatus&&item.status==='generated'&&item.approved!==true?'待审'
@@ -302,16 +313,18 @@ function CharacterReferenceCard({item,name,project,showEmptyState=false}:{item:D
       {item.stale===true&&typeof item.stale_reason==='string'&&<p>{item.stale_reason}</p>}
       {hasAnchorStatus&&<p>锚点：{anchorStatus}</p>}
       {anchorStale&&typeof item.anchor_stale_reason==='string'&&<p>{item.anchor_stale_reason}</p>}
-      {(hasAnchorStatus||item.anchor_path||empty)&&<div className="reference-image [&>.drama-media]:object-contain!">
-        {anchor?<Media key={anchor.path} {...anchor} project={project} alt={`${name}锚点图`}/>:<div className="reference-placeholder">{empty?'尚未出图':'暂无可用锚点图'}</div>}
+      {showAnchorPreview&&<div className="reference-image [&>.drama-media]:object-contain!">
+        {anchorPreviewable
+          ? <Media key={anchorPath} path={anchorPath} characterId={characterId} project={project} alt={`${name}锚点图`}/>
+          : <div className="reference-placeholder">{anchorPath?unsupportedImagePreview:'暂无可用锚点图'}</div>}
       </div>}
       {typeof item.anchor_summary==='string'&&<p>{item.anchor_summary}</p>}
       {anchorSource&&<p>生成来源：{anchorSource}</p>}
       {views.length>0&&<div className="reference-views">
-        {views.map(view=><div key={view.role||view.path}>
+        {viewEntries.map(({view,stale})=><div key={view.role||view.path}>
           <ReferenceViewPreview path={view.path} project={project} role={view.role} characterId={characterId}/>
           <small>{view.role}</small>
-          {view.stale===true&&<>
+          {stale&&<>
             <small className="reference-unapproved">已过期</small>
             {typeof view.stale_reason==='string'&&view.stale_reason&&<small>{view.stale_reason}</small>}
           </>}
@@ -379,9 +392,14 @@ function RenderReport({value,project,quality}:{value:Data;project:string;quality
 type SpecializedProps={value:Data;project:string;images:Data;context:Data;quality?:Data;approved?:boolean;sourceFiles?:Data[]};
 function CastReport({value,project,images,context}:SpecializedProps) {
   const references=records(context.short_drama_reference_assets?.character_references);
-  return <Characters cast={value} project={project} images={images} renderReference={(character,hasSheet)=>{
+  return <Characters cast={value} project={project} images={images} renderReference={character=>{
     const reference=references.find(row=>typeof character.id==='string' && row.character_id===character.id);
-    return reference ? <CharacterReferenceCard key={character.id} item={reference} name={character.name} project={project} showEmptyState={!hasSheet}/> : null;
+    if (!reference) return null;
+    return {
+      card:<CharacterReferenceCard key={character.id} item={reference} name={character.name} project={project}/>,
+      hasRecordedImage:hasRecordedImagePath(reference.anchor_path) ||
+        records(reference.views).some(view=>hasRecordedImagePath(view.path)),
+    };
   }}/>;
 }
 const specialized:Record<string,ComponentType<SpecializedProps>>={

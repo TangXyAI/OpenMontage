@@ -214,6 +214,30 @@ test('角色工作台随选择展示本阶段对应角色的锚点和审核状�
   await expect(workbench.getByText('尚未出图', {exact:true})).toHaveCount(0);
 });
 
+test('待审锚点格式不支持预览时，角色工作台仍显示待审', async ({page}) => {
+  const fixture = state('characters', 'short_drama_characters', {
+    characters: [{id:'C01', name:'林夏'}],
+  });
+  fixture.stages[0].artifacts.short_drama_reference_assets = {
+    ...referenceInventory, character_references:[{...earlyPack, anchor_path:anchorDir+'/anchor.avif'}],
+  };
+  await open(page, fixture);
+
+  const workbench = page.locator('.characters');
+  await expect(workbench.getByText('锚点：待审', {exact:true})).toBeVisible();
+  await expect(workbench.getByText('尚未出图', {exact:true})).toHaveCount(0);
+  await expect(workbench.getByText('此格式不支持图片预览', {exact:true})).toBeVisible();
+  await expect(workbench.getByRole('img')).toHaveCount(0);
+});
+
+test('角色没有设定图和参考图记录时显示尚未出图', async ({page}) => {
+  await open(page, state('characters', 'short_drama_characters', {
+    characters: [{id:'C01', name:'林夏'}],
+  }));
+  const workbench = page.locator('.characters');
+  await expect(workbench.getByText('尚未出图', {exact:true})).toBeVisible();
+});
+
 test('角色预览和展开详情只加载本角色目录内无点路径段的新版图像', async ({page}) => {
   const wrongPaths = [
     'assets/images/characters/C02/other-anchor.png',
@@ -305,6 +329,28 @@ test('参考素材区分批准的完整图组与过期锚点', async ({page}) =>
   await expect(stale.getByText('锚点：已过期', {exact:true})).toBeVisible();
   await expect(stale.getByText('人物设定已更新', {exact:true})).toBeVisible();
   await expect(stale.getByText('参考图组：已过期', {exact:true})).toBeVisible();
+});
+
+test('绑定旧锚点的视图及图组显示为过期', async ({page}) => {
+  const previousAnchorDigest = 'b'.repeat(64);
+  const approvedPack = {
+    ...earlyPack, anchor_status:'approved', status:'approved', approved:true,
+    views:viewRoles.map(role => ({
+      ...imageProvenance, role, path:`${anchorDir}/${role}.png`, sha256:digest,
+      source_anchor_sha256:previousAnchorDigest,
+    })),
+  };
+  await open(page, state('reference_assets', 'short_drama_reference_assets', {
+    ...referenceInventory, character_references:[approvedPack],
+  }));
+
+  const card = page.locator('[data-artifact="short_drama_reference_assets"] .reference-card');
+  await expect(card.getByText('锚点：已批准', {exact:true})).toBeVisible();
+  await expect(card.getByText('参考图组：已过期', {exact:true})).toBeVisible();
+  for (const role of viewRoles) {
+    const view = card.locator('.reference-views > div').filter({has:page.getByText(role, {exact:true})});
+    await expect(view.getByText('已过期', {exact:true})).toBeVisible();
+  }
 });
 
 test('参考素材不为越界或外部图片路径创建预览', async ({page}) => {
@@ -578,6 +624,7 @@ test('旧版角色图组保留五个视图并用过期状态覆盖批准标记',
   const staleView = report.locator('.reference-views > div').filter({hasText:'portrait_front'});
   await expect(staleView.getByText('锚点已变更',{exact:true})).toBeVisible();
   await expect(staleView.getByText('已过期',{exact:true})).toBeVisible();
+  await expect(report.locator('.reference-views').getByText('已过期',{exact:true})).toHaveCount(1);
 });
 
 for (const [stage,name,data] of [
