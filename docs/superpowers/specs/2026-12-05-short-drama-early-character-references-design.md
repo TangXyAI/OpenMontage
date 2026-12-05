@@ -66,7 +66,7 @@
 
 ### Dashboard 展示
 
-人物阶段的角色工作台按角色 ID 展示该角色当前锚点/视图、待审或已批准状态，以及版本和来源。待审图片必须醒目标记，不能显示成正式获批素材，也不能同时显示“尚未出图”。不可用的派生图要说明原因。显示角色阶段的早期图不会代替后续“参考素材”阶段报告。Dashboard 继续不写项目文件、不批准关卡、不调用生成工具。
+人物阶段的角色工作台按角色 ID 展示该角色当前锚点/视图、待审或已批准状态，以及版本和来源。角色已有 `sheetImage` 且出现新锚点时，两张图并列显示，旧图的查看与复制操作保留。待审图片必须醒目标记，不能显示成正式获批素材，也不能同时显示“尚未出图”。不可用的派生图要说明原因。显示角色阶段的早期图不会代替后续“参考素材”阶段报告。Dashboard 继续不写项目文件、不批准关卡、不调用生成工具。
 
 ## 约束与实现判断
 
@@ -74,6 +74,7 @@
 - 新角色锚点的人工审阅是强制关卡；不能沿用自动确认选项。
 - 新生成的参考图存放在 `projects/<project-id>/assets/images/characters/<character-id>/`，路径项目相对，历史版本不覆盖。旧项目沿用已记录的项目内路径。
 - 新图的所有记录路径必须匹配自身 `character_id`，不含 `.` 或 `..` 路径段，并且实际文件解析后仍位于该角色目录中；旧项目记录按旧的项目内路径规则读取。
+- Provenance-bearing character previews use a character-scoped media request; Backlot checks the resolved file remains in the requested character's directory. Legacy previews continue using the project-scoped media route.
 - Backlot 对项目级 `short_drama_reference_assets` 聚合优先读取 `artifacts/short_drama_reference_assets.json`；仍保留每个阶段 checkpoint 自己的素材快照。
 - 参考素材 schema 的 `scene_images` 当前至少要求一条，且角色包要求五个视图；即使 schema 允许人物阶段的中间空场景清单，`reference_assets` 阶段完成检查仍要求美术中的每个场景都有恰好一张获批图。新生成的完整包还要求独立锚点与五个视图路径互不重复；旧完整五视图包也要求五个不同的 resolved path。实现需放宽中间 artifact 的结构验证，同时在 `reference_assets` 完成、`staging` 和 RefMod 注册处保留更严格的完整性验证；旧完整五视图包维持旧契约。
 - 若用户改写已获批的角色圣经，使用检查点历史保存旧版本，并使受影响的人物图失效；不静默将旧图归属到新描述。
@@ -92,6 +93,8 @@
 8. 用户选择跳过或只生成部分角色时，流程如实记录并继续到原后续阶段；未选择的角色不会自动出图。
 9. Dashboard 显示早期图的真实路径、状态和版本，待审图标识明确；Dashboard 本身不触发生成或审批。
 10. 历史项目仍可读取；其他短剧阶段、非短剧流程、场景图质量门与逐镜视频审批不退化。
+11. A C01 media request cannot serve a symlink resolving to a C02 image, while a legacy project-local media URL still works.
+12. A character with both an approved `sheetImage` and a pending new anchor sees both; the old sheet's preview/copy operation remains available.
 
 ## 留给实现者
 

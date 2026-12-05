@@ -123,3 +123,28 @@
 - [x] **Step 7: Run `npm run build`** from `dashboard/` and confirm the TypeScript/Vite build succeeds.
 - [x] **Step 8: Commit** as `feat: display early character references in short-drama reports`.
 
+### Task 5: Scope Character Media and Preserve Existing Character Sheets
+
+**Files:**
+- Modify: `backlot/server.py`
+- Modify: `tests/backlot/test_server.py`
+- Modify: `dashboard/src/lib/api.ts`
+- Modify: `dashboard/src/board/DramaWorkspace.tsx`
+- Modify: `dashboard/src/board/ShortDramaReports.tsx`
+- Modify: `dashboard/src/board/Characters.tsx`
+- Modify: `dashboard/tests/short-drama-reports.spec.ts`
+
+**Interfaces:**
+- Produces: `characterMediaURL(project: string, characterId: string, path: string) -> string`, a project media URL carrying `character_id` for provenance-bearing character images.
+- `GET /media/{project_id}/{file_path:path}?character_id=Cnn` serves a new character image only if the path is relative, has no dot segments, names the requested character directory, and resolves inside that directory. Requests without `character_id` keep the existing project-scoped legacy behavior.
+- The character report passes the current stage's reference rows to `Characters` by character ID. A new anchor appears alongside a pre-existing `sheetImage`; the old image's preview/copy action remains.
+- Inline previews and expanded details pass the same character scope to the media route.
+
+- [ ] **Step 1: Add failing Backlot tests** for an in-directory image returning 200, a C01 path resolving through a symlink to a C02 image returning 403, a path lexically pointing into C02 with `character_id=C01` returning 403, and a legacy project-local request without `character_id` still returning 200.
+- [ ] **Step 2: Add failing Dashboard tests** for a selected character with both `sheetImage` and a pending anchor, asserting both images and the legacy copy button remain visible; verify a selected character without either image still shows “尚未出图”. Assert provenance-bearing previews use `characterMediaURL` and a foreign-character or symlink-scoped response never appears as a valid C01 image.
+- [ ] **Step 3: Run the focused red tests** using `.\.venv\Scripts\python.exe -m pytest tests/backlot/test_server.py -q -o asyncio_default_fixture_loop_scope=function` and `Remove-Item Env:NO_COLOR,Env:FORCE_COLOR -ErrorAction SilentlyContinue; npm run test:ui -- tests/short-drama-reports.spec.ts` from `dashboard/`.
+- [ ] **Step 4: Implement the optional `character_id` media scope** in Backlot and `characterMediaURL` in `dashboard/src/lib/api.ts`. The server must preserve the existing generic route for legacy media, reject mismatched IDs and dot segments before normalization, and verify the resolved file remains under the requested character folder.
+- [ ] **Step 5: Pass stage-local references into the character workbench** and render the pending/approved anchor alongside any existing `sheetImage`. Keep the existing sheet preview and copy action available. Route all new anchor and view previews, including expanded details, through the scoped URL.
+- [ ] **Step 6: Run the focused green tests and `npm run build`** from `dashboard/`; confirm legacy paths, per-character isolation, old sheet actions, and new anchor status all pass.
+- [ ] **Step 7: Commit** as `fix: scope character media previews by identity`.
+
