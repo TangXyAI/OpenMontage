@@ -153,6 +153,28 @@ def test_reference_stage_merges_prior_records_and_versions_regeneration(manifest
     assert "never overwrite" in instructions.lower()
 
 
+def test_reference_stage_refreshes_approved_style_even_when_all_packs_are_reused():
+    process = director("reference-assets-director").split("## Reference Inventory Validation")[0]
+    refresh = next((line for line in process.splitlines() if "reuse-only" in line), "")
+    assert "proposal_packet.metadata.character_reference_style" in refresh
+    assert "short_drama_reference_assets.metadata.character_reference_style" in refresh
+    assert process.index(refresh) < process.index("Run `validateReferenceAssets`")
+
+
+def test_legacy_identity_without_shot_bindings_recovers_approved_packs_from_cut_cast():
+    instructions = director("assets-director")
+    identity = instructions.split("## Character Identity Bindings\n", 1)[-1]
+    identity = identity.split("## RefMods and Per-Shot Video\n", 1)[0]
+    assert "`proposal_packet.metadata.character_reference_ids` is authoritative" in identity
+    assert "legacy" in identity.lower()
+    assert "no existing character bindings" in identity.lower()
+    assert "`cut.characters`" in identity
+    assert "`short_drama_reference_assets.character_references`" in identity
+    assert "complete approved pack" in identity
+    assert "missing, incomplete or ambiguous" in identity
+    assert "block before H3" in identity
+
+
 def test_assets_keeps_approved_inputs_and_gates_and_binds_only_the_chosen_strategy(manifest):
     assets = stage(manifest, "assets")
     assert set(assets["required_artifacts_in"]) == {
