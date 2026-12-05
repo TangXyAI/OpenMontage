@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -273,13 +274,24 @@ def create_app() -> FastAPI:
     # ---- Media (range requests handled by FileResponse) ---------------
 
     @app.get("/media/{project_id}/{file_path:path}")
-    async def media(project_id: str, file_path: str) -> FileResponse:
-        project_dir = _safe_project_dir(project_id)
-        target = (project_dir / file_path).resolve()
+    async def media(project_id: str, file_path: str, character_id: Optional[str] = None) -> FileResponse:
+        project_dir = _safe_project_dir(project_id).resolve()
+        boundary = project_dir
+        if character_id is not None:
+            file_path = file_path.replace("\\", "/")
+            parts = file_path.split("/")
+            prefix = ["assets", "images", "characters", character_id]
+            if (not re.fullmatch(r"C[0-9]{2}", character_id) or parts[:4] != prefix
+                    or len(parts) <= 4 or "." in parts or ".." in parts or ":" in file_path):
+                raise HTTPException(status_code=403, detail="invalid character media path")
+            # Keep the expected directory literal even when a directory is a symlink.
+            boundary = project_dir.joinpath(*prefix)
         try:
-            target.relative_to(project_dir.resolve())
-        except ValueError:
-            raise HTTPException(status_code=403, detail="path escapes project")
+            target = (project_dir / file_path).resolve()
+            target.relative_to(boundary)
+        except (OSError, RuntimeError, ValueError):
+            detail = "path escapes project" if character_id is None else "path escapes character directory"
+            raise HTTPException(status_code=403, detail=detail)
         if not target.is_file():
             raise HTTPException(status_code=404, detail="media not found")
         return FileResponse(target)

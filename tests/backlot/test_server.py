@@ -126,6 +126,45 @@ class TestBacklotServerApi:
         response = client.get("/media/film/%2E%2E/project.json")
         assert response.status_code == 403
 
+    def test_character_media_serves_matching_file_and_legacy_sheet(self, client, projects_root):
+        project = _make_project(projects_root)
+        for path, params in [
+            ("assets/images/characters/C01/v1/anchor.png", {"character_id": "C01"}),
+            ("assets/images/legacy-sheet.png", {}),
+        ]:
+            _write_png(project / path)
+            response = client.get(f"/media/film/{path}", params=params)
+            assert response.status_code == 200
+            assert response.content == (project / path).read_bytes()
+
+    @pytest.mark.parametrize(("path", "character_id"), [
+        ("assets/images/characters/C02/anchor.png", "C01"),
+        ("assets/images/characters/C01/%2E/anchor.png", "C01"),
+        ("assets/images/characters/C01/v1/%2E%2E/anchor.png", "C01"),
+        ("assets/images/characters/C01/anchor.png", ""),
+        ("assets/images/characters/C01/anchor.png", "C1"),
+    ])
+    def test_character_media_checks_scope_before_file_lookup(self, client, projects_root, path, character_id):
+        _make_project(projects_root)
+        assert client.get(f"/media/film/{path}", params={"character_id": character_id}).status_code == 403
+
+    def test_character_media_confines_resolved_image_to_its_character(self, client, projects_root):
+        project = _make_project(projects_root)
+        characters = project / "assets/images/characters"
+        foreign_image = characters / "C02/anchor.png"
+        foreign_image.parent.mkdir(parents=True)
+        alias = characters / "C01/anchor.png"
+        alias.parent.mkdir()
+        try:
+            alias.symlink_to(foreign_image)
+        except OSError as exc:
+            pytest.skip(f"symlinks unavailable: {exc}")
+        url = "/media/film/assets/images/characters/C01/anchor.png"
+        params = {"character_id": "C01"}
+        assert client.get(url, params=params).status_code == 403
+        _write_png(foreign_image)
+        assert client.get(url, params=params).status_code == 403
+
     def test_media_serves_range_requests(self, client, projects_root):
         project = _make_project(projects_root, "film")
         media = project / "renders" / "final.mp4"

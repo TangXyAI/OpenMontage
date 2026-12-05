@@ -13,7 +13,10 @@ function state(stage: string, name: string, data: object, pipeline = 'short-dram
 async function open(page:Page, fixture:object) {
   await page.route('**/api/project/fixture/state',route=>route.fulfill({json:fixture}));
   await page.route(/\/(?:media|thumb)\/fixture\//, route => {
-    const { pathname } = new URL(route.request().url());
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname.endsWith('/unavailable-anchor.png') && searchParams.has('character_id')) {
+      return route.fulfill({ status: 403 });
+    }
     return pathname.endsWith('.png') && !pathname.endsWith('/missing-view.png')
       ? route.fulfill({ contentType: 'image/png', body: fixturePng })
       : route.fulfill({ status: 404, body: 'Fixture media unavailable' });
@@ -157,7 +160,7 @@ test('人物设定展示本阶段的待审锚点图、视觉风格和生成来�
 
   const report = page.locator('[data-artifact="short_drama_reference_assets"]');
   const anchor = report.getByRole('img', {name:'锚点图'});
-  await expect(anchor).toHaveAttribute('src', '/media/fixture/assets/images/characters/C01/v1/anchor.png');
+  await expect(anchor).toHaveAttribute('src', '/media/fixture/assets/images/characters/C01/v1/anchor.png?character_id=C01');
   await anchor.scrollIntoViewIfNeeded();
   await expect.poll(() => anchor.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await expect(report.getByText('锚点：待审', {exact:true})).toBeVisible();
@@ -170,29 +173,45 @@ test('人物设定展示本阶段的待审锚点图、视觉风格和生成来�
 });
 
 test('角色工作台随选择展示本阶段对应角色的锚点和审核状态', async ({page}) => {
-  const cast = {characters: [{id:'C01', name:'林夏'}, {id:'C02', name:'顾舟'}, {id:'C03', name:'李安'}]};
+  const sheet = 'artifacts/images/lin-sheet.png';
+  const cast = {characters: [
+    {id:'C01', name:'林夏', sheetImage:sheet}, {id:'C02', name:'顾舟'},
+    {id:'C03', name:'李安', sheetImage:''}, {id:'C04', name:'季宁', sheetImage:sheet},
+  ]};
   const fixture = state('characters', 'short_drama_characters', cast);
   const secondAnchor = 'assets/images/characters/C02/v2/anchor.png';
   fixture.stages[0].produces.push('short_drama_reference_assets');
   fixture.stages[0].artifacts.short_drama_reference_assets = {
     ...referenceInventory, character_references: [
       {...earlyPack, character_id:'C02', anchor_status:'approved', anchor_path:secondAnchor},
+      {character_id:'C03', anchor_status:'planned', views:[]},
+      {character_id:'C04', anchor_status:'planned', views:[]},
       earlyPack,
     ],
   };
   fixture.artifacts.short_drama_reference_assets = {...referenceInventory, character_references:[]};
   await open(page, fixture);
   const workbench = page.locator('.characters');
-  await expect(workbench.getByRole('img')).toHaveAttribute('src', '/media/fixture/' + earlyPack.anchor_path);
+  const oldSheet = workbench.getByRole('img', {name:'林夏 角色设定图'});
+  await expect(oldSheet).toBeVisible();
+  await expect(oldSheet).toHaveAttribute('src', '/media/fixture/' + sheet);
+  await expect(workbench.getByRole('link', {name:'林夏 角色设定图'})).toHaveAttribute('href', '/media/fixture/' + sheet);
+  await expect(workbench.getByRole('button', {name:'复制图片'})).toBeVisible();
+  await expect(workbench.getByRole('img', {name:'林夏锚点图'})).toHaveAttribute('src', '/media/fixture/' + earlyPack.anchor_path + '?character_id=C01');
   await expect(workbench.getByText('锚点：待审', {exact:true})).toBeVisible();
   await expect(workbench.getByText('尚未出图', {exact:true})).toHaveCount(0);
   await workbench.getByRole('button', {name:'顾舟'}).click();
-  await expect(workbench.getByRole('img')).toHaveAttribute('src', '/media/fixture/' + secondAnchor);
+  await expect(workbench.getByRole('img')).toHaveAttribute('src', '/media/fixture/' + secondAnchor + '?character_id=C02');
+  await expect(workbench.getByText('尚未出图', {exact:true})).toHaveCount(0);
   await expect(workbench.getByText('锚点：已批准', {exact:true})).toBeVisible();
   await expect(workbench.getByText('锚点：待审', {exact:true})).toHaveCount(0);
   await workbench.getByRole('button', {name:'李安'}).click();
   await expect(workbench.getByRole('img')).toHaveCount(0);
   await expect(workbench.getByText('尚未出图', {exact:true})).toBeVisible();
+  await workbench.getByRole('button', {name:'季宁'}).click();
+  await expect(workbench.getByRole('img', {name:'季宁 角色设定图'})).toBeVisible();
+  await expect(workbench.getByRole('button', {name:'复制图片'})).toBeVisible();
+  await expect(workbench.getByText('尚未出图', {exact:true})).toHaveCount(0);
 });
 
 test('角色预览和展开详情只加载本角色目录内无点路径段的新版图像', async ({page}) => {
@@ -237,13 +256,27 @@ test('角色预览和展开详情规范化 Windows 图片路径并保留旧版�
   const early = page.locator('.reference-card').filter({has:page.getByRole('heading',{name:'C01'})});
   const legacy = page.locator('.reference-card').filter({has:page.getByRole('heading',{name:'C02'})});
   for (const path of [earlyPack.anchor_path, viewPath]) {
-    await expect(early.locator(`img[src="/media/fixture/${path}"]`)).toHaveCount(1);
+    await expect(early.locator(`img[src="/media/fixture/${path}?character_id=C01"]`)).toHaveCount(1);
   }
   await early.getByText('查看参考细节').click();
   for (const path of [earlyPack.anchor_path, viewPath]) {
-    await expect(early.locator('details').locator(`img[src="/media/fixture/${path}"]`)).toBeVisible();
+    await expect(early.locator('details').locator(`img[src="/media/fixture/${path}?character_id=C01"]`)).toBeVisible();
   }
   await expect(legacy.locator('img')).toHaveAttribute('src','/media/fixture/'+legacyPath);
+});
+
+test('角色媒体被拒绝后，预览和参考细节都提示加载失败', async ({page}) => {
+  await open(page, state('reference_assets', 'short_drama_reference_assets', {
+    ...referenceInventory, character_references:[{...earlyPack, anchor_path:anchorDir+'/unavailable-anchor.png'}],
+  }));
+  const card = page.locator('.reference-card');
+  const error = card.getByText('素材无法加载，请检查项目文件。', {exact:true});
+  await card.scrollIntoViewIfNeeded();
+  await expect(error).toBeVisible();
+  await card.getByText('查看参考细节').click();
+  await card.locator('details').scrollIntoViewIfNeeded();
+  await expect(error).toHaveCount(2);
+  await expect(card.locator('img')).toHaveCount(0);
 });
 
 test('参考素材区分批准的完整图组与过期锚点', async ({page}) => {

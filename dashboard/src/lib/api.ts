@@ -10,6 +10,10 @@ export function mediaURL(project: string, path: string, thumbnail = false): stri
   return `/${thumbnail ? 'thumb' : 'media'}/${encodeURIComponent(project)}/${path.split('/').map(encodeURIComponent).join('/')}`;
 }
 
+export function characterMediaURL(project: string, characterId: string, path: string): string {
+  return `${mediaURL(project, path)}?character_id=${encodeURIComponent(characterId)}`;
+}
+
 export function subscribe(url: string, onChange: () => void): () => void {
   if (new URLSearchParams(location.search).has('static')) return () => {};
   const source = new EventSource(url);

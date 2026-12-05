@@ -2,7 +2,7 @@ import { useState, type ComponentType } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent, DialogTrigger } from '../components/ui/dialog';
-import { mediaURL } from '../lib/api';
+import { characterMediaURL, mediaURL } from '../lib/api';
 import { Characters } from './Characters';
 import { Staging } from './Staging';
 import { OutlineReport } from './OutlineReport';
@@ -63,10 +63,10 @@ const sections:Record<string,Array<[string,string[]]>>={
   final_review:[['整体审查结果',['status','issues','checks','metadata']]],
 };
 
-function Media({path,project,alt='项目素材预览'}:{path:string;project:string;alt?:string}) {
+function Media({path,project,alt='项目素材预览',characterId}:{path:string;project:string;alt?:string;characterId?:string}) {
   const [missing,setMissing]=useState(false);
   if (!pathIsSafe(path)) return null;
-  const url=mediaURL(project,path);
+  const url=characterId===undefined ? mediaURL(project,path) : characterMediaURL(project,characterId,path);
   if (missing) return <p className="muted">素材无法加载，请检查项目文件。</p>;
   if (imagePreviewExtension.test(path)) return <img className="drama-media" loading="lazy" src={url} alt={alt} onError={()=>setMissing(true)}/>;
   if (/\.(mp4|webm|mov)$/i.test(path)) return <video className="drama-media" controls preload="metadata" src={url} onError={()=>setMissing(true)}/>;
@@ -84,10 +84,10 @@ function scalarDisplay(name:string,value:unknown):string {
   if(name==='approved'&&typeof value==='boolean')return value?'已批准':'未批准';
   return String(value);
 }
-type PreviewPath = (value:string, name:string)=>string|null;
+type PreviewPath = (value:string, name:string)=>{path:string;characterId?:string}|null;
 function ScalarValue({name,value,project,previewPath}:{name:string;value:unknown;project:string;previewPath?:PreviewPath}) {
-  const path = typeof value==='string' ? (previewPath ? previewPath(value,name) : value) : null;
-  return <div className="drama-field"><span className="section-kicker">{label(name)}</span><p>{scalarDisplay(name,value)}</p>{path && <Media key={path} path={path} project={project}/>}{typeof value==='string'&&['prompt','promptLocal','negativePrompt','sheet'].includes(name)&&<CopyText text={value} label="复制提示词"/>}</div>;
+  const preview = typeof value==='string' ? (previewPath ? previewPath(value,name) : {path:value}) : null;
+  return <div className="drama-field"><span className="section-kicker">{label(name)}</span><p>{scalarDisplay(name,value)}</p>{preview && <Media key={preview.path} {...preview} project={project}/>}{typeof value==='string'&&['prompt','promptLocal','negativePrompt','sheet'].includes(name)&&<CopyText text={value} label="复制提示词"/>}</div>;
 }
 function Value({name,value,project,depth=0,previewPath}:{name:string;value:unknown;project:string;depth?:number;previewPath?:PreviewPath}) {
   if (value==null || value==='') return null;
@@ -269,16 +269,20 @@ function ReferenceViewPreview({path,project,role,characterId}:{path:unknown;proj
   const resolved=referenceImagePath(path,characterId);
   if (!resolved) return <small>{characterId && referenceImagePath(path) ? '图片路径不符合角色目录要求' : '图片路径不在项目内'}</small>;
   if (!imagePreviewExtension.test(resolved)) return <small>此格式不支持图片预览</small>;
-  return <Media key={resolved} path={resolved} project={project} alt={role}/>;
+  return <Media key={resolved} path={resolved} project={project} alt={role} characterId={characterId}/>;
 }
 
-function CharacterReferenceCard({item,name,project}:{item:Data;name:string;project:string}) {
+function CharacterReferenceCard({item,name,project,showEmptyState=false}:{item:Data;name:string;project:string;showEmptyState?:boolean}) {
   const views=records(item.views);
   const hasAnchorStatus=typeof item.anchor_status==='string';
   const characterId=hasEarlyProvenance(item,views) ? String(item.character_id??'') : undefined;
-  const detailPreviewPath:PreviewPath=(value,field)=>['anchor_path','path'].includes(field) && imagePreviewExtension.test(value)
-    ? referenceImagePath(value,characterId) : null;
-  const anchorPath=detailPreviewPath(item.anchor_path,'anchor_path');
+  const detailPreviewPath:PreviewPath=(value,field)=>{
+    if (!['anchor_path','path'].includes(field) || !imagePreviewExtension.test(value)) return null;
+    const path=referenceImagePath(value,characterId);
+    return path ? {path,characterId} : null;
+  };
+  const anchor=detailPreviewPath(item.anchor_path,'anchor_path');
+  const empty=showEmptyState && !anchor && !views.some(view=>detailPreviewPath(view.path,'path'));
   const anchorStale=item.anchor_stale===true;
   const packStale=item.stale===true || anchorStale || views.some(view=>view.stale===true);
   const anchorStatus=anchorStale?'已过期':characterImageStatus(item.anchor_status);
@@ -298,8 +302,8 @@ function CharacterReferenceCard({item,name,project}:{item:Data;name:string;proje
       {item.stale===true&&typeof item.stale_reason==='string'&&<p>{item.stale_reason}</p>}
       {hasAnchorStatus&&<p>锚点：{anchorStatus}</p>}
       {anchorStale&&typeof item.anchor_stale_reason==='string'&&<p>{item.anchor_stale_reason}</p>}
-      {(hasAnchorStatus||item.anchor_path)&&<div className="reference-image [&>.drama-media]:object-contain!">
-        {anchorPath?<Media key={anchorPath} path={anchorPath} project={project} alt={`${name}锚点图`}/>:<div className="reference-placeholder">暂无可用锚点图</div>}
+      {(hasAnchorStatus||item.anchor_path||empty)&&<div className="reference-image [&>.drama-media]:object-contain!">
+        {anchor?<Media key={anchor.path} {...anchor} project={project} alt={`${name}锚点图`}/>:<div className="reference-placeholder">{empty?'尚未出图':'暂无可用锚点图'}</div>}
       </div>}
       {typeof item.anchor_summary==='string'&&<p>{item.anchor_summary}</p>}
       {anchorSource&&<p>生成来源：{anchorSource}</p>}
@@ -375,9 +379,9 @@ function RenderReport({value,project,quality}:{value:Data;project:string;quality
 type SpecializedProps={value:Data;project:string;images:Data;context:Data;quality?:Data;approved?:boolean;sourceFiles?:Data[]};
 function CastReport({value,project,images,context}:SpecializedProps) {
   const references=records(context.short_drama_reference_assets?.character_references);
-  return <Characters cast={value} project={project} images={images} renderReference={character=>{
+  return <Characters cast={value} project={project} images={images} renderReference={(character,hasSheet)=>{
     const reference=references.find(row=>typeof character.id==='string' && row.character_id===character.id);
-    return reference ? <CharacterReferenceCard key={character.id} item={reference} name={character.name} project={project}/> : null;
+    return reference ? <CharacterReferenceCard key={character.id} item={reference} name={character.name} project={project} showEmptyState={!hasSheet}/> : null;
   }}/>;
 }
 const specialized:Record<string,ComponentType<SpecializedProps>>={
