@@ -49,7 +49,7 @@
 - The schema permits an empty `scene_images` array in an intermediate characters checkpoint. `validateReferenceAssets` is the stricter stage-boundary check: every art scene has exactly one approved image whose project-local file and SHA-256 match.
 
 - [ ] **Step 1: Add failing Python schema cases** for an empty-scene early artifact with a pending anchor, a complete five-view pack, invalid anchor field/status combinations, duplicate/unknown view roles, stale markers, and an incomplete approved pack.
-- [ ] **Step 2: Run `pytest tests/contracts/test_short_drama_reference_assets.py -q`** and confirm the new intermediate artifact and state cases fail under the current schema.
+- [ ] **Step 2: Run `.\.venv\Scripts\python.exe -m pytest tests/contracts/test_short_drama_reference_assets.py -q -o asyncio_default_fixture_loop_scope=function`** and confirm the new intermediate artifact and state cases fail under the current schema.
 - [ ] **Step 3: Add failing Node validator cases** for a missing scene image, an unapproved scene image, an escaping path, a hash mismatch, a changed character-profile hash, a changed style hash, a proposal/style-decision mismatch, and a valid approved inventory.
 - [ ] **Step 4: Run `node --test skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.test.mjs`** and confirm the cases fail because `validateReferenceAssets` is not implemented.
 - [ ] **Step 5: Extend the schema** to validate partial anchors and complete packs while preserving the current scene-image fields and backward compatibility for existing full reference artifacts.
@@ -77,11 +77,11 @@
 - `characters-director.md` writes the selected style object and its digest to `short_drama_reference_assets.metadata.character_reference_style` and records the matching decision in the cumulative log.
 
 - [ ] **Step 1: Add failing workflow-contract assertions** that `characters` is still human-gated, explicit skip activates no image generation, derived views require an approved anchor, the style decision uses the exact category/subject, proposal metadata carries the same style object, `text_only` binds no identity RefMods, `identity_refmod` requires a complete approved pack, the stage emits the early reference artifact, and `assets` keeps its current approved inputs.
-- [ ] **Step 2: Run `pytest tests/contracts/test_short_drama_early_character_references.py -q`** and confirm the workflow-contract assertions fail.
+- [ ] **Step 2: Run `.\.venv\Scripts\python.exe -m pytest tests/contracts/test_short_drama_early_character_references.py -q -o asyncio_default_fixture_loop_scope=function`** and confirm the workflow-contract assertions fail.
 - [ ] **Step 3: Update the manifest** with the early image-plan, anchor-review, and pack-review gates; keep the existing stage order and later asset gates.
 - [ ] **Step 4: Update the stage directors** with text approval before image planning, capability preflight, exact image count/cost/style approval, sample-anchor approval, per-anchor approval before derivation, and project-relative versioned outputs.
 - [ ] **Step 5: Update governance, proposal, and assets instructions** with the scoped pre-proposal character-image exception, `text_only`/`identity_refmod` behavior, style carry-forward, rework behavior, decision-log revision rules, reference hash validation before H3, and the requirement to merge rather than replace early references.
-- [ ] **Step 6: Run `pytest tests/contracts/test_short_drama_early_character_references.py tests/contracts/test_pipeline_catalog.py -q`** and confirm the short-drama manifest and declared approval gates load as specified.
+- [ ] **Step 6: Run `.\.venv\Scripts\python.exe -m pytest tests/contracts/test_short_drama_early_character_references.py tests/contracts/test_pipeline_catalog.py -q -o asyncio_default_fixture_loop_scope=function`** and confirm the short-drama manifest and declared approval gates load as specified.
 - [ ] **Step 7: Commit** as `feat: gate early short-drama character image generation`.
 
 ### Task 3: Preserve the Latest Project Reference Inventory
@@ -95,9 +95,9 @@
 - Produces: `_collect_artifacts(project_dir, checkpoints)` keeps artifact files authoritative; when falling back to checkpoint payloads, the latest checkpoint by `_mtime` wins for duplicate artifact names. Stage-local `stage.artifacts` snapshots remain unchanged.
 
 - [ ] **Step 1: Add a failing state case** with an early `characters` checkpoint containing one anchor and a later `reference_assets` checkpoint containing the merged scenes and character pack; assert project-level `state.artifacts.short_drama_reference_assets` is the later inventory while both stage entries retain their own snapshots.
-- [ ] **Step 2: Run `pytest tests/backlot/test_state.py -q`** and confirm the project-level artifact currently resolves to the earlier partial snapshot.
+- [ ] **Step 2: Run `.\.venv\Scripts\python.exe -m pytest tests/backlot/test_state.py -q -o asyncio_default_fixture_loop_scope=function`** and confirm the project-level artifact currently resolves to the earlier partial snapshot.
 - [ ] **Step 3: Update `_collect_artifacts`** to process checkpoint payloads in ascending `_mtime` order and replace duplicate checkpoint-derived artifact values with the latest value, without overwriting a canonical artifact file already read from `artifacts/`.
-- [ ] **Step 4: Run `pytest tests/backlot/test_state.py tests/backlot/test_short_drama_review_data.py -q`** and confirm latest-project and stage-local behavior both pass.
+- [ ] **Step 4: Run `.\.venv\Scripts\python.exe -m pytest tests/backlot/test_state.py tests/backlot/test_short_drama_review_data.py -q -o asyncio_default_fixture_loop_scope=function`** and confirm latest-project and stage-local behavior both pass.
 - [ ] **Step 5: Commit** as `fix: prefer latest checkpoint artifact in Backlot state`.
 
 ### Task 4: Show Early Character Images and Approval State in Dashboard
@@ -110,12 +110,12 @@
 - Consumes: the checkpoint-local `short_drama_reference_assets` shown during `characters` and `reference_assets`.
 - Produces: the existing `ReferenceAssetsReport` with separate anchor and pack statuses, safe project-media previews, and the visual-style metadata; no generation or approval controls.
 
-- [ ] **Step 1: Add a failing UI case** opening the `characters` stage with a pending anchor, then assert the anchor image and “待审” state are visible while no derived views are shown as approved.
+- [ ] **Step 1: Make the UI test helper serve deterministic local media fixtures**, then add a failing UI case opening the `characters` stage with a pending anchor; assert the anchor image and “待审” state are visible while no derived views are shown as approved.
 - [ ] **Step 2: Add a failing UI case** for an approved full pack and a stale anchor; assert the five view roles, approval state, and stale notice are accurately displayed.
 - [ ] **Step 3: Add a failing UI case** with an escaping image path and assert Dashboard renders no external or out-of-project image.
-- [ ] **Step 4: Run `npm run test:ui -- tests/short-drama-reports.spec.ts`** from `dashboard/` and confirm the new states are not displayed correctly.
+- [ ] **Step 4: Run `Remove-Item Env:NO_COLOR,Env:FORCE_COLOR -ErrorAction SilentlyContinue; npm run test:ui -- tests/short-drama-reports.spec.ts`** from `dashboard/` and confirm the new states are not displayed correctly.
 - [ ] **Step 5: Update `ReferenceAssetsReport`** to render early anchor status, pack status, style/provenance, and existing five-view previews. Keep all image paths behind `pathIsSafe` and `mediaURL`.
-- [ ] **Step 6: Run `npm run test:ui -- tests/short-drama-reports.spec.ts`** and confirm all new cases and existing reference-asset reports pass.
+- [ ] **Step 6: Run `Remove-Item Env:NO_COLOR,Env:FORCE_COLOR -ErrorAction SilentlyContinue; npm run test:ui -- tests/short-drama-reports.spec.ts`** and confirm all new cases and existing reference-asset reports pass.
 - [ ] **Step 7: Run `npm run build`** from `dashboard/` and confirm the TypeScript/Vite build succeeds.
 - [ ] **Step 8: Commit** as `feat: display early character references in short-drama reports`.
 
