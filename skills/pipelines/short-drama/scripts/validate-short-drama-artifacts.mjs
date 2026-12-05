@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderHtml } from "../../../short-drama/upstream/novel-staging/scripts/novel-staging.mjs";
@@ -10,22 +10,32 @@ function fail(message) { throw new Error(message); }
 function assert(condition, message) { if (!condition) fail(message); }
 function samePath(a, b) { return String(a).replaceAll("\\", "/") === String(b).replaceAll("\\", "/"); }
 
+const CHARACTER_VIEW_ROLES = [
+  "portrait_front", "portrait_side", "full_body_front_headless", "full_body_side_headless", "full_body_back_headed",
+];
+
 async function readJson(file) {
   return JSON.parse(await readFile(path.resolve(file), "utf8"));
 }
 
+function isProjectChild(root, file) {
+  const relativePath = path.relative(root, file);
+  return relativePath && relativePath !== ".." && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath);
+}
+
 function projectFile(projectRoot, relativePath, label) {
   assert(typeof relativePath === "string" && relativePath.trim(), `${label} path is missing.`);
-  assert(!path.isAbsolute(relativePath), `${label} path must be project-relative.`);
+  assert(!path.win32.parse(relativePath).root && !relativePath.includes(":"), `${label} path must be project-relative.`);
   const root = path.resolve(projectRoot);
-  const resolved = path.resolve(root, relativePath);
-  const rel = path.relative(root, resolved);
-  assert(rel && !rel.startsWith("..") && !path.isAbsolute(rel), `${label} path escapes the project workspace.`);
+  const resolved = path.resolve(root, relativePath.replaceAll("\\", "/"));
+  assert(isProjectChild(root, resolved), `${label} path escapes the project workspace.`);
   return resolved;
 }
 
 async function requireFile(projectRoot, relativePath, label) {
-  const resolved = projectFile(projectRoot, relativePath, label);
+  const resolved = await realpath(projectFile(projectRoot, relativePath, label)).catch(() => null);
+  assert(resolved, `${label} file is missing: ${relativePath}`);
+  assert(isProjectChild(await realpath(projectRoot), resolved), `${label} path escapes the project workspace.`);
   const info = await stat(resolved).catch(() => null);
   assert(info?.isFile(), `${label} file is missing: ${relativePath}`);
   assert(info.size > 0, `${label} file is empty: ${relativePath}`);
@@ -34,7 +44,24 @@ async function requireFile(projectRoot, relativePath, label) {
 
 async function sha256File(filePath) {
   const bytes = await readFile(filePath);
-  return createHash("sha256").update(bytes).digest("hex");
+  return sha256(bytes);
+}
+
+function sha256(content) {
+  return createHash("sha256").update(content).digest("hex");
+}
+
+// Profile and style digests use compact UTF-8 JSON with recursively sorted object keys.
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  const fields = Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`);
+  return `{${fields.join(",")}}`;
+}
+
+async function requireReferenceImage(projectRoot, imagePath, expectedHash, label) {
+  const file = await requireFile(projectRoot, imagePath, label);
+  assert(await sha256File(file) === expectedHash, `${label} file hash differs from its approved SHA-256.`);
 }
 
 function episodeId(ep) { return `E${String(ep).padStart(2, "0")}`; }
@@ -66,15 +93,104 @@ function shotInventory(storyboard) {
   return episodes;
 }
 
-export async function validateStaging({ projectRoot, referenceAssets, staging }) {
-  const references = referenceAssets.scene_images || [];
+function isApproved(record) {
+  return record.status === "approved" && record.approved === true;
+}
+
+function approvedScenesById(references) {
   const approvedByScene = new Map();
   for (const record of references) {
-    if (record.status !== "approved" || record.approved !== true) continue;
+    if (!isApproved(record)) continue;
     const list = approvedByScene.get(record.scene_id) || [];
     list.push(record);
     approvedByScene.set(record.scene_id, list);
   }
+  return approvedByScene;
+}
+
+function currentCharacterStyle(proposal, decisionLog) {
+  const decision = (decisionLog.decisions || []).findLast((row) => (
+    row.category === "style_selection" && row.subject === "Character reference visual style"
+  ));
+  const proposalStyle = proposal.metadata?.character_reference_style;
+  if (!decision && proposalStyle === undefined) return undefined;
+  const style = decision?.style_details;
+  assert(style && typeof style === "object" && !Array.isArray(style), "Character reference style requires a latest style decision with style_details.");
+  assert(canonicalJson(proposalStyle) === canonicalJson(style), "Proposal character reference style differs from the latest style decision.");
+  return style;
+}
+
+function hasSourceBinding(record) {
+  return record.anchor_status !== undefined || record.source_character_sha256 !== undefined || record.visual_style_sha256 !== undefined;
+}
+
+function matchesPrompt(prompt, promptHash) {
+  return typeof prompt === "string" && prompt.length > 0 && sha256(prompt) === promptHash;
+}
+
+function isStalePack(record, views, profile, styleHash, inventoryStyleHash) {
+  if (record.anchor_stale === true || record.stale === true || views.some((view) => view.stale === true)) return true;
+  if (!hasSourceBinding(record)) return styleHash !== undefined;
+  if (!profile || record.source_character_sha256 !== sha256(canonicalJson(profile))) return true;
+  if (!styleHash || styleHash !== inventoryStyleHash || record.visual_style_sha256 !== styleHash) return true;
+  if (record.anchor_visual_style_sha256 !== styleHash || !matchesPrompt(record.anchor_source_prompt, record.anchor_source_prompt_sha256)) return true;
+  return views.some((view) => view.visual_style_sha256 !== styleHash || !matchesPrompt(view.source_prompt, view.source_prompt_sha256));
+}
+
+export async function validateReferenceAssets({ projectRoot, referenceAssets, art, characters, proposal, decisionLog }) {
+  assert(Array.isArray(art.scenes), "Art has no scene inventory.");
+  assert(Array.isArray(referenceAssets.scene_images), "Reference assets have no scene image inventory.");
+  const approvedByScene = approvedScenesById(referenceAssets.scene_images);
+  const sceneIds = new Set();
+  for (const { id } of art.scenes) {
+    assert(typeof id === "string" && !sceneIds.has(id), `Art has a duplicate or invalid scene ${id}.`);
+    sceneIds.add(id);
+    const approved = approvedByScene.get(id) || [];
+    assert(approved.length === 1, `Scene ${id} must have exactly one approved image; found ${approved.length}.`);
+    await requireReferenceImage(projectRoot, approved[0].path, approved[0].sha256, `Approved location image ${id}`);
+  }
+  for (const id of approvedByScene.keys()) assert(sceneIds.has(id), `Approved image ${id} is not represented in art.`);
+
+  const style = currentCharacterStyle(proposal, decisionLog);
+  const inventoryStyle = referenceAssets.metadata?.character_reference_style;
+  const styleHash = style === undefined ? undefined : sha256(canonicalJson(style));
+  const inventoryStyleHash = inventoryStyle === undefined ? undefined : sha256(canonicalJson(inventoryStyle));
+  const profiles = new Map((characters.characters || []).map((profile) => [profile.id, profile]));
+  const characterIds = new Set();
+  const staleCharacterIds = [];
+  let approvedCharacterCount = 0;
+  for (const record of referenceAssets.character_references || []) {
+    const id = record.character_id;
+    assert(typeof id === "string" && !characterIds.has(id), `Reference assets have a duplicate or invalid character ${id}.`);
+    characterIds.add(id);
+    const views = record.views || [];
+    const approved = isApproved(record);
+    if (approved) {
+      assert(views.length === CHARACTER_VIEW_ROLES.length && CHARACTER_VIEW_ROLES.every((role) => views.some((view) => view.role === role)),
+        `Approved character reference ${id} must contain all five distinct view roles.`);
+      assert(!hasSourceBinding(record) || record.anchor_status === "approved", `Approved character reference ${id} requires an approved anchor.`);
+    }
+    if (isStalePack(record, views, profiles.get(id), styleHash, inventoryStyleHash)) {
+      staleCharacterIds.push(id);
+      continue;
+    }
+    if (!approved) continue;
+    if (hasSourceBinding(record) || (record.anchor_sha256 && record.anchor_path)) {
+      await requireReferenceImage(projectRoot, record.anchor_path, record.anchor_sha256, `Approved character anchor ${id}`);
+    } else if (record.anchor_path) {
+      await requireFile(projectRoot, record.anchor_path, `Approved character anchor ${id}`);
+    }
+    if (record.asset_json_path) await requireFile(projectRoot, record.asset_json_path, `Character asset metadata ${id}`);
+    for (const view of views) {
+      await requireReferenceImage(projectRoot, view.path, view.sha256, `Approved character reference ${id} ${view.role}`);
+    }
+    approvedCharacterCount += 1;
+  }
+  return { scene_count: sceneIds.size, approved_character_count: approvedCharacterCount, stale_character_ids: staleCharacterIds };
+}
+
+export async function validateStaging({ projectRoot, referenceAssets, staging }) {
+  const approvedByScene = approvedScenesById(referenceAssets.scene_images || []);
   const locations = staging.locations || [];
   assert(locations.length > 0, "Staging has no location inventory.");
   const seen = new Set();
@@ -228,6 +344,14 @@ function requireOption(options, name) {
 async function main(argv) {
   const { command, options } = parseArgs(argv);
   const projectRoot = requireOption(options, "project-root");
+  if (command === "reference-assets") {
+    const [referenceAssets, art, characters, proposal, decisionLog] = await Promise.all(
+      ["reference-assets", "art", "characters", "proposal", "decision-log"].map((name) => readJson(requireOption(options, name))),
+    );
+    const result = await validateReferenceAssets({ projectRoot, referenceAssets, art, characters, proposal, decisionLog });
+    process.stdout.write(JSON.stringify(result) + "\n");
+    return;
+  }
   if (command === "staging") {
     const result = await validateStaging({ projectRoot, referenceAssets: await readJson(requireOption(options, "reference-assets")), staging: await readJson(requireOption(options, "staging-json")) });
     process.stdout.write(JSON.stringify(result) + "\n");
@@ -248,7 +372,7 @@ async function main(argv) {
     process.stdout.write(JSON.stringify(result) + "\n");
     return;
   }
-  fail("Usage: validate-short-drama-artifacts.mjs <staging|render-staging|edit|render> --project-root <path> ...");
+  fail("Usage: validate-short-drama-artifacts.mjs <reference-assets|staging|render-staging|edit|render> --project-root <path> ...");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

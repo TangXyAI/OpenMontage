@@ -2,14 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "openmontage/artifacts/short_drama_reference_assets",
   "title": "Short Drama Reference Assets",
-  "description": "Location-sheet and optional character-reference plan and approved image inventory.",
+  "description": "Intermediate character references and the approved location and character image inventory.",
   "type": "object",
   "required": ["version", "scene_images"],
   "properties": {
     "version": { "type": "string", "const": "1.0" },
     "scene_images": {
       "type": "array",
-      "minItems": 1,
       "items": {
         "type": "object",
         "required": ["scene_id", "source_prompt", "source_tool", "model", "status", "approved"],
@@ -48,8 +47,21 @@
           "character_id": { "type": "string", "pattern": "^C[0-9]{2}$" },
           "asset_json_path": { "type": "string" },
           "anchor_path": { "type": "string" },
-          "anchor_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-          "views": { "type": "array", "minItems": 5, "maxItems": 5, "items": { "type": "object", "required": ["role", "path", "sha256"], "properties": { "role": { "type": "string", "enum": ["portrait_front", "portrait_side", "full_body_front_headless", "full_body_side_headless", "full_body_back_headed"] }, "path": { "type": "string", "minLength": 1 }, "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }, "additionalProperties": true } },
+          "anchor_sha256": { "$ref": "#/$defs/sha256" },
+          "anchor_status": { "enum": ["planned", "generated", "approved", "rejected"] },
+          "anchor_stale": { "type": "boolean" },
+          "anchor_stale_reason": { "$ref": "#/$defs/nonempty_string" },
+          "anchor_source_prompt": { "$ref": "#/$defs/nonempty_string" },
+          "anchor_source_prompt_sha256": { "$ref": "#/$defs/sha256" },
+          "anchor_visual_style_sha256": { "$ref": "#/$defs/sha256" },
+          "anchor_summary": { "$ref": "#/$defs/nonempty_string" },
+          "anchor_version": { "$ref": "#/$defs/image_version" },
+          "anchor_source_tool": { "$ref": "#/$defs/nonempty_string" },
+          "anchor_provider": { "$ref": "#/$defs/nonempty_string" },
+          "anchor_model": { "$ref": "#/$defs/nonempty_string" },
+          "source_character_sha256": { "$ref": "#/$defs/sha256" },
+          "visual_style_sha256": { "$ref": "#/$defs/sha256" },
+          "views": { "$ref": "#/$defs/views" },
           "source_tool": { "type": "string" },
           "provider": { "type": "string" },
           "model": { "type": "string" },
@@ -59,17 +71,118 @@
         "allOf": [
           {
             "if": { "properties": { "status": { "enum": ["generated", "approved"] } }, "required": ["status"] },
-            "then": { "required": ["views"] }
+            "then": { "required": ["views"], "properties": { "views": { "minItems": 5 } } }
           },
           {
             "if": { "properties": { "status": { "const": "approved" } }, "required": ["status"] },
             "then": { "properties": { "approved": { "const": true } } }
+          },
+          {
+            "if": { "properties": { "anchor_stale": { "const": true } }, "required": ["anchor_stale"] },
+            "then": { "required": ["anchor_stale_reason"] },
+            "else": { "not": { "required": ["anchor_stale_reason"] } }
+          },
+          {
+            "if": { "$ref": "#/$defs/bound_character" },
+            "then": { "$ref": "#/$defs/anchor_and_view_provenance" },
+            "else": { "properties": { "views": { "minItems": 5 } } }
           }
         ],
         "additionalProperties": true
       }
     },
-    "metadata": { "type": "object" }
+    "metadata": {
+      "type": "object",
+      "properties": { "character_reference_style": { "type": "object" } }
+    }
+  },
+  "if": {
+    "required": ["character_references"],
+    "properties": { "character_references": { "contains": { "$ref": "#/$defs/bound_character" } } }
+  },
+  "then": {
+    "required": ["metadata"],
+    "properties": { "metadata": { "required": ["character_reference_style"] } }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "nonempty_string": { "type": "string", "minLength": 1 },
+    "image_version": {
+      "anyOf": [{ "type": "integer", "minimum": 1 }, { "$ref": "#/$defs/nonempty_string" }]
+    },
+    "bound_character": {
+      "anyOf": [
+        { "required": ["anchor_status"] },
+        { "required": ["source_character_sha256"] },
+        { "required": ["visual_style_sha256"] }
+      ]
+    },
+    "anchor_and_view_provenance": {
+      "required": [
+        "anchor_status", "anchor_source_prompt", "anchor_source_prompt_sha256", "anchor_visual_style_sha256",
+        "anchor_summary", "anchor_version", "anchor_source_tool", "anchor_provider", "anchor_model",
+        "source_character_sha256", "visual_style_sha256"
+      ],
+      "properties": { "views": { "items": { "$ref": "#/$defs/view_provenance" } } },
+      "allOf": [
+        {
+          "if": { "properties": { "anchor_status": { "const": "planned" } } },
+          "then": { "not": { "anyOf": [{ "required": ["anchor_path"] }, { "required": ["anchor_sha256"] }] } },
+          "else": {
+            "required": ["anchor_path", "anchor_sha256"],
+            "properties": { "anchor_path": { "$ref": "#/$defs/nonempty_string" } }
+          }
+        },
+        {
+          "if": { "properties": { "anchor_status": { "not": { "const": "approved" } } } },
+          "then": { "properties": { "views": { "maxItems": 0 } } }
+        },
+        {
+          "if": { "properties": { "status": { "not": { "const": "approved" } } } },
+          "then": { "properties": { "approved": { "const": false } } }
+        }
+      ]
+    },
+    "views": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["role", "path", "sha256"],
+        "properties": {
+          "role": {
+            "enum": ["portrait_front", "portrait_side", "full_body_front_headless", "full_body_side_headless", "full_body_back_headed"]
+          },
+          "path": { "$ref": "#/$defs/nonempty_string" },
+          "sha256": { "$ref": "#/$defs/sha256" }
+        }
+      },
+      "allOf": [
+        { "contains": { "properties": { "role": { "const": "portrait_front" } } }, "minContains": 0, "maxContains": 1 },
+        { "contains": { "properties": { "role": { "const": "portrait_side" } } }, "minContains": 0, "maxContains": 1 },
+        { "contains": { "properties": { "role": { "const": "full_body_front_headless" } } }, "minContains": 0, "maxContains": 1 },
+        { "contains": { "properties": { "role": { "const": "full_body_side_headless" } } }, "minContains": 0, "maxContains": 1 },
+        { "contains": { "properties": { "role": { "const": "full_body_back_headed" } } }, "minContains": 0, "maxContains": 1 }
+      ]
+    },
+    "view_provenance": {
+      "required": ["source_prompt", "source_prompt_sha256", "visual_style_sha256", "summary", "version", "source_tool", "provider", "model"],
+      "properties": {
+        "source_prompt": { "$ref": "#/$defs/nonempty_string" },
+        "source_prompt_sha256": { "$ref": "#/$defs/sha256" },
+        "visual_style_sha256": { "$ref": "#/$defs/sha256" },
+        "summary": { "$ref": "#/$defs/nonempty_string" },
+        "version": { "$ref": "#/$defs/image_version" },
+        "source_tool": { "$ref": "#/$defs/nonempty_string" },
+        "provider": { "$ref": "#/$defs/nonempty_string" },
+        "model": { "$ref": "#/$defs/nonempty_string" },
+        "stale": { "type": "boolean" },
+        "stale_reason": { "$ref": "#/$defs/nonempty_string" }
+      },
+      "if": { "properties": { "stale": { "const": true } }, "required": ["stale"] },
+      "then": { "required": ["stale_reason"] },
+      "else": { "not": { "required": ["stale_reason"] } }
+    }
   },
   "additionalProperties": false
 }

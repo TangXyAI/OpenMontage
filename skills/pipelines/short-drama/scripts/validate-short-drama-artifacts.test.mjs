@@ -1,0 +1,249 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { validateReferenceAssets } from "./validate-short-drama-artifacts.mjs";
+
+const VIEW_ROLES = [
+  "portrait_front",
+  "portrait_side",
+  "full_body_front_headless",
+  "full_body_side_headless",
+  "full_body_back_headed",
+];
+
+const validateScript = fileURLToPath(new URL("./validate-short-drama-artifacts.mjs", import.meta.url));
+const run = promisify(execFile);
+
+function hash(content) {
+  return createHash("sha256").update(content).digest("hex");
+}
+
+async function fixture(t) {
+  const projectRoot = await mkdtemp(path.join(os.tmpdir(), "short-drama-refs-"));
+  t.after(() => rm(projectRoot, { recursive: true, force: true }));
+  const root = "assets/images";
+  await mkdir(path.join(projectRoot, root), { recursive: true });
+
+  async function addImage(name) {
+    const relativePath = `${root}/${name}.png`;
+    await writeFile(path.join(projectRoot, relativePath), name);
+    return { path: relativePath, sha256: hash(name) };
+  }
+
+  const style = { palette: { shadows: "warm", highlights: "neutral" }, label: "写实" };
+  const styleHash = hash('{"label":"写实","palette":{"highlights":"neutral","shadows":"warm"}}');
+  const profile = { name: "林", image: { prompt: "Canvas coat", negativePrompt: "Gloss" }, id: "C01" };
+  const profileHash = hash('{"id":"C01","image":{"negativePrompt":"Gloss","prompt":"Canvas coat"},"name":"林"}');
+  const scene = {
+    scene_id: "S01",
+    status: "approved",
+    approved: true,
+    ...await addImage("station"),
+  };
+  const anchor = await addImage("anchor");
+  const provenance = {
+    source_prompt: "Canvas coat character reference",
+    source_prompt_sha256: hash("Canvas coat character reference"),
+    visual_style_sha256: styleHash,
+    summary: "Canvas coat",
+    version: 1,
+    source_tool: "image_selector",
+    provider: "test-provider",
+    model: "test-model",
+  };
+  const characterPack = {
+    character_id: "C01",
+    status: "approved",
+    approved: true,
+    anchor_status: "approved",
+    anchor_path: anchor.path,
+    anchor_sha256: anchor.sha256,
+    source_character_sha256: profileHash,
+    visual_style_sha256: styleHash,
+    ...Object.fromEntries(Object.entries(provenance).map(([key, value]) => [`anchor_${key}`, value])),
+    views: await Promise.all(VIEW_ROLES.map(async (role) => ({
+      role,
+      ...provenance,
+      ...await addImage(role),
+    }))),
+  };
+  return {
+    projectRoot,
+    art: { scenes: [{ id: "S01" }] },
+    characters: { characters: [profile] },
+    referenceAssets: {
+      version: "1.0",
+      scene_images: [scene],
+      character_references: [characterPack],
+      metadata: { character_reference_style: structuredClone(style) },
+    },
+    proposal: { metadata: { character_reference_style: structuredClone(style) } },
+    decisionLog: { decisions: [{
+      category: "style_selection",
+      subject: "Character reference visual style",
+      style_details: structuredClone(style),
+    }] },
+  };
+}
+
+test("validates scene files and counts an approved character pack", async (t) => {
+  assert.deepEqual(await validateReferenceAssets(await fixture(t)), {
+    scene_count: 1, approved_character_count: 1, stale_character_ids: [],
+  });
+});
+
+test("requires every art scene to have an approved image", async (t) => {
+  const input = await fixture(t);
+  input.art.scenes.push({ id: "S02" });
+  await assert.rejects(validateReferenceAssets(input), /S02.*exactly one approved/);
+});
+
+test("excludes an unapproved scene image", async (t) => {
+  const input = await fixture(t);
+  input.referenceAssets.scene_images[0].approved = false;
+  await assert.rejects(validateReferenceAssets(input), /S01.*exactly one approved/);
+});
+
+test("rejects duplicate approved images for the same art scene", async (t) => {
+  const input = await fixture(t);
+  input.referenceAssets.scene_images.push({ ...input.referenceAssets.scene_images[0] });
+  await assert.rejects(validateReferenceAssets(input), /S01.*exactly one approved/);
+});
+
+test("rejects an approved scene image outside the current art inventory", async (t) => {
+  const input = await fixture(t);
+  input.referenceAssets.scene_images.push({ ...input.referenceAssets.scene_images[0], scene_id: "S02" });
+  await assert.rejects(validateReferenceAssets(input), /S02.*art/);
+});
+
+test("rejects a path that escapes the project", async (t) => {
+  const input = await fixture(t);
+  input.referenceAssets.scene_images[0].path = "..\\outside.png";
+  await assert.rejects(validateReferenceAssets(input), /escapes the project/);
+});
+
+test("rejects a link to an image outside the project", async (t) => {
+  const input = await fixture(t);
+  const external = await mkdtemp(path.join(os.tmpdir(), "short-drama-external-"));
+  t.after(() => rm(external, { recursive: true, force: true }));
+  await writeFile(path.join(external, "station.png"), "station");
+  await symlink(external, path.join(input.projectRoot, "external"), "junction");
+  input.referenceAssets.scene_images[0].path = "external/station.png";
+  await assert.rejects(validateReferenceAssets(input), /escapes the project/);
+});
+
+test("rejects a changed approved scene file", async (t) => {
+  const input = await fixture(t);
+  await writeFile(path.join(input.projectRoot, input.referenceAssets.scene_images[0].path), "replaced");
+  await assert.rejects(validateReferenceAssets(input), /S01.*hash/i);
+});
+
+test("rejects a changed approved character view file", async (t) => {
+  const input = await fixture(t);
+  await writeFile(path.join(input.projectRoot, input.referenceAssets.character_references[0].views[0].path), "replaced");
+  await assert.rejects(validateReferenceAssets(input), /portrait_front.*hash/i);
+});
+
+test("requires all five distinct roles in an approved pack", async (t) => {
+  const input = await fixture(t);
+  input.referenceAssets.character_references[0].views[1].role = "portrait_front";
+  await assert.rejects(validateReferenceAssets(input), /C01.*five.*roles/);
+});
+
+test("excludes a pack when its character profile changes", async (t) => {
+  const input = await fixture(t);
+  input.characters.characters[0].image.prompt = "Leather jacket";
+  assert.deepEqual(await validateReferenceAssets(input), {
+    scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"],
+  });
+});
+
+test("excludes a pack when its style digest changes", async (t) => {
+  const input = await fixture(t);
+  input.referenceAssets.character_references[0].visual_style_sha256 = hash("former-style");
+  assert.deepEqual(await validateReferenceAssets(input), {
+    scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"],
+  });
+});
+
+test("excludes a pack when its stored source prompt changes", async (t) => {
+  const input = await fixture(t);
+  const pack = input.referenceAssets.character_references[0];
+  const stale = { scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"] };
+  pack.anchor_source_prompt += " Change the color of the coat.";
+  assert.deepEqual(await validateReferenceAssets(input), stale);
+  pack.anchor_source_prompt = "Canvas coat character reference";
+  pack.views[0].source_prompt += " Change the color of the coat.";
+  assert.deepEqual(await validateReferenceAssets(input), stale);
+});
+
+test("excludes an earlier approval after the reference style is revised", async (t) => {
+  const input = await fixture(t);
+  const latest = { ...input.decisionLog.decisions[0], style_details: { label: "Illustrated drama" } };
+  input.decisionLog.decisions.push(latest);
+  input.proposal.metadata.character_reference_style = latest.style_details;
+  assert.deepEqual(await validateReferenceAssets(input), {
+    scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"],
+  });
+});
+
+test("requires the proposal to match the latest style decision", async (t) => {
+  const input = await fixture(t);
+  input.decisionLog.decisions.push({ ...input.decisionLog.decisions[0], style_details: { label: "Illustrated drama" } });
+  await assert.rejects(validateReferenceAssets(input), /proposal.*latest style decision/i);
+});
+
+test("recognizes explicitly stale anchor and view approvals", async (t) => {
+  const input = await fixture(t);
+  const pack = input.referenceAssets.character_references[0];
+  const stale = { scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"] };
+  pack.anchor_stale = true;
+  assert.deepEqual(await validateReferenceAssets(input), stale);
+  pack.anchor_stale = false;
+  pack.views[0].stale = true;
+  assert.deepEqual(await validateReferenceAssets(input), stale);
+});
+
+test("retains a legacy full pack without style and profile bindings", async (t) => {
+  const input = await fixture(t);
+  delete input.referenceAssets.metadata;
+  input.proposal = {};
+  input.decisionLog.decisions = [];
+  const pack = input.referenceAssets.character_references[0];
+  input.referenceAssets.character_references[0] = {
+    character_id: "C01",
+    approved: true,
+    status: "approved",
+    anchor_path: pack.anchor_path,
+    anchor_sha256: pack.anchor_sha256,
+    views: pack.views.map(({ role, path, sha256 }) => ({ role, path, sha256 })),
+  };
+  assert.deepEqual(await validateReferenceAssets(input), {
+    scene_count: 1, approved_character_count: 1, stale_character_ids: [],
+  });
+});
+
+test("reference-assets command validates the supplied artifact files", async (t) => {
+  const input = await fixture(t);
+  const artifacts = {
+    art: input.art,
+    characters: input.characters,
+    proposal: input.proposal,
+    "decision-log": input.decisionLog,
+    "reference-assets": input.referenceAssets,
+  };
+  const args = [validateScript, "reference-assets", "--project-root", input.projectRoot];
+  for (const [name, artifact] of Object.entries(artifacts)) {
+    const file = path.join(input.projectRoot, `${name}.json`);
+    await writeFile(file, JSON.stringify(artifact));
+    args.push(`--${name}`, file);
+  }
+  const { stdout } = await run(process.execPath, args);
+  assert.deepEqual(JSON.parse(stdout), { scene_count: 1, approved_character_count: 1, stale_character_ids: [] });
+});
