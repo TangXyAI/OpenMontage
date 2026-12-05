@@ -280,6 +280,5 @@ export function OutlineReport({ value }: { value: Data }) {
       <p className={failed.length ? 'outline-gate-summary is-fail' : 'outline-gate-summary'} role={failed.length ? 'alert' : 'status'}>{failed.length ? `${failed.length} 项未通过` : pending.length ? `${pending.length} 项待大模型语义评审` : '全部通过'}</p>
     </section>
 
-    <details className="outline-details"><summary>查看完整数据</summary><pre>{JSON.stringify(outline, null, 2)}</pre></details>
   </article>;
 }

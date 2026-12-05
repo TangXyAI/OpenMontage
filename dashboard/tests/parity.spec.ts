@@ -39,6 +39,30 @@ test('character search, graph, copy prompts and export remain available',async({
   await page.getByRole('button',{name:'关系图谱'}).click();await expect(page.getByRole('group',{name:'人物关系图'})).toBeVisible();await expect(page.getByText('Ada — Bo')).toBeVisible();
   const download=page.waitForEvent('download');await page.getByRole('button',{name:'导出 JSON'}).click();expect((await download).suggestedFilename()).toBe('characters.json');
 });
+test('人物列表只显示姓名和已有分档',async({page})=>{
+  const cast={characters:[{id:'a',name:'Ada',importance:'protagonist',oneLiner:'勇敢的船长'},{id:'b',name:'Bo',importance:'supporting',oneLiner:'神秘的旅人'},{id:'c',name:'Chi',oneLiner:'未知人物'}]};
+  await mock(page,stateFor('characters','short_drama_characters',cast));await page.goto('/p/fixture?static=1');
+  const list=page.locator('.character-layout > aside');
+  await expect(list.getByRole('group',{name:'主角'}).getByRole('button',{name:'Ada'})).toBeVisible();
+  const row=list.getByRole('button',{name:'Ada'});
+  for(const width of [1280,375]){
+    await page.setViewportSize({width,height:800});
+    const nameBox=await row.locator('b').boundingBox(),starBox=await row.locator('svg').boundingBox();
+    expect(nameBox!.y+nameBox!.height).toBeGreaterThan(starBox!.y);
+    expect(starBox!.x).toBeGreaterThanOrEqual(nameBox!.x+nameBox!.width);
+    expect(Math.abs((nameBox!.y+nameBox!.height/2)-(starBox!.y+starBox!.height/2))).toBeLessThan(1);
+  }
+  await expect(list.getByRole('group',{name:'配角'}).getByRole('button',{name:'Bo'})).toBeVisible();
+  await expect(list.getByRole('group',{name:'未分类'}).getByRole('button',{name:'Chi'})).toBeVisible();
+  await expect(list.getByRole('button',{name:'Ada'}).locator('svg')).toHaveClass(/character-star/);
+  await expect(list.getByRole('button',{name:'Bo'}).locator('svg')).toHaveCount(0);
+  await expect(list).not.toContainText('勇敢的船长');
+  await expect(page.locator('.character-layout > div').getByText('勇敢的船长')).toBeVisible();
+  await list.getByRole('button',{name:'Bo'}).click();
+  await expect(page.locator('.character-layout > div').getByText('神秘的旅人')).toBeVisible();
+  await page.getByRole('textbox',{name:'搜索角色'}).fill('未知人物');
+  await expect(list.getByRole('button',{name:'Chi',exact:true})).toBeVisible();
+});
 test('mobile layout stays inside viewport',async({page})=>{
   await page.setViewportSize({width:375,height:812});await mock(page,stateFor('idea','brief',{hook:'A long title'}));await page.goto('/p/fixture?static=1');await page.waitForSelector('.stage');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

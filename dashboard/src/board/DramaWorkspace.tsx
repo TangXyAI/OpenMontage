@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, Clapperboard, Clock3, Film, PanelRightOpen, Pause, Play, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Clapperboard, Film, PanelRightOpen, Pause, Play, X } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Button } from '../components/ui/button';
 import { Slider } from '../components/ui/slider';
@@ -65,7 +65,8 @@ function StageMedia({s,stage,projectId,previews,setPreviews,renderIndex,setRende
 
 function ReplayControls({bounds,replay,setReplay}:Pick<Props,'bounds'|'replay'|'setReplay'>) {
   if(!bounds)return null;
-  return <div className="studio-replay">{replay?<><Button variant="outline" size="icon" onClick={()=>setReplay({...replay,playing:!replay.playing})} aria-label={replay.playing?'暂停回放':'播放回放'}>{replay.playing?<Pause size={15}/>:<Play size={15}/>}</Button><Slider label="回放时间" min={bounds.t0} max={bounds.t1} value={replay.t} onValueChange={t=>setReplay({t,playing:false})}/><span>{new Date(replay.t).toLocaleTimeString()}</span><Button variant="ghost" onClick={()=>setReplay(null)}>返回实时</Button></>:<Button variant="ghost" onClick={()=>setReplay({t:bounds.t0,playing:true})}><RotateCcw size={14}/> 回放制作过程</Button>}</div>;
+  const time=replay?.t??bounds.t1;
+  return <div className="studio-replay" role="group" aria-label="制作过程回放"><span className="studio-replay-label">制作回放</span><Button className="studio-replay-play" variant="outline" size="icon" onClick={()=>setReplay({t:!replay||time>=bounds.t1?bounds.t0:time,playing:!replay?.playing})} aria-label={replay?.playing?'暂停回放':'播放回放'}>{replay?.playing?<Pause size={14}/>:<Play size={14}/>}</Button><Slider label="回放时间" min={bounds.t0} max={bounds.t1} value={time} onValueChange={t=>setReplay({t,playing:false})}/><time className="studio-replay-time" dateTime={new Date(time).toISOString()}>{new Date(time).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})}</time><Button className="studio-replay-live" variant="outline" disabled={!replay} onClick={()=>setReplay(null)}>{!replay&&<i aria-hidden="true"/>}{replay?'返回实时':'实时'}</Button></div>;
 }
 
 function StageReview({review}:{review:Data|undefined}) {
@@ -82,12 +83,11 @@ export function DramaWorkspace({s,stage,awaiting,entries,projectId,backUrl,error
     <div className="studio-body">
       <header className="studio-topbar"><div className="studio-project-identity"><Link className="studio-back" to={backUrl} aria-label="返回项目库"><ArrowLeft size={17}/></Link><div className="studio-project-name"><strong>{s.title}</strong><span>OPENMONTAGE / {s.series||'独立项目'} · 短剧</span></div><div className="studio-header-progress"><span>制作进度</span><b>{complete} / {s.stages.length}</b><div className="studio-progress"><i style={{width:`${s.stages.length?complete/s.stages.length*100:0}%`}}/></div></div></div><div className="studio-top-actions"><span className={`studio-live ${awaiting?'is-waiting':''}`}><i/>{awaiting?'等待审阅':s.live?'制作中':'项目静置'}</span><Dialog.Trigger asChild><Button variant="outline" className="studio-notes-trigger"><PanelRightOpen size={15}/> 制作记录</Button></Dialog.Trigger><ThemeToggle/></div></header>
       <StudioNavigation s={s} stage={stage} setSelected={setSelected}/>
-      <ReplayControls bounds={bounds} replay={replay} setReplay={setReplay}/>
       <div className="studio-content">
         <main className="studio-content-main" id="studio-main">
-          <header className="studio-page-heading"><div><div className="studio-eyebrow"><span>{String(stageIndex+1).padStart(2,'0')}</span><i/> {info.en}</div><h1>{info.title}</h1><p>{info.description}</p></div><div className="studio-page-meta"><span className={`studio-status ${stage?.status||'pending'}`}><i/>{stateLabel(stage?.status)}</span>{displayDate(stage?.timestamp)&&<span className="studio-updated"><Clock3 size={13}/> 更新于 {displayDate(stage.timestamp)}</span>}</div></header>
+          <header className="studio-page-heading"><div className="studio-page-intro"><div className="studio-eyebrow"><span>{String(stageIndex+1).padStart(2,'0')}</span><i/> {info.en}</div><div className="studio-title-row"><h1>{info.title}</h1><ReplayControls bounds={bounds} replay={replay} setReplay={setReplay}/></div><div className="studio-heading-foot"><p>{info.description}</p><div className="studio-page-meta"><span className={`studio-status ${stage?.status||'pending'}`}><i/>{stateLabel(stage?.status)}</span>{displayDate(stage?.timestamp)&&<span className="studio-updated">更新于 {displayDate(stage.timestamp)}</span>}</div></div></div></header>
           <StageNotices s={s} stage={stage} awaiting={awaiting} error={error} replay={replay} setReplay={setReplay} setSelected={setSelected}/>
-          <div className="studio-report-area">{entries.length?entries.map(([name,value])=><ShortDramaReport key={name} name={name} value={value} project={projectId} images={s.character_images||{}} context={s.artifacts} quality={stage?.review_artifacts?.quality_checks} approved={stage?.human_approved===true} sourceFiles={stage?.source_files}/>):<div className="studio-empty"><span><Film size={20}/></span><h3>{stage?.status==='pending'?'这一阶段还未开始':'暂无阶段内容'}</h3><p>阶段产物准备好后，会在这里显示。</p></div>}</div>
+          <div className="studio-report-area">{entries.length?entries.map(([name,value])=><ShortDramaReport key={name==='quality_checks'?`${stage?.name}:${name}`:name} name={name} value={value} project={projectId} images={s.character_images||{}} context={s.artifacts} quality={stage?.review_artifacts?.quality_checks} approved={stage?.human_approved===true} sourceFiles={stage?.source_files}/>):<div className="studio-empty"><span><Film size={20}/></span><h3>{stage?.status==='pending'?'这一阶段还未开始':'暂无阶段内容'}</h3><p>阶段产物准备好后，会在这里显示。</p></div>}</div>
           {!['art','drama_script','storyboard','drama_edit','drama_compose'].includes(stage?.name)&&stage?.review_artifacts?.quality_checks&&<section className="studio-review-details"><ExpandableValue title="查看质量检查" name="质量检查" value={stage.review_artifacts.quality_checks} project={projectId}/></section>}
           <StageMedia s={s} stage={stage} projectId={projectId} previews={previews} setPreviews={setPreviews} renderIndex={renderIndex} setRenderIndex={setRenderIndex}/>
           <StageReview review={stage?.review}/>

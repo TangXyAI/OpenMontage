@@ -12,18 +12,35 @@ async function open(page:Page, fixture:object) {
   await page.route('**/api/project/fixture/state',route=>route.fulfill({json:fixture}));
   await page.goto('/p/fixture?static=1');
 }
-test('项目回放位于阶段目录下，切换阶段时保持同一回放状态',async({page})=>{
+test('项目回放始终与阶段标题同行并保持回放状态',async({page})=>{
+  await page.setViewportSize({width:1600,height:900});
   const fixture=state('idea','brief',{hook:'故事'});
   Object.assign(fixture.stages[0],{history_entries:[{timestamp:'2026-01-01T00:00:00Z',status:'in_progress'},{timestamp:'2026-01-01T00:00:10Z',status:'awaiting_human'}]});
   fixture.stages.push({name:'adaptation',status:'pending',produces:[],artifacts:{},report_path:''});
   await open(page,fixture);
   const replay=page.locator('.studio-replay');
-  await expect(page.locator('.studio-navigation + .studio-replay')).toHaveCount(1);
   await expect(replay).toHaveCount(1);
-  await page.getByRole('button',{name:'回放制作过程'}).click();
-  await page.getByRole('button',{name:'暂停回放'}).click();
   const slider=page.getByRole('slider',{name:'回放时间'});
+  const play=page.getByRole('button',{name:'播放回放'});
+  const live=replay.locator('.studio-replay-live');
+  await expect(slider).toBeVisible();
+  await expect(replay.getByText('制作回放',{exact:true})).toBeVisible();
+  await expect(live).toBeDisabled();
+  await expect(live).toHaveText('实时');
+  const heading=page.getByRole('heading',{name:'创意需求'});
+  const titleBox=await heading.boundingBox();const replayBox=await replay.boundingBox();
+  expect(Math.abs((titleBox!.y+titleBox!.height/2)-(replayBox!.y+replayBox!.height/2))).toBeLessThan(3);
+  const titleRowBox=await page.locator('.studio-title-row').boundingBox();
+  expect(Math.abs((replayBox!.x+replayBox!.width)-(titleRowBox!.x+titleRowBox!.width))).toBeLessThan(2);
+  await play.click();
+  await expect(live).toHaveText('返回实时');
+  await page.getByRole('button',{name:'暂停回放'}).click();
   await slider.focus();await page.keyboard.press('End');
+  await play.click();
+  await expect(page.getByRole('button',{name:'暂停回放'})).toBeVisible();
+  await page.getByRole('button',{name:'暂停回放'}).click();
+  expect(Number(await slider.getAttribute('aria-valuenow'))).toBeLessThan(Number(await slider.getAttribute('aria-valuemax')));
+  await slider.focus();await page.keyboard.press('Home');
   const time=await slider.getAttribute('aria-valuenow');
   await page.getByRole('button',{name:/02 改编大纲/}).click();
   await expect(page.getByRole('heading',{name:'改编大纲'})).toBeVisible();
@@ -32,8 +49,20 @@ test('项目回放位于阶段目录下，切换阶段时保持同一回放状�
   await page.setViewportSize({width:375,height:812});
   await expect(slider).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await page.getByRole('button',{name:'返回实时'}).click();
-  await expect(page.getByRole('button',{name:'回放制作过程'})).toBeVisible();
+  const mobileTitle=await page.getByRole('heading',{name:'改编大纲'}).boundingBox();
+  const mobileReplay=await replay.boundingBox();
+  expect(Math.abs((mobileTitle!.y+mobileTitle!.height/2)-(mobileReplay!.y+mobileReplay!.height/2))).toBeLessThan(3);
+  await slider.focus();await page.keyboard.press('End');
+  await expect(slider).toHaveAttribute('aria-valuenow',await slider.getAttribute('aria-valuemax')||'');
+  await live.click();
+  await expect(live).toBeDisabled();
+  await expect(slider).toHaveAttribute('aria-valuenow',await slider.getAttribute('aria-valuemax')||'');
+  await slider.focus();await page.keyboard.press('Home');
+  await expect(live).toBeEnabled();
+});
+test('没有可回放时间范围时不显示回放控件',async({page})=>{
+  await open(page,state('idea','brief',{hook:'故事'}));
+  await expect(page.locator('.studio-replay')).toHaveCount(0);
 });
 test('需求阶段提供多份项目原文链接并标记不可用文件',async({page})=>{
   const fixture=state('idea','brief',{hook:'故事'});
@@ -72,6 +101,9 @@ const cases = [
 for (const [stage,name,data,expected] of cases) test(`短剧阶段 ${stage} 使用原生报告`,async({page})=>{
   await open(page,state(stage,name,data));
   await expect(page.getByText(expected,{exact:false}).first()).toBeVisible();
+  await expect(page.getByText('完整需求信息',{exact:true})).toHaveCount(0);
+  await expect(page.locator('.report-data')).toHaveCount(0);
+  await expect(page.getByText('查看完整数据',{exact:true})).toHaveCount(0);
   await expect(page.locator('iframe')).toHaveCount(0);
   await expect(page.getByRole('link',{name:/打开报告/})).toHaveCount(0);
 });
@@ -205,6 +237,22 @@ test('短剧阶段展示检查点绑定的完整决策记录',async({page})=>{
   await expect(page.getByText('制作决策记录')).toBeVisible();
   await expect(page.getByText('最终选择',{exact:true})).toBeVisible();
 });
+test('所有阶段的质量门与统计默认折叠，展开后可查看并切换阶段重置',async({page})=>{
+  const fixture=state('idea','brief',{hook:'故事'}) as any;
+  const stages=['idea','adaptation','characters','art','drama_script','proposal','reference_assets','staging','storyboard','assets','drama_edit','drama_compose'];
+  fixture.stages=stages.map((name,index)=>({name,status:index?'pending':'awaiting_human',produces:[],artifacts:{},review_artifacts:{quality_checks:{checks:[{name:'检查依据',detail:`${name} 检查结果`}]}}}));
+  await open(page,fixture);
+  for(const [index,stage] of stages.entries()){
+    if(index) await page.getByRole('navigation',{name:'制作阶段'}).getByRole('button').nth(index).click();
+    const report=page.locator('[data-artifact="quality_checks"]');
+    const summary=report.locator('summary');
+    await expect(report).not.toHaveAttribute('open','');
+    await expect(report.getByText(`${stage} 检查结果`,{exact:true})).not.toBeVisible();
+    await summary.click();
+    await expect(report.getByText(`${stage} 检查结果`,{exact:true})).toBeVisible();
+  }
+});
+
 for (const [stage,name,data] of [
   ['art','short_drama_art',{source:'测试',scenes:[{id:'S01',name:'屋内'}],props:[]}],
   ['drama_script','short_drama_script',{source:'测试',episodes:[{ep:1,scenes:[{flow:[{speaker:'C01',line:'你好'}]}]}]}],
