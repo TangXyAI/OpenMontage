@@ -2,26 +2,55 @@
 
 ## Purpose
 
-Build the approved character bible and stable character identity prompts from the adaptation outline and source material.
+Build the character bible and identity prompts from the adaptation outline and source material. Once the text is approved, the user can choose to generate character reference packs early.
 
-## Inputs and Output
+## Inputs and Outputs
 
-- Inputs: short_drama_outline, source material, and the approved brief.
-- Output: short_drama_characters, preserving the native cast.json structure.
+- Inputs are the approved `short_drama_outline`, source material and approved brief. On revision, load the current `characters` checkpoint and the cumulative project `decision_log`.
+- Outputs are `short_drama_characters` with the native text-only `cast.json` structure, the early `short_drama_reference_assets` inventory, and the cumulative `decision_log`.
 
-## Process
+## Text Bible Approval
 
 1. Read skills/short-drama/upstream/novel-characters/SKILL.md.
 2. Seed the roster from the approved outline so character membership and Cxx identity remain stable.
 3. Read source evidence for aliases, relationships, appearance, and character arcs. Keep original-language evidence verbatim.
 4. Produce profiles, image prompts, voice prompts, and character-sheet instructions according to the upstream language contract.
 5. Run the vendored character validator and render its report under the project workspace.
-6. Save the native payload as short_drama_characters and request approval.
+6. Save the native payload as `short_drama_characters`. Write the `characters` checkpoint as `awaiting_human`, present the text and prompts, and end the turn. Open image planning only after the user approves this exact bible. Archive and re-review any text revision before using it for images.
+7. Offer the user an exact character selection, with recurring leads as a starting option. An explicit skip or an empty selection means no image tool calls. Record the approved skip or selection in the decision log. On an initial skip, emit `short_drama_reference_assets` with `version="1.0"`, `scene_images=[]` and `character_references=[]`, then complete `characters`. On a revisit, retain unaffected approved packs.
 
-## Boundary
+## Image Batch Plan
 
-This is a text-design stage. It does not generate images or audio. The later reference_assets stage may turn approved image prompts into optional character-reference images, but it cannot change this bible.
+1. Run the OpenMontage capability preflight. Read the vendored `skills/short-drama/upstream/character-refs/SKILL.md` and its intake/model references for image design. Use the registry to choose an available `image_selector` route that supports both text-to-image and deriving views from an image. Read the selected tool's declared Layer 3 skill before prompting or calling it. If unavailable, present the capability menu and wait for a revised choice or explicit skip.
+2. Present the exact character IDs and names, the representative sample character, the style, the selected tool/provider/model, aspect ratio, one anchor and five views for each character, total image count, estimated cost and project-relative output path for every image. Show sample spend and the total budget, including any retries covered by the plan. State that a later `text_only` proposal will use native scene images for H3 and will bind no character references.
+3. Save the structured plan and its exact style object to `artifacts/reviews/character_image_batch_plan-v<N>.json`. Bind its project-relative path and SHA-256 to `metadata.review_artifacts.character_image_batch_plan` as `{path, sha256}`. Checkpoint `characters` as `awaiting_human` and end the turn. Require explicit approval of the whole plan and style before any image-generation call.
+4. Append an approved decision with category `style_selection`, subject `Character reference visual style`, and the approved object in `style_details`. Copy that object verbatim into `short_drama_reference_assets.metadata.character_reference_style`. Assign a new decision ID for a changed choice and retain the superseded option in `options_considered` with `rejected_because`. Reuse the latest decision when the exact style was already approved for this revision. Persist the decision and plan approval in the `characters` checkpoint before generation.
+5. For each image call, announce the approved tool, provider, model and whether it is a sample or batch item. Pin `preferred_tool`, restrict `allowed_providers` to the approved provider, and bind the approved model or workflow and explicit project `output_path`. Stop if that route becomes unavailable.
+
+## Anchor and Pack Approval
+
+1. Generate only the selected sample first, a front full-body anchor. Record it with `anchor_status="generated"` pending review. Present the actual image for comparison with the approved bible, checking identity, age, face, clothing, full-body framing and style. Set `anchor_status="approved"` only after explicit approval of those exact image bytes. Only then generate the other selected anchors and obtain the same approval for each.
+2. For a refused anchor, save `anchor_status="rejected"` and rerun only that anchor in the next approved version. For a stale anchor, preserve the prior approval in history, record `anchor_stale` and `anchor_stale_reason`, and get new approval. Any views of a replaced anchor must be regenerated and reviewed against the new one. If a retry falls outside the approved scope or budget, get approval of the revised image plan before making the retry call.
+3. Wait until all selected anchors are approved and their SHA-256 digests still match. Derive each set from each character's own approved anchor as the sole image reference, using `image_selector` and the approved text prompts. Keep the five views ordered as follows.
+
+   - `portrait_front`
+   - `portrait_side`
+   - `full_body_front_headless`
+   - `full_body_side_headless`
+   - `full_body_back_headed`
+
+   Count six images per character, including the separately reviewed anchor.
+
+4. Update the schema-valid inventory as files arrive. Use `status="planned"` and `approved=false` until a pack has all five views, then use `status="generated"` and `approved=false` while the full pack awaits review. After explicit pack approval, recheck the paths, digests and approved anchor, then set `status="approved"` and `approved=true`. Register its five ordered views with `NarrativeAssets`, following the registration contract in `reference-assets-director.md`. The anchor remains in the review inventory. Finish `characters` with `human_approved=True` only after all selected packs are approved or the user explicitly skips the image flow.
+
+## File Provenance and Resume
+
+- For each new image reserve a unique project-relative path under `assets/images/characters/<character_id>/v<N>/`. Check that it resolves inside that character directory and has no `.` or `..` path segments. Give the anchor and each view distinct paths and never overwrite a file, even on a failed or rejected take. Store the new version and retain old files with their checkpoint history.
+- Store `source_character_sha256` for the full approved profile row and `visual_style_sha256` for the approved style object. Compute both from compact UTF-8 JSON with recursively sorted object keys and unchanged array order, matching `canonicalJson` in `validate-short-drama-artifacts.mjs`. Record the exact source prompt, SHA-256 of its UTF-8 bytes, style digest, summary, version, source tool, provider/model, image path and SHA-256 of the file bytes. Use the `anchor_` fields for the anchor and the view fields for each derived image.
+- Use the real `characters` checkpoint for all gates. Keep the canonical bible, partial reference inventory and decision log in `artifacts` and record the pending gate, approvals and reviewed digests in `metadata.partial_progress`. Bind review snapshots under `metadata.review_artifacts` using project-relative `{path, sha256}` references. Write `awaiting_human`, present the item and end the turn for the text, plan, sample, remaining anchor and pack approvals. Resume from the stored gate and check its digests before moving on.
+- Set the manifest condition `character_image_batch_plan_ready` only for a nonempty selection on an approved text bible when its plan is ready for review. Set `character_anchor_sample_ready` when that plan is approved and the sample is ready for review. Set `character_reference_pack_ready` when the sample and each selected anchor are approved and a full pack is ready for review. On a skip or empty selection all three conditions are false.
+- A profile or prompt revision invalidates affected provenance-bearing packs and their anchors/views. Record `stale` and `stale_reason` for affected packs/views and the corresponding anchor fields, preserve prior approvals and files in history, and rerun the applicable plan, anchor and pack gates before reuse. Reconcile revised character references into the later reference inventory without dropping existing scene records.
 
 ## Review
 
-Confirm each Cxx ID maps to the outline, image prompts omit character names as required, voice prompts preserve approved dialogue/performance intent, and source evidence is traceable.
+Confirm each Cxx ID maps to the outline, image prompts omit character names as required, voice prompts preserve approved dialogue/performance intent, and source evidence is traceable. For generated packs, verify the approved style, the six project-contained paths, the previewed image digests and the separate text, plan, anchor and pack approvals.

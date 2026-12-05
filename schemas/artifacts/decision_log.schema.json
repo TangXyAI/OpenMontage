@@ -43,7 +43,8 @@
               "visual_accuracy_check",
               "approval_policy",
               "enhancement_selection",
-              "reference_conditioning_selection"
+              "reference_conditioning_selection",
+              "style_selection"
             ],
             "description": "What class of decision this is"
           },
@@ -81,6 +82,10 @@
             "type": "string",
             "description": "Why this option was selected over alternatives"
           },
+          "style_details": {
+            "type": "object",
+            "description": "The exact approved style object carried into affected production artifacts"
+          },
           "user_visible": {
             "type": "boolean",
             "default": true,
@@ -98,6 +103,8 @@
             "description": "Agent's confidence in this decision (0 = uncertain, 1 = certain)"
           }
         },
+        "if": { "properties": { "category": { "const": "style_selection" } } },
+        "then": { "required": ["style_details"] },
         "additionalProperties": false
       }
     }
