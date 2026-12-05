@@ -120,6 +120,15 @@ test('其他流程仍保留原有报告',async({page})=>{
   await open(page,state('idea','brief',{hook:'原流程'},'cinematic'));
   await expect(page.locator('iframe')).toHaveCount(1);
 });
+test('场景概览的出现集数与集数总计清晰区分',async({page})=>{
+  const example=JSON.parse(await readFile('../skills/short-drama/upstream/novel-outline/examples/渡口-outline.json','utf8'));
+  example.episodes=[example.episodes[5],...example.episodes.slice(0,5),example.episodes[5]];
+  await open(page,state('adaptation','short_drama_outline',example));
+  const cards=page.locator('.outline-scene-card');
+  await expect(cards.filter({has:page.getByRole('heading',{name:'渡船船舱'})})).toContainText('出现集数：1 · 2 · 3 · 4 · 5 · 6（共 6 集）');
+  await expect(cards.filter({has:page.getByRole('heading',{name:'渡口栈桥'})})).toContainText('出现集数：1 · 6（共 2 集）');
+  await expect(cards.filter({has:page.getByRole('heading',{name:'对岸芦苇滩'})})).toContainText('出现集数：5（共 1 集）');
+});
 test('真实大纲展示分集钩子、人物场景矩阵和所有分集',async({page})=>{
   const example=JSON.parse(await readFile('../skills/short-drama/upstream/novel-outline/examples/渡口-outline.json','utf8'));
   await open(page,state('adaptation','short_drama_outline',example));

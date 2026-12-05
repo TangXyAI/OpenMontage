@@ -237,21 +237,22 @@ export function gateReport(outline, { semanticChecks = true } = {}) {
 
 export function computeAssets(outline) {
   const eps = Array.isArray(outline?.episodes) ? outline.episodes : [];
+  const episodesUsing = (field, id) => [...new Set(eps.filter((e) => (e?.[field] ?? []).includes(id)).map((e) => e.ep))].sort((a, b) => a - b);
 
   const scenes = (outline?.scenes ?? []).map((s) => {
-    const episodes = eps.filter((e) => (e?.sceneIds ?? []).includes(s.id)).map((e) => e.ep);
+    const episodes = episodesUsing('sceneIds', s.id);
     return { id: s.id, name: s.name, primary: !!s.primary, uses: episodes.length, episodes, reusePlan: s.reusePlan ?? null };
   });
 
   const characters = (outline?.characters ?? []).map((c) => {
-    const episodes = eps.filter((e) => (e?.characterIds ?? []).includes(c.id)).map((e) => e.ep);
+    const episodes = episodesUsing('characterIds', c.id);
     return { id: c.id, name: c.name, role: c.role, tier: c.tier, uses: episodes.length, episodes };
   });
 
   // 道具跟场景同一个套路：分集既然带了 propIds，清单就是纯汇总。
   // 没有 props 字段的旧大纲返回空数组，调用方按空处理即可。
   const props = (outline?.props ?? []).map((pr) => {
-    const episodes = eps.filter((e) => (e?.propIds ?? []).includes(pr.id)).map((e) => e.ep);
+    const episodes = episodesUsing('propIds', pr.id);
     return {
       id: pr.id, name: pr.name, function: pr.function ?? '',
       uses: episodes.length, episodes, beatIds: pr.beatIds ?? [],

@@ -220,7 +220,7 @@ export function OutlineReport({ value }: { value: Data }) {
             <div className="outline-episode-strip" aria-label={`${scene.name} 出现集数`}>
               {Array.from({ length: total }, (_, index) => <i className={scene.episodes.includes(index + 1) ? 'is-used' : ''} key={index} title={`第 ${index + 1} 集`} />)}
             </div>
-            <p>出现集数：{fmtEpisodes(scene.episodes)} · {scene.uses} 集</p>
+            <p>出现集数：{fmtEpisodes(scene.episodes)}（共 {scene.uses} 集）</p>
             <p><b>承载情节：</b>{carriedText || '暂无关联情节'}</p>
             {scene.reusePlan ? <p className="outline-reuse-plan"><b>复用方案：</b>{scene.reusePlan}</p> : <p><b>出场人物：</b>{castIds.map((id) => characterById.get(id) || id).join('、') || '暂无'}</p>}
           </article>;
