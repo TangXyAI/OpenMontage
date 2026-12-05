@@ -14,7 +14,7 @@ async function open(page:Page, fixture:object) {
   await page.route('**/api/project/fixture/state',route=>route.fulfill({json:fixture}));
   await page.route(/\/(?:media|thumb)\/fixture\//, route => {
     const { pathname } = new URL(route.request().url());
-    return pathname.endsWith('.png')
+    return pathname.endsWith('.png') && !pathname.endsWith('/missing-view.png')
       ? route.fulfill({ contentType: 'image/png', body: fixturePng })
       : route.fulfill({ status: 404, body: 'Fixture media unavailable' });
   });
@@ -198,23 +198,60 @@ test('参考素材区分批准的完整图组与过期锚点', async ({page}) =>
 });
 
 test('参考素材不为越界或外部图片路径创建预览', async ({page}) => {
+  const unsafeRequests: string[] = [];
+  page.on('request', request => {
+    if (/(?:escaped-anchor|external-view|absolute-view)\.png$/.test(request.url())) unsafeRequests.push(request.url());
+  });
+  await page.route('https://example.invalid/**', route => route.abort());
+  await page.route('**/outside/*.png', route => route.abort());
   await open(page, state('characters', 'short_drama_reference_assets', {
     ...referenceInventory,
     character_references: [{
-      ...earlyPack, anchor_status: 'approved', anchor_path: '../../outside/anchor.png',
+      ...earlyPack, anchor_status: 'approved', anchor_path: '../../outside/escaped-anchor.png',
       views: [
-        {role:'portrait_front', path:'https://example.invalid/portrait.png', sha256:digest, ...imageProvenance},
-        {role:'portrait_side', path:'C:\\outside\\side.png', sha256:digest, ...imageProvenance},
+        {role:'portrait_front', path:'https://example.invalid/external-view.png', sha256:digest, ...imageProvenance},
+        {role:'portrait_side', path:'C:\\outside\\absolute-view.png', sha256:digest, ...imageProvenance},
       ],
     }],
   }));
 
   const report = page.locator('[data-artifact="short_drama_reference_assets"]');
   await expect(report.getByText('暂无可用锚点图', {exact:true})).toBeVisible();
+  const views = report.locator('.reference-views > div');
+  for (const role of ['portrait_front', 'portrait_side']) {
+    const view = views.filter({hasText:role});
+    await expect(view.getByText('图片路径不在项目内', {exact:true})).toBeVisible();
+    await view.scrollIntoViewIfNeeded();
+  }
   await expect(report.locator('img')).toHaveCount(0);
   await report.getByText('查看参考细节', {exact:true}).click();
-  await expect(report.getByText('../../outside/anchor.png', {exact:true})).toBeVisible();
+  await expect(report.getByText('../../outside/escaped-anchor.png', {exact:true})).toBeVisible();
   await expect(report.locator('img')).toHaveCount(0);
+  expect(unsafeRequests).toEqual([]);
+});
+
+test('派生视图显示不支持的格式、缺失路径和加载失败原因', async ({page}) => {
+  await open(page, state('reference_assets', 'short_drama_reference_assets', {
+    ...referenceInventory,
+    character_references: [{
+      ...earlyPack, anchor_status: 'approved',
+      views: [
+        {role:'portrait_front', path:`${anchorDir}/portrait.psd`, sha256:digest, ...imageProvenance},
+        {role:'portrait_side', path:`${anchorDir}/missing-view.png`, sha256:digest, ...imageProvenance},
+        {role:'full_body_front_headless', sha256:digest, ...imageProvenance},
+      ],
+    }],
+  }));
+
+  const views = page.locator('[data-artifact="short_drama_reference_assets"] .reference-views > div');
+  const unsupported = views.filter({has:page.getByText('portrait_front', {exact:true})});
+  const missing = views.filter({has:page.getByText('portrait_side', {exact:true})});
+  const unrecorded = views.filter({has:page.getByText('full_body_front_headless', {exact:true})});
+  await expect(unsupported.getByText('此格式不支持图片预览', {exact:true})).toBeVisible();
+  await expect(unrecorded.getByText('缺少图片路径', {exact:true})).toBeVisible();
+  await missing.scrollIntoViewIfNeeded();
+  await expect(missing.getByText('素材无法加载，请检查项目文件。', {exact:true})).toBeVisible();
+  await expect(views.locator('img')).toHaveCount(0);
 });
 
 test('其他流程仍保留原有报告',async({page})=>{
@@ -416,18 +453,21 @@ test('已完成的创意阶段将集数标为已确认',async({page})=>{
   data.stages[0].status='completed';data.stages[0].human_approved=true;await open(page,data);
   await expect(page.getByText('已确认集数',{exact:true})).toBeVisible();
 });
-test('旧版角色参考图保留五个视图并显示显式记录的过期状态',async({page})=>{
+test('旧版角色图组保留五个视图并用过期状态覆盖批准标记',async({page})=>{
   const views = viewRoles.map(role => ({role, path:`assets/images/${role}.png`, sha256:digest}));
   Object.assign(views[0], {stale:true, stale_reason:'锚点已变更'});
   const refs = {scene_images:[], character_references:[{
-    character_id:'C01', status:'generated', approved:false, source_tool:'legacy-tool', model:'legacy-model', views,
+    character_id:'C01', status:'approved', approved:true, source_tool:'legacy-tool', model:'legacy-model', views,
   }]};
   await open(page,state('reference_assets','short_drama_reference_assets',refs));
   const report = page.locator('[data-artifact="short_drama_reference_assets"]');
   await expect(report.getByRole('img')).toHaveCount(5);
-  await expect(report.getByText('未批准',{exact:true})).toBeVisible();
-  await expect(page.getByText('锚点已变更',{exact:true})).toBeVisible();
-  await expect(page.getByText('已过期',{exact:true})).toBeVisible();
+  for (const role of viewRoles) await expect(report.getByText(role, {exact:true})).toBeVisible();
+  await expect(report.locator('.reference-card-title').getByText('已过期',{exact:true})).toBeVisible();
+  await expect(report.getByText('已批准',{exact:true})).toHaveCount(0);
+  const staleView = report.locator('.reference-views > div').filter({hasText:'portrait_front'});
+  await expect(staleView.getByText('锚点已变更',{exact:true})).toBeVisible();
+  await expect(staleView.getByText('已过期',{exact:true})).toBeVisible();
 });
 
 for (const [stage,name,data] of [

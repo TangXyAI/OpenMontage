@@ -47,6 +47,7 @@ function keyed<T>(items:T[]) {
 }
 const records=(v:unknown):Data[]=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'&&!Array.isArray(x)):[];
 const pathIsSafe = (path:unknown):path is string => typeof path==='string' && !!path && !path.startsWith('/') && !path.includes('\\') && !path.split('/').includes('..') && !/^[a-z][a-z0-9+.-]*:/i.test(path);
+const imagePreviewExtension = /\.(png|jpe?g|webp|gif)$/i;
 const sections:Record<string,Array<[string,string[]]>>={
   brief:[['创作目标',['hook','target_platform','target_duration_seconds','tone','style','key_points']],['短剧需求',['metadata','reference_material']]],
   short_drama_outline:[['改编说明',['source','params','adaptation']],['人物、场景与道具',['characters','scenes','props']],['关键情节与分集',['beats','episodes']]],
@@ -66,7 +67,7 @@ function Media({path,project,alt='项目素材预览'}:{path:string;project:stri
   if (!pathIsSafe(path)) return null;
   const url=mediaURL(project,path);
   if (missing) return <p className="muted">素材无法加载，请检查项目文件。</p>;
-  if (/\.(png|jpe?g|webp|gif)$/i.test(path)) return <img className="drama-media" loading="lazy" src={url} alt={alt} onError={()=>setMissing(true)}/>;
+  if (imagePreviewExtension.test(path)) return <img className="drama-media" loading="lazy" src={url} alt={alt} onError={()=>setMissing(true)}/>;
   if (/\.(mp4|webm|mov)$/i.test(path)) return <video className="drama-media" controls preload="metadata" src={url} onError={()=>setMissing(true)}/>;
   if (/\.(mp3|wav|m4a|ogg)$/i.test(path)) return <audio controls preload="none" src={url} onError={()=>setMissing(true)}/>;
   return null;
@@ -239,6 +240,13 @@ function ArtReport({value,project,quality}:{value:Data;project:string;quality?:D
 const characterImageStatus = (status:string) => status==='generated' ? '待审' : statuses[status]||status||'待确认';
 const referenceStatus = (item:Data) => item.approved===true?'已批准':statuses[item.status]||item.status||'待确认';
 
+function ReferenceViewPreview({path,project,role}:{path:unknown;project:string;role?:string}) {
+  if (typeof path!=='string'||!path) return <small>缺少图片路径</small>;
+  if (!pathIsSafe(path)) return <small>图片路径不在项目内</small>;
+  if (!imagePreviewExtension.test(path)) return <small>此格式不支持图片预览</small>;
+  return <Media key={path} path={path} project={project} alt={role}/>;
+}
+
 function CharacterReferenceCard({item,name,project}:{item:Data;name:string;project:string}) {
   const views=records(item.views);
   const hasAnchorStatus=typeof item.anchor_status==='string';
@@ -246,7 +254,7 @@ function CharacterReferenceCard({item,name,project}:{item:Data;name:string;proje
   const anchorStale=item.anchor_stale===true;
   const packStale=item.stale===true || anchorStale || views.some(view=>view.stale===true);
   const anchorStatus=anchorStale?'已过期':characterImageStatus(item.anchor_status);
-  const packStatus=hasAnchorStatus&&packStale?'已过期'
+  const packStatus=packStale?'已过期'
     :hasAnchorStatus&&item.status==='generated'&&item.approved!==true?'待审'
     :referenceStatus(item);
   const anchorSource=[item.anchor_source_tool,item.anchor_provider,item.anchor_model]
@@ -269,7 +277,7 @@ function CharacterReferenceCard({item,name,project}:{item:Data;name:string;proje
       {anchorSource&&<p>生成来源：{anchorSource}</p>}
       {views.length>0&&<div className="reference-views">
         {views.map(view=><div key={view.role||view.path}>
-          {pathIsSafe(view.path)&&<Media key={view.path} path={view.path} project={project} alt={view.role}/>}
+          <ReferenceViewPreview path={view.path} project={project} role={view.role}/>
           <small>{view.role}</small>
           {view.stale===true&&<>
             <small className="reference-unapproved">已过期</small>
