@@ -152,6 +152,28 @@ def test_inventory_requires_complete_views_for_approved_pack():
         _validate(artifact)
 
 
+@pytest.mark.parametrize("field", ["anchor_path", "anchor_sha256"])
+def test_inventory_requires_anchor_path_and_digest_for_approved_pack(field):
+    artifact = _early_artifact()
+    del _approve_artifact(artifact)[field]
+    with pytest.raises(jsonschema.ValidationError, match=field):
+        _validate(artifact)
+
+
+def test_inventory_requires_new_anchor_path_under_character_images():
+    artifact = _early_artifact()
+    _approve_artifact(artifact)["anchor_path"] = "assets/images/anchor.png"
+    with pytest.raises(jsonschema.ValidationError, match="anchor_path"):
+        _validate(artifact)
+
+
+def test_inventory_requires_new_derived_path_under_character_images():
+    artifact = _early_artifact()
+    _approve_artifact(artifact)["views"][0]["path"] = "assets/images/portrait.png"
+    with pytest.raises(jsonschema.ValidationError, match="path"):
+        _validate(artifact)
+
+
 def test_inventory_accepts_partial_views_after_anchor_approval():
     artifact = _early_artifact()
     character = _approve_artifact(artifact)
@@ -184,11 +206,9 @@ def test_inventory_preserves_legacy_complete_pack_and_scene_fields():
         "scene_images": [_scene_image()],
         "character_references": [{
             "character_id": "C01",
-            "anchor_path": "assets/images/characters/C01/anchor.png",
-            "anchor_sha256": "d" * 64,
             "views": [{
                 "role": role,
-                "path": f"assets/images/characters/C01/{role}.png",
+                "path": f"assets/images/{role}.png",
                 "sha256": "e" * 64,
             } for role in VIEW_ROLES],
             "source_tool": "image_selector",

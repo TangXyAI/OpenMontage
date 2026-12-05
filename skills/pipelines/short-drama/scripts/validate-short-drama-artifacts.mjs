@@ -32,10 +32,16 @@ function projectFile(projectRoot, relativePath, label) {
   return resolved;
 }
 
-async function requireFile(projectRoot, relativePath, label) {
-  const resolved = await realpath(projectFile(projectRoot, relativePath, label)).catch(() => null);
+async function requireFile(projectRoot, relativePath, label, subdirectory) {
+  const absolutePath = projectFile(projectRoot, relativePath, label);
+  const resolved = await realpath(absolutePath).catch(() => null);
   assert(resolved, `${label} file is missing: ${relativePath}`);
-  assert(isProjectChild(await realpath(projectRoot), resolved), `${label} path escapes the project workspace.`);
+  const resolvedRoot = await realpath(projectRoot);
+  assert(isProjectChild(resolvedRoot, resolved), `${label} path escapes the project workspace.`);
+  if (subdirectory) {
+    assert(isProjectChild(path.resolve(projectRoot, subdirectory), absolutePath) &&
+      isProjectChild(path.resolve(resolvedRoot, subdirectory), resolved), `${label} must resolve inside ${subdirectory}/.`);
+  }
   const info = await stat(resolved).catch(() => null);
   assert(info?.isFile(), `${label} file is missing: ${relativePath}`);
   assert(info.size > 0, `${label} file is empty: ${relativePath}`);
@@ -59,9 +65,10 @@ function canonicalJson(value) {
   return `{${fields.join(",")}}`;
 }
 
-async function requireReferenceImage(projectRoot, imagePath, expectedHash, label) {
-  const file = await requireFile(projectRoot, imagePath, label);
+async function requireReferenceImage(projectRoot, imagePath, expectedHash, label, subdirectory) {
+  const file = await requireFile(projectRoot, imagePath, label, subdirectory);
   assert(await sha256File(file) === expectedHash, `${label} file hash differs from its approved SHA-256.`);
+  return file;
 }
 
 function episodeId(ep) { return `E${String(ep).padStart(2, "0")}`; }
@@ -137,6 +144,31 @@ function isStalePack(record, views, profile, styleHash, inventoryStyleHash) {
   return views.some((view) => view.visual_style_sha256 !== styleHash || !matchesPrompt(view.source_prompt, view.source_prompt_sha256));
 }
 
+async function validateCharacterImages(projectRoot, record, views, bound) {
+  const id = record.character_id;
+  const anchorLabel = `Approved character anchor ${id}`;
+  const images = views.map(({ path: imagePath, sha256, role }) => ({
+    path: imagePath, sha256, label: `Approved character reference ${id} ${role}`,
+  }));
+  if (record.anchor_path && record.anchor_sha256) {
+    images.unshift({ path: record.anchor_path, sha256: record.anchor_sha256, label: anchorLabel });
+  } else if (record.anchor_path) {
+    await requireFile(projectRoot, record.anchor_path, anchorLabel);
+  }
+  const directory = bound ? `assets/images/characters/${id}` : undefined;
+  const paths = new Set();
+  const digests = new Set();
+  for (const image of images) {
+    const file = await requireReferenceImage(projectRoot, image.path, image.sha256, image.label, directory);
+    paths.add(file);
+    digests.add(image.sha256);
+  }
+  if (bound) {
+    assert(paths.size === images.length, `Approved character reference ${id} must have six distinct image paths.`);
+    assert(digests.size === images.length, `Approved character reference ${id} must have six distinct image digests.`);
+  }
+}
+
 export async function validateReferenceAssets({ projectRoot, referenceAssets, art, characters, proposal, decisionLog }) {
   assert(Array.isArray(art.scenes), "Art has no scene inventory.");
   assert(Array.isArray(referenceAssets.scene_images), "Reference assets have no scene image inventory.");
@@ -165,25 +197,23 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
     characterIds.add(id);
     const views = record.views || [];
     const approved = isApproved(record);
+    const bound = hasSourceBinding(record);
     if (approved) {
       assert(views.length === CHARACTER_VIEW_ROLES.length && CHARACTER_VIEW_ROLES.every((role) => views.some((view) => view.role === role)),
         `Approved character reference ${id} must contain all five distinct view roles.`);
-      assert(!hasSourceBinding(record) || record.anchor_status === "approved", `Approved character reference ${id} requires an approved anchor.`);
+    }
+    if (approved && bound) {
+      assert(/^C[0-9]{2}$/.test(id), `Approved character reference ${id} has an invalid character ID.`);
+      assert(record.anchor_status === "approved" && typeof record.anchor_path === "string" && record.anchor_path.trim() &&
+        /^[0-9a-f]{64}$/.test(record.anchor_sha256), `Approved character reference ${id} requires an approved anchor with a path and SHA-256.`);
     }
     if (isStalePack(record, views, profiles.get(id), styleHash, inventoryStyleHash)) {
       staleCharacterIds.push(id);
       continue;
     }
     if (!approved) continue;
-    if (hasSourceBinding(record) || (record.anchor_sha256 && record.anchor_path)) {
-      await requireReferenceImage(projectRoot, record.anchor_path, record.anchor_sha256, `Approved character anchor ${id}`);
-    } else if (record.anchor_path) {
-      await requireFile(projectRoot, record.anchor_path, `Approved character anchor ${id}`);
-    }
+    await validateCharacterImages(projectRoot, record, views, bound);
     if (record.asset_json_path) await requireFile(projectRoot, record.asset_json_path, `Character asset metadata ${id}`);
-    for (const view of views) {
-      await requireReferenceImage(projectRoot, view.path, view.sha256, `Approved character reference ${id} ${view.role}`);
-    }
     approvedCharacterCount += 1;
   }
   return { scene_count: sceneIds.size, approved_character_count: approvedCharacterCount, stale_character_ids: staleCharacterIds };

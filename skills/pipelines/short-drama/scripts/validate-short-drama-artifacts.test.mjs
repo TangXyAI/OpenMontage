@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -28,10 +28,11 @@ async function fixture(t) {
   const projectRoot = await mkdtemp(path.join(os.tmpdir(), "short-drama-refs-"));
   t.after(() => rm(projectRoot, { recursive: true, force: true }));
   const root = "assets/images";
-  await mkdir(path.join(projectRoot, root), { recursive: true });
+  const characterDir = `${root}/characters/C01/v1`;
+  await mkdir(path.join(projectRoot, characterDir), { recursive: true });
 
-  async function addImage(name) {
-    const relativePath = `${root}/${name}.png`;
+  async function addImage(name, directory = root) {
+    const relativePath = `${directory}/${name}.png`;
     await writeFile(path.join(projectRoot, relativePath), name);
     return { path: relativePath, sha256: hash(name) };
   }
@@ -46,7 +47,7 @@ async function fixture(t) {
     approved: true,
     ...await addImage("station"),
   };
-  const anchor = await addImage("anchor");
+  const anchor = await addImage("anchor", characterDir);
   const provenance = {
     source_prompt: "Canvas coat character reference",
     source_prompt_sha256: hash("Canvas coat character reference"),
@@ -70,7 +71,7 @@ async function fixture(t) {
     views: await Promise.all(VIEW_ROLES.map(async (role) => ({
       role,
       ...provenance,
-      ...await addImage(role),
+      ...await addImage(role, characterDir),
     }))),
   };
   return {
@@ -156,6 +157,54 @@ test("requires all five distinct roles in an approved pack", async (t) => {
   await assert.rejects(validateReferenceAssets(input), /C01.*five.*roles/);
 });
 
+test("requires an anchor path and digest for a pack with provenance", async (t) => {
+  const input = await fixture(t);
+  const pack = input.referenceAssets.character_references[0];
+  pack.anchor_stale = true;
+  delete pack.anchor_path;
+  delete pack.anchor_sha256;
+  await assert.rejects(validateReferenceAssets(input), /C01.*requires an approved anchor with a path and SHA-256/);
+});
+
+test("rejects two bound images pointing to the same resolved path", async (t) => {
+  const input = await fixture(t);
+  const pack = input.referenceAssets.character_references[0];
+  pack.views[0].path = pack.anchor_path.replace("/anchor.png", "/./anchor.png");
+  pack.views[0].sha256 = pack.anchor_sha256;
+  await assert.rejects(validateReferenceAssets(input), /C01.*six distinct image paths/);
+});
+
+test("rejects two bound images with the same digest at distinct paths", async (t) => {
+  const input = await fixture(t);
+  const pack = input.referenceAssets.character_references[0];
+  const [front, side] = pack.views;
+  await copyFile(path.join(input.projectRoot, front.path), path.join(input.projectRoot, side.path));
+  side.sha256 = front.sha256;
+  await assert.rejects(validateReferenceAssets(input), /C01.*six distinct image digests/);
+});
+
+test("rejects a bound image in a different character's directory", async (t) => {
+  const input = await fixture(t);
+  const pack = input.referenceAssets.character_references[0];
+  const otherDirectory = "assets/images/characters/C02";
+  await mkdir(path.join(input.projectRoot, otherDirectory));
+  const otherPath = `${otherDirectory}/anchor.png`;
+  await copyFile(path.join(input.projectRoot, pack.anchor_path), path.join(input.projectRoot, otherPath));
+  pack.anchor_path = otherPath;
+  await assert.rejects(validateReferenceAssets(input), /anchor C01.*assets\/images\/characters\/C01\//);
+});
+
+test("rejects a bound image whose link resolves outside its character directory", async (t) => {
+  const input = await fixture(t);
+  const pack = input.referenceAssets.character_references[0];
+  const relativeLink = "assets/images/characters/C01/shared";
+  const imageDirectory = path.join(input.projectRoot, "assets/images");
+  await symlink(imageDirectory, path.join(input.projectRoot, relativeLink), "junction");
+  pack.views[0].path = `${relativeLink}/station.png`;
+  pack.views[0].sha256 = input.referenceAssets.scene_images[0].sha256;
+  await assert.rejects(validateReferenceAssets(input), /portrait_front.*assets\/images\/characters\/C01\//);
+});
+
 test("excludes a pack when its character profile changes", async (t) => {
   const input = await fixture(t);
   input.characters.characters[0].image.prompt = "Leather jacket";
@@ -210,7 +259,7 @@ test("recognizes explicitly stale anchor and view approvals", async (t) => {
   assert.deepEqual(await validateReferenceAssets(input), stale);
 });
 
-test("retains a legacy full pack without style and profile bindings", async (t) => {
+test("retains a legacy full pack with five views and no anchor or provenance", async (t) => {
   const input = await fixture(t);
   delete input.referenceAssets.metadata;
   input.proposal = {};
@@ -220,10 +269,12 @@ test("retains a legacy full pack without style and profile bindings", async (t) 
     character_id: "C01",
     approved: true,
     status: "approved",
-    anchor_path: pack.anchor_path,
-    anchor_sha256: pack.anchor_sha256,
     views: pack.views.map(({ role, path, sha256 }) => ({ role, path, sha256 })),
   };
+  const legacyView = input.referenceAssets.character_references[0].views[0];
+  const legacyPath = "assets/images/legacy-portrait.png";
+  await copyFile(path.join(input.projectRoot, legacyView.path), path.join(input.projectRoot, legacyPath));
+  legacyView.path = legacyPath;
   assert.deepEqual(await validateReferenceAssets(input), {
     scene_count: 1, approved_character_count: 1, stale_character_ids: [],
   });
