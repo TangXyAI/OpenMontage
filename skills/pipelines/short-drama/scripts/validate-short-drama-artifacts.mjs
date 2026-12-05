@@ -34,13 +34,16 @@ function projectFile(projectRoot, relativePath, label) {
 
 async function requireFile(projectRoot, relativePath, label, subdirectory) {
   const absolutePath = projectFile(projectRoot, relativePath, label);
+  if (subdirectory) {
+    assert(relativePath.replaceAll("\\", "/").startsWith(`${subdirectory}/`) &&
+      isProjectChild(path.resolve(projectRoot, subdirectory), absolutePath), `${label} must stay inside ${subdirectory}/.`);
+  }
   const resolved = await realpath(absolutePath).catch(() => null);
   assert(resolved, `${label} file is missing: ${relativePath}`);
   const resolvedRoot = await realpath(projectRoot);
   assert(isProjectChild(resolvedRoot, resolved), `${label} path escapes the project workspace.`);
   if (subdirectory) {
-    assert(isProjectChild(path.resolve(projectRoot, subdirectory), absolutePath) &&
-      isProjectChild(path.resolve(resolvedRoot, subdirectory), resolved), `${label} must resolve inside ${subdirectory}/.`);
+    assert(isProjectChild(path.resolve(resolvedRoot, subdirectory), resolved), `${label} must resolve inside ${subdirectory}/.`);
   }
   const info = await stat(resolved).catch(() => null);
   assert(info?.isFile(), `${label} file is missing: ${relativePath}`);
@@ -65,10 +68,8 @@ function canonicalJson(value) {
   return `{${fields.join(",")}}`;
 }
 
-async function requireReferenceImage(projectRoot, imagePath, expectedHash, label, subdirectory) {
-  const file = await requireFile(projectRoot, imagePath, label, subdirectory);
+async function verifyReferenceHash(file, expectedHash, label) {
   assert(await sha256File(file) === expectedHash, `${label} file hash differs from its approved SHA-256.`);
-  return file;
 }
 
 function episodeId(ep) { return `E${String(ep).padStart(2, "0")}`; }
@@ -137,36 +138,30 @@ function matchesPrompt(prompt, promptHash) {
 
 function isStalePack(record, views, profile, styleHash, inventoryStyleHash) {
   if (record.anchor_stale === true || record.stale === true || views.some((view) => view.stale === true)) return true;
-  if (!hasSourceBinding(record)) return styleHash !== undefined;
+  if (!hasSourceBinding(record)) return false;
   if (!profile || record.source_character_sha256 !== sha256(canonicalJson(profile))) return true;
   if (!styleHash || styleHash !== inventoryStyleHash || record.visual_style_sha256 !== styleHash) return true;
   if (record.anchor_visual_style_sha256 !== styleHash || !matchesPrompt(record.anchor_source_prompt, record.anchor_source_prompt_sha256)) return true;
   return views.some((view) => view.visual_style_sha256 !== styleHash || !matchesPrompt(view.source_prompt, view.source_prompt_sha256));
 }
 
-async function validateCharacterImages(projectRoot, record, views, bound) {
+async function resolveCharacterImages(projectRoot, record, views, directory) {
   const id = record.character_id;
-  const anchorLabel = `Approved character anchor ${id}`;
   const images = views.map(({ path: imagePath, sha256, role }) => ({
-    path: imagePath, sha256, label: `Approved character reference ${id} ${role}`,
+    path: imagePath, sha256, label: `Character reference ${id} ${role}`,
   }));
-  if (record.anchor_path && record.anchor_sha256) {
-    images.unshift({ path: record.anchor_path, sha256: record.anchor_sha256, label: anchorLabel });
-  } else if (record.anchor_path) {
-    await requireFile(projectRoot, record.anchor_path, anchorLabel);
+  if (directory ? record.anchor_path !== undefined : record.anchor_path) {
+    images.unshift({
+      path: record.anchor_path,
+      sha256: record.anchor_sha256,
+      label: `Character anchor ${id}`,
+      legacyUnhashedAnchor: !directory && !record.anchor_sha256,
+    });
   }
-  const directory = bound ? `assets/images/characters/${id}` : undefined;
-  const paths = new Set();
-  const digests = new Set();
   for (const image of images) {
-    const file = await requireReferenceImage(projectRoot, image.path, image.sha256, image.label, directory);
-    paths.add(file);
-    digests.add(image.sha256);
+    image.file = await requireFile(projectRoot, image.path, image.label, directory);
   }
-  if (bound) {
-    assert(paths.size === images.length, `Approved character reference ${id} must have six distinct image paths.`);
-    assert(digests.size === images.length, `Approved character reference ${id} must have six distinct image digests.`);
-  }
+  return images;
 }
 
 export async function validateReferenceAssets({ projectRoot, referenceAssets, art, characters, proposal, decisionLog }) {
@@ -179,7 +174,9 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
     sceneIds.add(id);
     const approved = approvedByScene.get(id) || [];
     assert(approved.length === 1, `Scene ${id} must have exactly one approved image; found ${approved.length}.`);
-    await requireReferenceImage(projectRoot, approved[0].path, approved[0].sha256, `Approved location image ${id}`);
+    const label = `Approved location image ${id}`;
+    const file = await requireFile(projectRoot, approved[0].path, label);
+    await verifyReferenceHash(file, approved[0].sha256, label);
   }
   for (const id of approvedByScene.keys()) assert(sceneIds.has(id), `Approved image ${id} is not represented in art.`);
 
@@ -202,17 +199,27 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
       assert(views.length === CHARACTER_VIEW_ROLES.length && CHARACTER_VIEW_ROLES.every((role) => views.some((view) => view.role === role)),
         `Approved character reference ${id} must contain all five distinct view roles.`);
     }
-    if (approved && bound) {
-      assert(/^C[0-9]{2}$/.test(id), `Approved character reference ${id} has an invalid character ID.`);
+    if (bound) {
+      assert(/^C[0-9]{2}$/.test(id), `Character reference ${id} has an invalid character ID.`);
+    }
+    if (bound && approved) {
       assert(record.anchor_status === "approved" && typeof record.anchor_path === "string" && record.anchor_path.trim() &&
         /^[0-9a-f]{64}$/.test(record.anchor_sha256), `Approved character reference ${id} requires an approved anchor with a path and SHA-256.`);
+    }
+    const boundImages = bound ? await resolveCharacterImages(projectRoot, record, views, `assets/images/characters/${id}`) : undefined;
+    if (boundImages && approved) {
+      const paths = new Set(boundImages.map((image) => image.file));
+      assert(paths.size === 6, `Approved character reference ${id} must have six distinct image paths.`);
     }
     if (isStalePack(record, views, profiles.get(id), styleHash, inventoryStyleHash)) {
       staleCharacterIds.push(id);
       continue;
     }
     if (!approved) continue;
-    await validateCharacterImages(projectRoot, record, views, bound);
+    const images = boundImages ?? await resolveCharacterImages(projectRoot, record, views);
+    for (const image of images) {
+      if (!image.legacyUnhashedAnchor) await verifyReferenceHash(image.file, image.sha256, image.label);
+    }
     if (record.asset_json_path) await requireFile(projectRoot, record.asset_json_path, `Character asset metadata ${id}`);
     approvedCharacterCount += 1;
   }

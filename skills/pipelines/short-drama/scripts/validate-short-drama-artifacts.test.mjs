@@ -172,34 +172,61 @@ test("rejects two bound images pointing to the same resolved path", async (t) =>
   pack.views[0].path = pack.anchor_path.replace("/anchor.png", "/./anchor.png");
   pack.views[0].sha256 = pack.anchor_sha256;
   await assert.rejects(validateReferenceAssets(input), /C01.*six distinct image paths/);
+  pack.anchor_stale = true;
+  pack.anchor_stale_reason = "Character profile was revised.";
+  await assert.rejects(validateReferenceAssets(input), /C01.*six distinct image paths/);
 });
 
-test("rejects two bound images with the same digest at distinct paths", async (t) => {
+test("accepts matching image digests at distinct resolved paths", async (t) => {
   const input = await fixture(t);
   const pack = input.referenceAssets.character_references[0];
   const [front, side] = pack.views;
   await copyFile(path.join(input.projectRoot, front.path), path.join(input.projectRoot, side.path));
   side.sha256 = front.sha256;
-  await assert.rejects(validateReferenceAssets(input), /C01.*six distinct image digests/);
+  assert.deepEqual(await validateReferenceAssets(input), {
+    scene_count: 1, approved_character_count: 1, stale_character_ids: [],
+  });
 });
 
-test("rejects a bound image in a different character's directory", async (t) => {
+for (const state of ["planned", "generated", "approved", "rejected", "stale"]) {
+  test(`rejects an anchor in a different character's directory when its pack is ${state}`, async (t) => {
+    const input = await fixture(t);
+    const pack = input.referenceAssets.character_references[0];
+    const otherDirectory = "assets/images/characters/C02";
+    await mkdir(path.join(input.projectRoot, otherDirectory));
+    const otherPath = `${otherDirectory}/anchor.png`;
+    await copyFile(path.join(input.projectRoot, pack.anchor_path), path.join(input.projectRoot, otherPath));
+    pack.anchor_path = otherPath;
+    pack.status = state === "stale" ? "approved" : state;
+    pack.approved = pack.status === "approved";
+    if (state === "stale") {
+      pack.anchor_stale = true;
+      pack.anchor_stale_reason = "Character profile was revised.";
+    }
+    if (state === "planned" || state === "rejected") {
+      pack.anchor_status = state === "planned" ? "generated" : "rejected";
+      pack.views = [];
+    }
+    await assert.rejects(validateReferenceAssets(input), /anchor C01.*assets\/images\/characters\/C01\//);
+  });
+}
+
+test("rejects an anchor submitted under the wrong character ID even if it resolves to the right file", async (t) => {
   const input = await fixture(t);
   const pack = input.referenceAssets.character_references[0];
-  const otherDirectory = "assets/images/characters/C02";
-  await mkdir(path.join(input.projectRoot, otherDirectory));
-  const otherPath = `${otherDirectory}/anchor.png`;
-  await copyFile(path.join(input.projectRoot, pack.anchor_path), path.join(input.projectRoot, otherPath));
-  pack.anchor_path = otherPath;
+  pack.anchor_path = pack.anchor_path.replace("/C01/", "/C02/../C01/");
   await assert.rejects(validateReferenceAssets(input), /anchor C01.*assets\/images\/characters\/C01\//);
 });
 
-test("rejects a bound image whose link resolves outside its character directory", async (t) => {
+test("rejects a pending view whose link resolves outside its character directory", async (t) => {
   const input = await fixture(t);
   const pack = input.referenceAssets.character_references[0];
   const relativeLink = "assets/images/characters/C01/shared";
   const imageDirectory = path.join(input.projectRoot, "assets/images");
   await symlink(imageDirectory, path.join(input.projectRoot, relativeLink), "junction");
+  pack.status = "planned";
+  pack.approved = false;
+  pack.views = pack.views.slice(0, 1);
   pack.views[0].path = `${relativeLink}/station.png`;
   pack.views[0].sha256 = input.referenceAssets.scene_images[0].sha256;
   await assert.rejects(validateReferenceAssets(input), /portrait_front.*assets\/images\/characters\/C01\//);
@@ -259,26 +286,35 @@ test("recognizes explicitly stale anchor and view approvals", async (t) => {
   assert.deepEqual(await validateReferenceAssets(input), stale);
 });
 
-test("retains a legacy full pack with five views and no anchor or provenance", async (t) => {
-  const input = await fixture(t);
-  delete input.referenceAssets.metadata;
-  input.proposal = {};
-  input.decisionLog.decisions = [];
-  const pack = input.referenceAssets.character_references[0];
-  input.referenceAssets.character_references[0] = {
-    character_id: "C01",
-    approved: true,
-    status: "approved",
-    views: pack.views.map(({ role, path, sha256 }) => ({ role, path, sha256 })),
-  };
-  const legacyView = input.referenceAssets.character_references[0].views[0];
-  const legacyPath = "assets/images/legacy-portrait.png";
-  await copyFile(path.join(input.projectRoot, legacyView.path), path.join(input.projectRoot, legacyPath));
-  legacyView.path = legacyPath;
-  assert.deepEqual(await validateReferenceAssets(input), {
-    scene_count: 1, approved_character_count: 1, stale_character_ids: [],
+for (const withStyleDecision of [false, true]) {
+  const styleContext = withStyleDecision ? "with a style decision" : "without a style decision";
+  test(`counts an anchorless legacy five-view pack ${styleContext}`, async (t) => {
+    const input = await fixture(t);
+    if (!withStyleDecision) {
+      delete input.referenceAssets.metadata;
+      input.proposal = {};
+      input.decisionLog.decisions = [];
+    }
+    const { views } = input.referenceAssets.character_references[0];
+    input.referenceAssets.character_references[0] = {
+      character_id: "C01",
+      approved: true,
+      status: "approved",
+      views: views.map(({ role, path, sha256 }) => ({ role, path, sha256 })),
+    };
+    const legacyView = input.referenceAssets.character_references[0].views[0];
+    const legacyPath = "assets/images/legacy-portrait.png";
+    await copyFile(path.join(input.projectRoot, legacyView.path), path.join(input.projectRoot, legacyPath));
+    legacyView.path = legacyPath;
+    assert.deepEqual(await validateReferenceAssets(input), {
+      scene_count: 1, approved_character_count: 1, stale_character_ids: [],
+    });
+    legacyView.stale = true;
+    assert.deepEqual(await validateReferenceAssets(input), {
+      scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"],
+    });
   });
-});
+}
 
 test("reference-assets command validates the supplied artifact files", async (t) => {
   const input = await fixture(t);

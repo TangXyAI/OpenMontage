@@ -97,9 +97,10 @@ def test_early_inventory_accepts_anchor_file_before_pack_exists(status):
     _validate(artifact)
 
 
-def test_inventory_accepts_complete_approved_pack():
+def test_inventory_accepts_complete_approved_pack_with_matching_file_digests():
     artifact = _early_artifact()
-    _approve_artifact(artifact)
+    character = _approve_artifact(artifact)
+    character["anchor_sha256"] = character["views"][0]["sha256"]
     _validate(artifact)
 
 
