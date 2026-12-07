@@ -448,6 +448,45 @@ test('场景概览的出现集数与集数总计清晰区分',async({page})=>{
   await expect(cards.filter({has:page.getByRole('heading',{name:'渡口栈桥'})})).toContainText('出现集数：1 · 6（共 2 集）');
   await expect(cards.filter({has:page.getByRole('heading',{name:'对岸芦苇滩'})})).toContainText('出现集数：5（共 1 集）');
 });
+test('生成风险明确按分集标注计数，并可按大模型类别和集数筛选明细',async({page})=>{
+  const data={source:'风险示例',params:{episodes:3},episodes:[
+    {ep:1,warnings:['手部特写','账页数字难以辨认']},
+    {ep:2,warnings:['手部特写','纸条字迹需要清晰']},
+    {ep:3,warnings:['未知风险']},
+  ],semantic_review:{method:'llm',model:'test-model',risk_categories:{method:'llm',model:'test-model',source:JSON.stringify(['手部特写','账页数字难以辨认','纸条字迹需要清晰','未知风险']),groups:[
+    {name:'文字准确性',warnings:['账页数字难以辨认','纸条字迹需要清晰']},
+    {name:'动作细节',warnings:['手部特写']},
+  ]}}};
+  await open(page,state('adaptation','short_drama_outline',data));
+  const card=page.locator('.outline-kpi').filter({hasText:'生成风险'});
+  await expect(card).toContainText('5');
+  await expect(card).toContainText('分集风险标注次数');
+  await expect(card).not.toContainText('账页数字难以辨认');
+  await card.getByRole('link',{name:'查看风险明细'}).click();
+  const details=page.locator('#outline-risk-details');
+  await expect(details).toHaveAttribute('open','');
+  await expect(details).toContainText('同一风险在不同集分别计数');
+  await details.getByLabel('风险类别').selectOption({label:'文字准确性'});
+  await expect(details).toContainText('账页数字难以辨认');
+  await expect(details).toContainText('纸条字迹需要清晰');
+  await expect(details).not.toContainText('手部特写');
+  await details.getByLabel('集数').selectOption('2');
+  await expect(details).not.toContainText('账页数字难以辨认');
+  await expect(details).toContainText('纸条字迹需要清晰');
+  await details.getByLabel('风险类别').selectOption({label:'未分类'});
+  await details.getByLabel('集数').selectOption('3');
+  await expect(details).toContainText('未知风险');
+});
+test('风险分类缺失或来源过期时保留原文并标记未分类',async({page})=>{
+  const data={source:'旧大纲',params:{episodes:1},episodes:[{ep:1,warnings:['修改后的风险']}],semantic_review:{risk_categories:{method:'llm',model:'test-model',source:JSON.stringify(['修改前的风险']),groups:[{name:'旧类别',warnings:['修改后的风险']}]}}};
+  await open(page,state('adaptation','short_drama_outline',data));
+  await page.locator('.outline-kpi').filter({hasText:'生成风险'}).getByRole('link',{name:'查看风险明细'}).click();
+  const details=page.locator('#outline-risk-details');
+  await expect(details.getByLabel('风险类别')).toHaveValue('');
+  await expect(details.getByLabel('风险类别').getByRole('option',{name:'旧类别'})).toHaveCount(0);
+  await expect(details.locator('tbody')).toContainText('未分类');
+  await expect(details.locator('tbody')).toContainText('修改后的风险');
+});
 test('真实大纲展示分集钩子、人物场景矩阵和所有分集',async({page})=>{
   const example=JSON.parse(await readFile('../skills/short-drama/upstream/novel-outline/examples/渡口-outline.json','utf8'));
   await open(page,state('adaptation','short_drama_outline',example));

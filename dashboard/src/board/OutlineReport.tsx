@@ -132,6 +132,9 @@ function OutlineMatrix({ outline, assets, total }: { outline: Data; assets: Data
 }
 
 export function OutlineReport({ value }: { value: Data }) {
+  const [riskDetailsOpen, setRiskDetailsOpen] = useState(false);
+  const [riskCategory, setRiskCategory] = useState('');
+  const [riskEpisode, setRiskEpisode] = useState('');
   const outline = value || {};
   const params = outline.params || {};
   const adaptation = outline.adaptation || {};
@@ -154,6 +157,20 @@ export function OutlineReport({ value }: { value: Data }) {
   const onceScenes = assets.scenes.filter((scene: Data) => !scene.primary);
   const risks = Object.entries(assets.warnings) as [string, number[]][];
   const riskCount = risks.reduce((sum, [, usedIn]) => sum + usedIn.length, 0);
+  const riskCategoryByWarning = new Map<string, string>();
+  const riskClassification = outline.semantic_review?.risk_categories;
+  if (riskClassification?.method === 'llm' && typeof riskClassification.model === 'string' && riskClassification.model.trim() && riskClassification.source === JSON.stringify(risks.map(([name]) => name))) {
+    for (const category of records(riskClassification.groups)) {
+      if (typeof category.name !== 'string' || !category.name.trim() || !Array.isArray(category.warnings)) continue;
+      for (const warning of category.warnings) {
+        if (typeof warning === 'string' && !riskCategoryByWarning.has(warning)) riskCategoryByWarning.set(warning, category.name);
+      }
+    }
+  }
+  const riskRows = risks.map(([name, usedIn]) => ({ name, usedIn, category: riskCategoryByWarning.get(name) || '未分类' }));
+  const riskCategories = [...new Set(riskRows.map((row) => row.category))];
+  const riskEpisodes = [...new Set(riskRows.flatMap((row) => row.usedIn).filter(Number.isInteger))].sort((a, b) => a - b);
+  const visibleRisks = riskRows.filter((row) => (!riskCategory || row.category === riskCategory) && (!riskEpisode || row.usedIn.includes(Number(riskEpisode))));
   const leads = characters.filter((character) => character.tier === 'lead').map((character) => character.name);
   const sceneById = new Map(scenes.map((scene) => [scene.id, scene.name]));
   const characterById = new Map(characters.map((character) => [character.id, character.name]));
@@ -175,9 +192,22 @@ export function OutlineReport({ value }: { value: Data }) {
       <article className="outline-kpi"><span>爽点</span><b>{beats.length}</b><p>{majorBeats.length} 个大爆点 · 最大间隔 {maxGap} 集</p></article>
       <article className="outline-kpi"><span>人物</span><b>{characters.length}</b><p>主角 {tierCounts.lead || 0} · 配角 {tierCounts.support || 0} · 功能角色 {tierCounts.functional || 0}</p></article>
       <article className="outline-kpi"><span>场景</span><b>{primaryScenes.length}{onceScenes.length ? <small> + {onceScenes.length}</small> : null}</b><p>{onceScenes.length} 个一次性场景</p></article>
-      <article className="outline-kpi"><span>生成风险</span><b>{riskCount}</b><p>{riskCount ? risks.map(([name, usedIn]) => `${name} ×${usedIn.length}`).join(' · ') : '暂无风险标注'}</p></article>
+      <article className="outline-kpi"><span>生成风险</span><b>{riskCount}</b><p>分集风险标注次数</p>{riskCount > 0 && <a className="outline-risk-link" href="#outline-risk-details" onClick={() => setRiskDetailsOpen(true)}>查看风险明细</a>}</article>
       <article className="outline-kpi"><span>改编方式</span><b className="outline-kpi-mode">{params.adaptMode || '—'}</b><p>砍线 {records(adaptation.cut).length} · 合并 {records(adaptation.merge).length}</p></article>
     </div>
+
+    {riskCount > 0 && <details id="outline-risk-details" className="outline-risk-details" open={riskDetailsOpen} onToggle={(event) => setRiskDetailsOpen(event.currentTarget.open)}>
+      <summary>生成风险明细</summary>
+      <p>共 {riskCount} 次分集风险标注；同一风险在不同集分别计数，同集多次标注也分别计数。类别由大模型提供，尚未归类的标注显示为“未分类”。</p>
+      <div className="outline-risk-filters">
+        <label>风险类别<select value={riskCategory} onChange={(event) => setRiskCategory(event.target.value)}><option value="">全部类别</option>{riskCategories.map((category) => <option key={category} value={category}>{category}</option>)}</select></label>
+        <label>集数<select value={riskEpisode} onChange={(event) => setRiskEpisode(event.target.value)}><option value="">全部集数</option>{riskEpisodes.map((episode) => <option key={episode} value={episode}>第 {episode} 集</option>)}</select></label>
+      </div>
+      <div className="drama-table"><table><thead><tr><th scope="col">风险类别</th><th scope="col">风险说明</th><th scope="col">涉及集数</th></tr></thead><tbody>
+        {visibleRisks.map((row) => <tr key={row.name}><td>{row.category}</td><td>{row.name}</td><td>{fmtEpisodes(row.usedIn)}</td></tr>)}
+        {!visibleRisks.length && <tr><td colSpan={3}>没有符合条件的风险标注。</td></tr>}
+      </tbody></table></div>
+    </details>}
 
     {failed.length > 0 && <div className="outline-gate-alert" role="alert"><b>{failed.length} 项质量门未通过</b>{failed.map((gate: Data) => <span key={gate.id}>{gate.label}{gate.detail ? ` · ${gate.detail}` : ''}</span>)}</div>}
 
@@ -247,7 +277,7 @@ export function OutlineReport({ value }: { value: Data }) {
           {assets.castPlan.map((plan: Data) => <tr key={plan.tier}><th scope="row">{plan.label}</th><td>{plan.count}</td><td>{plan.names.join('、') || '—'}</td><td>{tierAssetSpecs[plan.tier] || plan.spec}</td></tr>)}
           <tr><th scope="row">场景环境</th><td>{primaryScenes.length}{onceScenes.length ? ` + ${onceScenes.length}` : ''}</td><td>{primaryScenes.map((scene: Data) => scene.name).concat(onceScenes.length ? [`复用或复合：${onceScenes.map((scene: Data) => scene.name).join('、')}`] : []).join('、') || '—'}</td><td>主场景建立环境参考；一次性场景优先复用或合并。</td></tr>
           {!!assets.props.length && <tr><th scope="row">叙事道具</th><td>{assets.props.length}</td><td>{assets.props.map((prop: Data) => prop.name).join('、')}</td><td>跨集道具保持外观与状态连续。</td></tr>}
-          <tr><th scope="row">生成风险</th><td>{riskCount}</td><td>{riskCount ? risks.map(([name, usedIn]) => `${name}：${fmtEpisodes(usedIn)}`).join('；') : '暂无风险标注'}</td><td>按预警清单提前检查人群、雨戏及高难度镜头。</td></tr>
+          <tr><th scope="row">生成风险</th><td>{riskCount} 次分集标注</td><td>{riskCount ? <a href="#outline-risk-details" onClick={() => setRiskDetailsOpen(true)}>查看风险明细</a> : '暂无风险标注'}</td><td>按风险明细提前检查生成难点。</td></tr>
         </tbody>
       </table></div>
     </section>
