@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
-import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderHtml } from "../../../short-drama/upstream/novel-staging/scripts/novel-staging.mjs";
 import { EARLY_PACK_DIGESTS, hasEarlyProvenance, IMAGE_PROVENANCE, isSha256 } from "./character-reference-provenance.mjs";
+import { semanticVerdict } from "../../../short-drama/upstream/semantic-review.mjs";
 
 function fail(message) { throw new Error(message); }
 function assert(condition, message) { if (!condition) fail(message); }
@@ -15,6 +16,7 @@ const CHARACTER_VIEW_ROLES = [
   "portrait_front", "portrait_side", "full_body_front_headless", "full_body_side_headless", "full_body_back_headed",
 ];
 const ANCHOR_STATUSES = ["planned", "generated", "approved", "rejected"];
+const isWardrobeId = value => typeof value === "string" && /^[a-z0-9][a-z0-9_-]*$/.test(value);
 
 async function readJson(file) {
   return JSON.parse(await readFile(path.resolve(file), "utf8"));
@@ -73,8 +75,109 @@ function canonicalJson(value) {
   return `{${fields.join(",")}}`;
 }
 
+export function visualIdentityDigest(profile) {
+  const identity = profile?.visual_identity;
+  assert(identity && [identity.face, identity.build, identity.hair].every((part) => typeof part?.text === "string" && part.text), "Visual identity is incomplete.");
+  return sha256(canonicalJson({ face: identity.face.text, build: identity.build.text, hair: identity.hair.text, parameters: identity.parameters ?? {} }));
+}
+
+export function outfitDigest(outfit) {
+  assert(outfit && typeof outfit.top === "string" && typeof outfit.bottom === "string" && Array.isArray(outfit.details), "Outfit visual description is incomplete.");
+  return sha256(canonicalJson({ top: outfit.top, bottom: outfit.bottom, details: outfit.details, overrides: outfit.overrides ?? {} }));
+}
+
+export function variantDigest(variant) {
+  const overrides = variant?.visual_overrides ?? {};
+  assert(overrides && typeof overrides === "object" && !Array.isArray(overrides), "Variant visual overrides must be an object.");
+  return sha256(canonicalJson(overrides));
+}
+
+export function resolveWardrobePack(referenceAssets, characterId, outfitId, variantId, version) {
+  const records = (referenceAssets.character_references || []).filter((record) => record.character_id === characterId);
+  assert(records.length === 1, `Character ${characterId} reference is missing or ambiguous.`);
+  const outfits = (records[0].outfits || []).filter((outfit) => outfit.outfit_id === outfitId);
+  assert(outfits.length === 1, `Character ${characterId} outfit ${outfitId} is missing or ambiguous.`);
+  const variants = (outfits[0].variants || []).filter((variant) => variant.variant_id === variantId && variant.version === version);
+  assert(variants.length === 1, `Character ${characterId} outfit ${outfitId} version is missing or ambiguous.`);
+  return { record: records[0], baseline: records[0].identity_baseline, outfit: outfits[0], variant: variants[0] };
+}
+
+export async function validateWardrobeGenerationRequest({ projectRoot, profile, baseline, variant, checkpoint, item }) {
+  const planRef = checkpoint?.metadata?.review_artifacts?.wardrobe_image_batch_plan;
+  const approval = checkpoint?.metadata?.wardrobe_image_batch_approval;
+  assert(approval?.user_approved === true && isSha256(planRef?.sha256) && approval.plan_sha256 === planRef.sha256, "An explicitly approved wardrobe plan is required.");
+  const currentCheckpoint = JSON.parse(await readFile(await requireFile(projectRoot, "checkpoint_reference_assets.json", "Current reference-assets checkpoint"), "utf8"));
+  assert(checkpoint?.stage === "reference_assets" && canonicalJson(currentCheckpoint) === canonicalJson(checkpoint), "Wardrobe plan checkpoint differs from the current reference-assets checkpoint.");
+  const characterCheckpoint = JSON.parse(await readFile(await requireFile(projectRoot, "checkpoint_characters.json", "Current characters checkpoint"), "utf8"));
+  assert(characterCheckpoint.stage === "characters" && characterCheckpoint.status === "completed" && characterCheckpoint.human_approved === true, "An approved characters checkpoint is required.");
+  if (currentCheckpoint.project_id || characterCheckpoint.project_id) assert(currentCheckpoint.project_id === characterCheckpoint.project_id, "Characters and reference checkpoints belong to different projects.");
+  let bible = characterCheckpoint.artifacts?.short_drama_characters;
+  if (typeof bible === "string") bible = JSON.parse(await readFile(await requireFile(projectRoot, bible, "Approved character bible"), "utf8"));
+  const approvedProfiles = (bible?.characters || []).filter(row => row.id === profile?.id);
+  assert(approvedProfiles.length === 1 && canonicalJson(approvedProfiles[0]) === canonicalJson(profile), "Approved character profile differs from the current request.");
+  const planFile = await requireFile(projectRoot, planRef.path, "Approved wardrobe plan");
+  await verifyReferenceHash(planFile, planRef.sha256, "Approved wardrobe plan");
+  const plan = JSON.parse(await readFile(planFile, "utf8"));
+  assert(isSha256(plan.visual_style_sha256) && Number.isFinite(plan.estimated_cost) && plan.estimated_cost >= 0, "Approved wardrobe plan needs style and cost.");
+  const proposalCheckpoint = await currentApprovedArtifact(projectRoot, "proposal", "proposal_packet");
+  assert(["approved", "approved_with_changes"].includes(proposalCheckpoint.artifact.approval?.status), "An approved proposal is required for wardrobe generation.");
+  const decisionLog = JSON.parse(await readFile(await requireFile(projectRoot, "decision_log.json", "Current decision log"), "utf8"));
+  const approvedStyle = currentCharacterStyle(proposalCheckpoint.artifact, decisionLog);
+  assert(approvedStyle && sha256(canonicalJson(approvedStyle)) === plan.visual_style_sha256, "Wardrobe style differs from the approved proposal.");
+  assert(Array.isArray(plan.items) && plan.items.filter(row => canonicalJson(row) === canonicalJson(item)).length === 1, "Wardrobe request must exactly match one approved plan item.");
+  assert(["identity", "anchor", "view"].includes(item.stage) && item.character_id === profile?.id &&
+    isWardrobeId(item.outfit_id) && isWardrobeId(item.variant_id) && Number.isInteger(item.version) && item.version > 0 &&
+    item.source_tool === "image_selector" && [item.preferred_tool, item.provider, item.model, item.aspect_ratio].every(value => typeof value === "string" && value.trim()) &&
+    matchesPrompt(item.source_prompt, item.source_prompt_sha256), "Wardrobe plan item is invalid.");
+  assert(profile.visual_identity?.approval === "approved" && item.identity_sha256 === visualIdentityDigest(profile), "Wardrobe requires the approved current visual identity.");
+  const outfits = (profile.outfits || []).filter(outfit => outfit.outfit_id === item.outfit_id);
+  assert(outfits.length === 1 && outfits[0].approval === "approved" && item.outfit_sha256 === outfitDigest(outfits[0]), "Wardrobe requires the approved current outfit.");
+  assert(variant && variant.variant_id === item.variant_id && variant.version === item.version && item.variant_sha256 === variantDigest(variant), "Wardrobe requires the current variant visual specification.");
+  let inventory = currentCheckpoint.artifacts?.short_drama_reference_assets;
+  if (typeof inventory === "string") inventory = JSON.parse(await readFile(await requireFile(projectRoot, inventory, "Current wardrobe inventory"), "utf8"));
+  assert(inventory && typeof inventory === "object", "Current reference checkpoint lacks a wardrobe inventory.");
+  const recorded = resolveWardrobePack(inventory, item.character_id, item.outfit_id, item.variant_id, item.version);
+  assert(canonicalJson(recorded.baseline) === canonicalJson(baseline) && canonicalJson(recorded.variant) === canonicalJson(variant), "Wardrobe inventory differs from the current checkpoint.");
+  const directory = `assets/images/characters/${item.character_id}`;
+  assert(typeof item.output_path === "string" && !item.output_path.split(/[\\/]/).some(segment => segment === "." || segment === "..") &&
+    item.output_path.replaceAll("\\", "/").startsWith(`${directory}/`), "Wardrobe output must stay inside its character directory.");
+  const output = projectFile(projectRoot, item.output_path, "Wardrobe output");
+  const characterRoot = await realpath(path.resolve(projectRoot, directory));
+  const projectPhysicalRoot = await realpath(projectRoot);
+  assert(characterRoot === path.resolve(projectPhysicalRoot, directory), "Wardrobe character directory must not resolve through a link elsewhere.");
+  const parent = await realpath(path.dirname(output));
+  assert(parent === characterRoot || isProjectChild(characterRoot, parent), "Wardrobe output parent must resolve inside its character directory.");
+  assert(!await lstat(output).catch(error => { if (error.code === "ENOENT") return null; throw error; }), "Wardrobe output path already exists.");
+  if (item.stage !== "identity") {
+    assert(baseline?.status === "approved" && baseline.identity_sha256 === item.identity_sha256 &&
+      baseline.visual_style_sha256 === plan.visual_style_sha256 && baseline.sha256 === item.identity_baseline_sha256, "Wardrobe requires an approved current identity baseline.");
+    const image = await requireFile(projectRoot, baseline.path, "Approved identity baseline", directory);
+    await verifyReferenceHash(image, baseline.sha256, "Approved identity baseline");
+    if (item.stage === "anchor") assert(item.reference_path === baseline.path && item.reference_sha256 === baseline.sha256, "Wardrobe anchor reference must match the approved identity baseline.");
+  }
+  if (item.stage === "view") {
+    assert(variant?.anchor_status === "approved" && variant.anchor_sha256 === item.anchor_sha256 &&
+      variant.identity_sha256 === item.identity_sha256 && variant.outfit_sha256 === item.outfit_sha256 && variant.variant_sha256 === item.variant_sha256 &&
+      variant.identity_baseline_sha256 === baseline.sha256 && variant.visual_style_sha256 === plan.visual_style_sha256,
+      "Wardrobe requires an approved current anchor.");
+    const image = await requireFile(projectRoot, variant.anchor_path, "Approved wardrobe anchor", directory);
+    await verifyReferenceHash(image, variant.anchor_sha256, "Approved wardrobe anchor");
+    assert(item.reference_path === variant.anchor_path && item.reference_sha256 === variant.anchor_sha256, "Wardrobe view reference must match the approved anchor.");
+  }
+  return { valid: true, plan_sha256: planRef.sha256, output_path: item.output_path };
+}
+
 async function verifyReferenceHash(file, expectedHash, label) {
   assert(await sha256File(file) === expectedHash, `${label} file hash differs from its approved SHA-256.`);
+}
+
+async function currentApprovedArtifact(projectRoot, stage, artifactName) {
+  const checkpoint = JSON.parse(await readFile(await requireFile(projectRoot, `checkpoint_${stage}.json`, `Current ${stage} checkpoint`), "utf8"));
+  assert(checkpoint.stage === stage && checkpoint.status === "completed" && checkpoint.human_approved === true, `An approved ${stage} checkpoint is required.`);
+  let artifact = checkpoint.artifacts?.[artifactName];
+  if (typeof artifact === "string") artifact = JSON.parse(await readFile(await requireFile(projectRoot, artifact, `Approved ${artifactName}`), "utf8"));
+  assert(artifact && typeof artifact === "object", `Approved ${stage} checkpoint lacks ${artifactName}.`);
+  return { checkpoint, artifact };
 }
 
 function episodeId(ep) { return `E${String(ep).padStart(2, "0")}`; }
@@ -104,6 +207,26 @@ function shotInventory(storyboard) {
     return { ep, episodeId: id, shots };
   });
   return episodes;
+}
+
+export async function resolveApprovedStoryboardCut({ projectRoot, storyboard, checkpoint, shotId, context }) {
+  assert(checkpoint?.stage === "storyboard" && checkpoint.status === "completed" && checkpoint.human_approved === true, "An approved storyboard checkpoint is required.");
+  const current = await currentApprovedArtifact(projectRoot, "storyboard", "short_drama_storyboard");
+  assert(canonicalJson(current.checkpoint) === canonicalJson(checkpoint), "Storyboard checkpoint differs from the current checkpoint.");
+  const approved = current.artifact;
+  assert(approved && canonicalJson(approved) === canonicalJson(storyboard), "Storyboard differs from the approved checkpoint.");
+  if (context !== undefined) {
+    for (const id of ["dialogue-fit", "h3-lang", "frame-prompt", "seedance-shot", "size-phrase"]) {
+      assert(semanticVerdict(storyboard, id, context).ok === true, `Storyboard semantic review ${id} is missing, stale or failed.`);
+    }
+  }
+  const inventory = shotInventory(storyboard);
+  const shots = inventory.flatMap(episode => episode.shots).filter(shot => shot.shotId === shotId);
+  assert(shots.length === 1, `Storyboard shot ${shotId} is missing or ambiguous.`);
+  const shot = shots[0];
+  const episode = storyboard.episodes.find(row => row.ep === shot.ep);
+  const segment = episode.segments.find(row => row.id === shot.segmentId);
+  return segment.cuts[shot.cutIndex - 1];
 }
 
 function isApproved(record) {
@@ -201,7 +324,99 @@ async function resolveCharacterImages(projectRoot, record, views, directory) {
   return images;
 }
 
-export async function validateReferenceAssets({ projectRoot, referenceAssets, art, characters, proposal, decisionLog }) {
+async function validateWardrobeRecord(projectRoot, record, profile, styleHash, inventoryStyleHash, selectedKeys) {
+  const id = record.character_id;
+  const directory = `assets/images/characters/${id}`;
+  const baseline = record.identity_baseline;
+  assert(profile && baseline && ANCHOR_STATUSES.includes(baseline.status), `Character ${id} identity baseline is missing or invalid.`);
+  assert(!("views" in record) && !("anchor_status" in record) && !("source_character_sha256" in record), `Character ${id} cannot mix legacy and wardrobe packs.`);
+  const profileOutfits = new Map();
+  for (const outfit of profile.outfits || []) {
+    assert(isWardrobeId(outfit.outfit_id) && !profileOutfits.has(outfit.outfit_id), `Character ${id} has duplicate or invalid profile outfit.`);
+    profileOutfits.set(outfit.outfit_id, outfit);
+  }
+  let baselineCurrent = false;
+  let baselineError = null;
+  if (baseline.status === "planned") {
+    assert(!baseline.path && !baseline.sha256, `Character ${id} planned identity baseline cannot have an image.`);
+  } else {
+    try {
+      requireImageProvenance(baseline, `Character ${id} identity baseline`);
+      assert(isSha256(baseline.sha256) && isSha256(baseline.identity_sha256), `Character ${id} identity baseline requires image and identity SHA-256.`);
+      const file = await requireFile(projectRoot, baseline.path, `Character ${id} identity baseline`, directory);
+      await verifyReferenceHash(file, baseline.sha256, `Character ${id} identity baseline`);
+      baselineCurrent = baseline.status === "approved" && profile.visual_identity?.approval === "approved" &&
+        baseline.identity_sha256 === visualIdentityDigest(profile) && baseline.visual_style_sha256 === styleHash &&
+        styleHash === inventoryStyleHash && matchesPrompt(baseline.source_prompt, baseline.source_prompt_sha256);
+    } catch (error) {
+      if (selectedKeys) throw error;
+      baselineError = String(error?.message || error);
+    }
+  }
+  const seenOutfits = new Set();
+  const stale = [];
+  const approved = [];
+  const errors = [];
+  for (const outfit of record.outfits || []) {
+    assert(isWardrobeId(outfit.outfit_id) && !seenOutfits.has(outfit.outfit_id), `Character ${id} has duplicate or invalid outfit.`);
+    seenOutfits.add(outfit.outfit_id);
+    const source = profileOutfits.get(outfit.outfit_id);
+    assert(source, `Character ${id} outfit ${outfit.outfit_id} is missing from the character bible.`);
+    const seenVariants = new Set();
+    for (const variant of outfit.variants || []) {
+      const variantKey = JSON.stringify([variant.variant_id, variant.version]);
+      assert(isWardrobeId(variant.variant_id) && Number.isInteger(variant.version) && variant.version > 0 && !seenVariants.has(variantKey), `Character ${id} outfit ${outfit.outfit_id} has duplicate or invalid variant.`);
+      seenVariants.add(variantKey);
+      const key = `${id}/${outfit.outfit_id}/${variant.variant_id}/${variant.version}`;
+      if (selectedKeys && !selectedKeys.has(key)) continue;
+      if (baselineError) {
+        stale.push(key);
+        errors.push({ key, detail: baselineError });
+        continue;
+      }
+      assert(ANCHOR_STATUSES.includes(variant.status) && typeof variant.approved === "boolean" && (variant.status === "approved") === variant.approved, `Wardrobe ${key} has inconsistent approval.`);
+      const views = variant.views || [];
+      const isFinal = isApproved(variant);
+      if (isFinal) {
+        assert(baseline.status === "approved" && variant.anchor_status === "approved", `Wardrobe ${key} needs approved identity and anchor.`);
+        assert(views.length === CHARACTER_VIEW_ROLES.length && CHARACTER_VIEW_ROLES.every(role => views.some(view => view.role === role)), `Wardrobe ${key} requires five distinct view roles.`);
+        assert([variant.identity_sha256, variant.outfit_sha256, variant.variant_sha256, variant.identity_baseline_sha256, variant.visual_style_sha256].every(isSha256), `Wardrobe ${key} requires all source digests.`);
+      }
+      if (views.length) {
+        assert(variant.anchor_status === "approved", `Wardrobe ${key} needs an approved anchor before derived views.`);
+        for (const view of views) {
+          requireImageProvenance(view, `Wardrobe ${key} ${view.role}`);
+          assert(isSha256(view.source_anchor_sha256), `Wardrobe ${key} ${view.role} requires source anchor digest.`);
+        }
+      }
+      if (variant.anchor_path || views.length || isFinal) {
+        try {
+          requireImageProvenance(variant, `Wardrobe ${key} anchor`, "anchor_");
+          assert(isSha256(variant.anchor_sha256), `Wardrobe ${key} requires anchor digest.`);
+          const images = await resolveCharacterImages(projectRoot, { ...variant, character_id: id }, views, directory);
+          assert(new Set(images.map(image => image.file)).size === images.length, `Wardrobe ${key} requires distinct image paths.`);
+          for (const image of images) await verifyReferenceHash(image.file, image.sha256, image.label);
+        } catch (error) {
+          if (selectedKeys) throw error;
+          stale.push(key);
+          errors.push({ key, detail: String(error?.message || error) });
+          continue;
+        }
+      }
+      if (!isFinal) continue;
+      const current = baselineCurrent && source.approval === "approved" && variant.identity_sha256 === visualIdentityDigest(profile) &&
+        variant.outfit_sha256 === outfitDigest(source) && variant.variant_sha256 === variantDigest(variant) && variant.identity_baseline_sha256 === baseline.sha256 &&
+        variant.visual_style_sha256 === styleHash && variant.anchor_visual_style_sha256 === styleHash &&
+        matchesPrompt(variant.anchor_source_prompt, variant.anchor_source_prompt_sha256) && !hasStaleMarker(variant, views) &&
+        views.every(view => view.source_anchor_sha256 === variant.anchor_sha256 && view.visual_style_sha256 === styleHash && matchesPrompt(view.source_prompt, view.source_prompt_sha256));
+      if (current) approved.push({ character_id: id, outfit_id: outfit.outfit_id, variant_id: variant.variant_id, version: variant.version });
+      else stale.push(key);
+    }
+  }
+  return { approved, stale, errors };
+}
+
+export async function validateReferenceAssets({ projectRoot, referenceAssets, art, characters, proposal, decisionLog, wardrobeScope }) {
   assert(Array.isArray(art.scenes) && art.scenes.length > 0, "Art has no scene inventory.");
   assert(Array.isArray(referenceAssets.scene_images), "Reference assets have no scene image inventory.");
   const approvedByScene = approvedScenesById(referenceAssets.scene_images);
@@ -224,11 +439,26 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
   const profiles = new Map((characters.characters || []).map((profile) => [profile.id, profile]));
   const characterIds = new Set();
   const staleCharacterIds = [];
+  const wardrobeApproved = [];
+  const wardrobeStale = [];
+  const wardrobeErrors = [];
+  let hasWardrobe = false;
   let approvedCharacterCount = 0;
   for (const record of referenceAssets.character_references || []) {
     const id = record.character_id;
     assert(typeof id === "string" && !characterIds.has(id), `Reference assets have a duplicate or invalid character ${id}.`);
     characterIds.add(id);
+    if (wardrobeScope && !wardrobeScope.characterIds.includes(id)) continue;
+    if (Object.hasOwn(record, "outfits")) {
+      hasWardrobe = true;
+      const result = await validateWardrobeRecord(projectRoot, record, profiles.get(id), styleHash, inventoryStyleHash,
+        wardrobeScope ? new Set(wardrobeScope.keys) : null);
+      wardrobeApproved.push(...result.approved);
+      wardrobeStale.push(...result.stale);
+      wardrobeErrors.push(...result.errors);
+      if (result.approved.length) approvedCharacterCount += 1;
+      continue;
+    }
     const views = record.views || [];
     const approved = isApproved(record);
     const bound = hasEarlyProvenance(record, views);
@@ -256,7 +486,96 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
     if (record.asset_json_path) await requireFile(projectRoot, record.asset_json_path, `Character asset metadata ${id}`);
     approvedCharacterCount += 1;
   }
-  return { scene_count: sceneIds.size, approved_character_count: approvedCharacterCount, stale_character_ids: staleCharacterIds };
+  return { scene_count: sceneIds.size, approved_character_count: approvedCharacterCount, stale_character_ids: staleCharacterIds,
+    ...(hasWardrobe ? { approved_wardrobe_packs: wardrobeApproved, stale_wardrobe_keys: wardrobeStale, invalid_wardrobe_packs: wardrobeErrors } : {}) };
+}
+
+export async function resolveShotWardrobeBindings({ cut, characters, referenceAssets, strategy, projectRoot, art, proposal, decisionLog }) {
+  assert(["identity_refmod", "text_only"].includes(strategy), "Shot requires an approved character reference strategy.");
+  const proposalCheckpoint = JSON.parse(await readFile(await requireFile(projectRoot, "checkpoint_proposal.json", "Current proposal checkpoint"), "utf8"));
+  assert(proposalCheckpoint.stage === "proposal" && proposalCheckpoint.status === "completed" && proposalCheckpoint.human_approved === true, "An approved proposal checkpoint is required.");
+  let approvedProposal = proposalCheckpoint.artifacts?.proposal_packet;
+  if (typeof approvedProposal === "string") approvedProposal = JSON.parse(await readFile(await requireFile(projectRoot, approvedProposal, "Approved proposal"), "utf8"));
+  assert(approvedProposal && canonicalJson(approvedProposal) === canonicalJson(proposal) && ["approved", "approved_with_changes"].includes(proposal.approval?.status) && proposal.metadata?.character_reference_strategy === strategy, "Proposal differs from the approved proposal or its strategy.");
+  const currentDecisionLog = JSON.parse(await readFile(await requireFile(projectRoot, "decision_log.json", "Current decision log"), "utf8"));
+  assert(canonicalJson(currentDecisionLog) === canonicalJson(decisionLog), "Decision log differs from the current project decision log.");
+  const decision = (currentDecisionLog.decisions || []).findLast(row => row.category === "reference_conditioning_selection" && row.subject === "MiniMax H3 reusable-asset conditioning");
+  assert(decision?.user_approved === true && decision.selected === (strategy === "identity_refmod" ? "project_refmod" : "native_ref2va"), "The latest approved conditioning decision does not match the proposal strategy.");
+  const characterCheckpoint = await currentApprovedArtifact(projectRoot, "characters", "short_drama_characters");
+  assert(canonicalJson(characterCheckpoint.artifact) === canonicalJson(characters), "Characters differ from the approved characters checkpoint.");
+  if (strategy === "identity_refmod") {
+    const referenceCheckpoint = await currentApprovedArtifact(projectRoot, "reference_assets", "short_drama_reference_assets");
+    assert(canonicalJson(referenceCheckpoint.artifact) === canonicalJson(referenceAssets), "Reference assets differ from the approved reference-assets checkpoint.");
+  }
+  assert(Array.isArray(cut?.characters), "Shot character list is missing.");
+  const visible = cut.characters.filter(id => id !== "VO");
+  assert(new Set(visible).size === visible.length, "Shot contains duplicate characters.");
+  const bindings = cut.character_outfits ?? [];
+  assert(Array.isArray(bindings), "Shot wardrobe bindings must be an array.");
+  const bindingIds = new Set();
+  for (const binding of bindings) {
+    assert(binding && visible.includes(binding.character_id) && !bindingIds.has(binding.character_id), "Shot has duplicate or unexpected wardrobe binding.");
+    bindingIds.add(binding.character_id);
+  }
+  const profiles = new Map();
+  for (const profile of characters.characters || []) {
+    assert(typeof profile.id === "string" && !profiles.has(profile.id), "Character bible has duplicate or missing IDs.");
+    profiles.set(profile.id, profile);
+  }
+  const selectedIds = proposal?.metadata?.character_reference_ids;
+  if (selectedIds !== undefined) assert(Array.isArray(selectedIds) && selectedIds.every(id => typeof id === "string"), "Selected character references must be an array of IDs.");
+  const selectedBindings = bindings.filter(binding => !selectedIds || selectedIds.includes(binding.character_id));
+  const validated = strategy === "identity_refmod" && selectedBindings.length
+    ? await validateReferenceAssets({ projectRoot, referenceAssets, art, characters, proposal, decisionLog,
+      wardrobeScope: { characterIds: visible.filter(id => !selectedIds || selectedIds.includes(id)),
+        keys: selectedBindings.map(binding => `${binding.character_id}/${binding.outfit_id}/${binding.variant_id}/${binding.version}`) } }) : null;
+  let catalog;
+  const output = [];
+  for (const id of visible) {
+    const profile = profiles.get(id);
+    assert(profile, `Shot character ${id} is absent from the character bible.`);
+    const matches = bindings.filter(binding => binding.character_id === id);
+    const modern = !!profile.visual_identity || Array.isArray(profile.outfits);
+    if (!modern) {
+      assert(matches.length === 0, `Legacy character ${id} cannot silently acquire a wardrobe binding.`);
+      output.push({ character_id: id, legacy: true });
+      continue;
+    }
+    assert(matches.length === 1, `Shot character ${id} requires one explicit wardrobe binding.`);
+    const binding = matches[0];
+    assert(isWardrobeId(binding.outfit_id) && isWardrobeId(binding.variant_id) &&
+      Number.isInteger(binding.version) && binding.version > 0, `Shot character ${id} has an invalid wardrobe binding.`);
+    const outfits = (profile.outfits || []).filter(outfit => outfit.outfit_id === binding.outfit_id);
+    assert(profile.visual_identity?.approval === "approved" && outfits.length === 1 && outfits[0].approval === "approved", `Shot character ${id} requires approved identity and outfit.`);
+    if (strategy === "text_only" || (selectedIds && !selectedIds.includes(id))) {
+      output.push({ ...binding });
+      continue;
+    }
+    const pack = resolveWardrobePack(referenceAssets, id, binding.outfit_id, binding.variant_id, binding.version);
+    assert(validated.approved_wardrobe_packs?.some(row => row.character_id === id && row.outfit_id === binding.outfit_id &&
+      row.variant_id === binding.variant_id && row.version === binding.version), `Shot wardrobe for ${id} is not approved and current.`);
+    assert(typeof pack.variant.catalog_asset_id === "string" && pack.variant.catalog_asset_id, `Shot wardrobe for ${id} has no catalog asset.`);
+    if (!catalog) {
+      const file = await requireFile(projectRoot, "artifacts/narrative_assets.json", "Wardrobe catalog");
+      catalog = JSON.parse(await readFile(file, "utf8"));
+    }
+    const asset = catalog.assets?.[pack.variant.catalog_asset_id];
+    const provenance = asset?.metadata?.wardrobe;
+    const expected = { character_id: id, outfit_id: binding.outfit_id, variant_id: binding.variant_id, version: binding.version,
+      identity_sha256: pack.variant.identity_sha256, outfit_sha256: pack.variant.outfit_sha256, variant_sha256: pack.variant.variant_sha256, visual_style_sha256: pack.variant.visual_style_sha256,
+      identity_baseline_sha256: pack.variant.identity_baseline_sha256, anchor_sha256: pack.variant.anchor_sha256,
+      identity_baseline_path: pack.baseline.path, anchor_path: pack.variant.anchor_path };
+    assert(asset?.kind === "character" && asset.entity_id === id && asset.state === `${binding.outfit_id}/${binding.variant_id}/${binding.version}` && provenance &&
+      Object.entries(expected).every(([key, value]) => provenance[key] === value), `Wardrobe catalog outfit mismatch for ${id}.`);
+    const expectedViews = CHARACTER_VIEW_ROLES.map(role => {
+      const view = pack.variant.views.find(row => row.role === role);
+      return { role, path: view.path };
+    });
+    assert(canonicalJson(asset.reference_images) === canonicalJson(expectedViews) && asset.path === expectedViews[0].path,
+      `Wardrobe catalog view mismatch for ${id}.`);
+    output.push({ ...binding, catalog_asset_id: pack.variant.catalog_asset_id });
+  }
+  return output;
 }
 
 export async function validateStaging({ projectRoot, referenceAssets, staging }) {
@@ -414,6 +733,31 @@ function requireOption(options, name) {
 async function main(argv) {
   const { command, options } = parseArgs(argv);
   const projectRoot = requireOption(options, "project-root");
+  if (command === "wardrobe-generation") {
+    const [characters, referenceAssets, checkpoint, item] = await Promise.all(
+      ["characters", "reference-assets", "checkpoint", "request"].map(name => readJson(requireOption(options, name))),
+    );
+    const profiles = (characters.characters || []).filter(profile => profile.id === item.character_id);
+    assert(profiles.length === 1, `Character ${item.character_id} is missing or ambiguous.`);
+    const { baseline, variant } = resolveWardrobePack(referenceAssets, item.character_id, item.outfit_id, item.variant_id, item.version);
+    const result = await validateWardrobeGenerationRequest({ projectRoot, profile: profiles[0], baseline, variant, checkpoint, item });
+    process.stdout.write(JSON.stringify(result) + "\n");
+    return;
+  }
+  if (command === "wardrobe-shot") {
+    const [storyboard, checkpoint, characters, referenceAssets, art, proposal, decisionLog, script, outline] = await Promise.all(
+      ["storyboard", "storyboard-checkpoint", "characters", "reference-assets", "art", "proposal", "decision-log", "script", "outline"].map(name => readJson(requireOption(options, name))),
+    );
+    for (const [stage, artifactName, supplied] of [["adaptation", "short_drama_outline", outline], ["art", "short_drama_art", art], ["drama_script", "short_drama_script", script]]) {
+      const current = await currentApprovedArtifact(projectRoot, stage, artifactName);
+      assert(canonicalJson(current.artifact) === canonicalJson(supplied), `${stage} input differs from its current approved checkpoint.`);
+    }
+    const cut = await resolveApprovedStoryboardCut({ projectRoot, storyboard, checkpoint, shotId: requireOption(options, "shot-id"), context: {script,outline,cast:characters,art} });
+    const strategy = proposal.metadata?.character_reference_strategy;
+    const bindings = await resolveShotWardrobeBindings({ cut, characters, referenceAssets, strategy, projectRoot, art, proposal, decisionLog });
+    process.stdout.write(JSON.stringify({ shot_id: requireOption(options, "shot-id"), strategy, bindings }) + "\n");
+    return;
+  }
   if (command === "reference-assets") {
     const [referenceAssets, art, characters, proposal, decisionLog] = await Promise.all(
       ["reference-assets", "art", "characters", "proposal", "decision-log"].map((name) => readJson(requireOption(options, name))),
@@ -442,7 +786,7 @@ async function main(argv) {
     process.stdout.write(JSON.stringify(result) + "\n");
     return;
   }
-  fail("Usage: validate-short-drama-artifacts.mjs <reference-assets|staging|render-staging|edit|render> --project-root <path> ...");
+  fail("Usage: validate-short-drama-artifacts.mjs <wardrobe-generation|wardrobe-shot|reference-assets|staging|render-staging|edit|render> --project-root <path> ...");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

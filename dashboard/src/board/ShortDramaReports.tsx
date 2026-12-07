@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent, DialogTrigger } from '../components/ui/dialog';
@@ -8,6 +8,7 @@ import { Staging } from './Staging';
 import { OutlineReport } from './OutlineReport';
 import { semanticVerdict } from '../../../skills/short-drama/upstream/semantic-review.mjs';
 import { hasEarlyProvenance, isSha256 } from '../../../skills/pipelines/short-drama/scripts/character-reference-provenance.mjs';
+import { wardrobeFreshness } from './wardrobe-freshness';
 
 type Data = Record<string, any>;
 const EMPTY_CONTEXT:Data = {};
@@ -111,6 +112,16 @@ function StoryboardOverview({value}:{value:Data}) {
     const valid=cuts.every((c:Data)=>typeof c.seconds==='number' && Number.isFinite(c.seconds));
     return <tr key={key}><th scope="row">第 {ep.ep??i+1} 集</th><td>{segments.length}</td><td>{cuts.length}</td><td>{valid?`${cuts.reduce((n:number,c:Data)=>n+c.seconds,0).toFixed(1)} 秒`:'时长不完整'}</td></tr>;
   })}</tbody></table></div></section>;
+}
+
+function ShotWardrobeBindings({cut,cast}:{cut:Data;cast:Data[]}) {
+  const bindings=records(cut.character_outfits);
+  if (!bindings.length) return null;
+  return <div className="shot-wardrobe"><b>角色造型</b>{bindings.map((binding,index)=>{
+    const character=cast.find(row=>row.id===binding.character_id);
+    const outfit=records(character?.outfits).find(row=>row.outfit_id===binding.outfit_id);
+    return <span key={`${binding.character_id}:${index}`}>{character?.name||binding.character_id} · {outfit?.label||binding.outfit_id||'未指定造型'} · {binding.variant_id==='base'?'基础':binding.variant_id||'未指定版本'} v{binding.version??'—'}</span>;
+  })}</div>;
 }
 
 function ReportSection({heading,keys,value,project,initialOpen=true,previewPath}:{heading:string;keys:string[];value:Data;project:string;initialOpen?:boolean;previewPath?:PreviewPath}) {
@@ -226,7 +237,7 @@ function StoryboardReport({value,project,quality,context}:{value:Data;project:st
       <div className="episode-selector" aria-label="选择剧集">{episodes.map((ep,i)=><Button key={ep.ep??JSON.stringify(ep)} variant={selected===i?'default':'ghost'} aria-pressed={selected===i} onClick={()=>setSelected(i)}>第 {ep.ep??i+1} 集</Button>)}</div>
       <StoryboardOverview value={{episodes:[episode]}}/>
       <div className="storyboard-rhythm" role="group" aria-label="分镜节奏带">{records(episode.segments).map((segment,index)=><div className="rhythm-segment" key={segment.id||JSON.stringify(segment)}>{keyed(records(segment.cuts)).map(({item:cut,key},cutIndex)=><button type="button" key={key} style={{flexGrow:typeof cut.seconds==='number'&&cut.seconds>0?cut.seconds:1}} onClick={()=>document.getElementById(`segment-${segment.id||index}`)?.scrollIntoView({block:'start'})} aria-label={`${segment.id||index+1} 镜头 ${cutIndex+1}，${cut.seconds??'未知'} 秒`}>{cut.seconds??'—'}s</button>)}</div>)}</div>
-      {records(episode.segments).map((segment,index)=><section id={`segment-${segment.id||index}`} className="shot-segment" key={segment.id||JSON.stringify(segment)}><div className="report-section-title"><div><span>SEQUENCE {String(index+1).padStart(2,'0')}</span><h4>{segment.id||`段落 ${index+1}`}</h4></div><small>{records(segment.cuts).length} 个镜头</small></div><div className="shot-grid">{keyed(records(segment.cuts)).map(({item:cut,key},i)=><article className="shot-card" key={key}><div className="shot-card-head"><span>镜头 {String(i+1).padStart(2,'0')}</span><small>{cut.seconds!=null?`${cut.seconds} 秒`:''}</small></div><div className="shot-tags">{cut.size&&<span>{cut.size}</span>}{cut.camera&&<span>{cut.camera}</span>}{cut.lens&&<span>{cut.lens}</span>}</div>{(cut.frame||cut.description)&&<p>{cut.frame||cut.description}</p>}{typeof cut.frame==='string'&&<CopyText text={cut.frame} label="复制画面提示词"/>}{cut.shot&&<p className="shot-action"><span>镜头动作</span>{cut.shot}</p>}<ExpandableValue title="查看镜头细节" name="镜头" value={cut} project={project}/></article>)}</div>{typeof segment.h3Prompt==='string'&&<details><summary>H3 提示词</summary><pre>{segment.h3Prompt}</pre><CopyText text={segment.h3Prompt} label="复制 H3 提示词"/></details>}<ExpandableValue title="查看段落信息" name="段落" value={Object.fromEntries(Object.entries(segment).filter(([key])=>key!=='cuts'))} project={project} className="script-extra"/></section>)}
+      {records(episode.segments).map((segment,index)=><section id={`segment-${segment.id||index}`} className="shot-segment" key={segment.id||JSON.stringify(segment)}><div className="report-section-title"><div><span>SEQUENCE {String(index+1).padStart(2,'0')}</span><h4>{segment.id||`段落 ${index+1}`}</h4></div><small>{records(segment.cuts).length} 个镜头</small></div><div className="shot-grid">{keyed(records(segment.cuts)).map(({item:cut,key},i)=><article className="shot-card" key={key}><div className="shot-card-head"><span>镜头 {String(i+1).padStart(2,'0')}</span><small>{cut.seconds!=null?`${cut.seconds} 秒`:''}</small></div><div className="shot-tags">{cut.size&&<span>{cut.size}</span>}{cut.camera&&<span>{cut.camera}</span>}{cut.lens&&<span>{cut.lens}</span>}</div><ShotWardrobeBindings cut={cut} cast={records(context.short_drama_characters?.characters)}/>{(cut.frame||cut.description)&&<p>{cut.frame||cut.description}</p>}{typeof cut.frame==='string'&&<CopyText text={cut.frame} label="复制画面提示词"/>}{cut.shot&&<p className="shot-action"><span>镜头动作</span>{cut.shot}</p>}<ExpandableValue title="查看镜头细节" name="镜头" value={cut} project={project}/></article>)}</div>{typeof segment.h3Prompt==='string'&&<details><summary>H3 提示词</summary><pre>{segment.h3Prompt}</pre><CopyText text={segment.h3Prompt} label="复制 H3 提示词"/></details>}<ExpandableValue title="查看段落信息" name="段落" value={Object.fromEntries(Object.entries(segment).filter(([key])=>key!=='cuts'))} project={project} className="script-extra"/></section>)}
     </>}
     <StoryboardProduction board={value} script={context.short_drama_script}/>
   </article>;
@@ -274,7 +285,7 @@ function ReferenceViewPreview({path,project,role,characterId}:{path:unknown;proj
   return <Media key={resolved} path={resolved} project={project} alt={role} characterId={characterId}/>;
 }
 
-function CharacterReferenceCard({item,name,project}:{item:Data;name:string;project:string}) {
+function CharacterReferenceCard({item,name,project,wardrobe=false}:{item:Data;name:string;project:string;wardrobe?:boolean}) {
   const views=records(item.views);
   const hasAnchorStatus=typeof item.anchor_status==='string';
   const isEarlyPack=hasEarlyProvenance(item,views);
@@ -299,7 +310,7 @@ function CharacterReferenceCard({item,name,project}:{item:Data;name:string;proje
   const anchorStatus=anchorStale?'已过期':characterImageStatus(item.anchor_status);
   const packStatus=packStale?'已过期'
     :hasAnchorStatus&&item.status==='generated'&&item.approved!==true?'待审'
-    :referenceStatus(item);
+    :wardrobe&&item.status==='approved'&&item.approved===true?'已批准（来源待校验）':referenceStatus(item);
   const anchorSource=[item.anchor_source_tool,item.anchor_provider,item.anchor_model]
     .filter(part=>typeof part==='string'&&part).join(' · ');
 
@@ -310,6 +321,8 @@ function CharacterReferenceCard({item,name,project}:{item:Data;name:string;proje
         <span>{hasAnchorStatus?`参考图组：${packStatus}`:packStatus}</span>
       </div>
       {!hasAnchorStatus&&item.approved===false&&<small className="reference-unapproved">未批准</small>}
+      {wardrobe&&typeof item.purpose==='string'&&item.purpose&&<p>用途：{item.purpose}</p>}
+      {wardrobe&&item.visual_overrides&&typeof item.visual_overrides==='object'&&Object.keys(item.visual_overrides).length>0&&<ExpandableValue title="查看特殊造型变化" name="特殊造型变化" value={item.visual_overrides} project={project}/>}
       {item.stale===true&&typeof item.stale_reason==='string'&&<p>{item.stale_reason}</p>}
       {hasAnchorStatus&&<p>锚点：{anchorStatus}</p>}
       {anchorStale&&typeof item.anchor_stale_reason==='string'&&<p>{item.anchor_stale_reason}</p>}
@@ -335,10 +348,34 @@ function CharacterReferenceCard({item,name,project}:{item:Data;name:string;proje
   </article>;
 }
 
+function WardrobeReferenceCards({item,name,project,character,style}:{item:Data;name:string;project:string;character?:Data;style?:unknown}) {
+  const [freshness,setFreshness]=useState<Record<string,boolean>>({});
+  useEffect(()=>{let active=true;setFreshness({});void wardrobeFreshness(character,item,style).then(result=>{if(active)setFreshness(result);}).catch(()=>{});return()=>{active=false;};},[character,item,style]);
+  const baseline=item.identity_baseline||{};
+  const groups=records(item.outfits);
+  const outfits=records(character?.outfits);
+  const baselineStatus=baseline.stale||freshness.__baseline__?'已过期':baseline.status==='approved'?'已批准（来源待校验）':characterImageStatus(baseline.status);
+  return <div className="wardrobe-reference-list">
+    <article className="reference-card"><div className="reference-card-body"><div className="reference-card-title"><h5>{name} · 身份基准</h5><span>{baselineStatus}</span></div>
+      {['generated','approved','rejected'].includes(baseline.status)&&hasRecordedImagePath(baseline.path)&&<ReferenceViewPreview path={baseline.path} project={project} role={`${name}身份基准`} characterId={item.character_id}/>}
+      {baseline.summary&&<p>{baseline.summary}</p>}{baseline.model&&<p>生成来源：{[baseline.source_tool,baseline.provider,baseline.model].filter(Boolean).join(' · ')}</p>}
+    </div></article>
+    {groups.flatMap(group=>records(group.variants).map(variant=>{
+      const outfit=outfits.find(row=>row.outfit_id===group.outfit_id);
+      const title=`${outfit?.label||group.outfit_id} · ${variant.variant_id==='base'?'基础造型':variant.variant_id} v${variant.version??'—'}`;
+      const key=JSON.stringify([group.outfit_id,variant.variant_id,variant.version]);
+      const baselineMismatch=variant.approved===true&&(baseline.status!=='approved'||!isSha256(variant.identity_baseline_sha256)||variant.identity_baseline_sha256!==baseline.sha256||freshness[key]===true);
+      const entry={...variant,character_id:item.character_id,stale:variant.stale===true||baselineMismatch,anchor_status:variant.anchor_status||'planned',...(variant.anchor_status==='planned'?{anchor_path:undefined}:{}),views:records(variant.views)};
+      return <CharacterReferenceCard key={`${group.outfit_id}:${variant.variant_id}:${variant.version}`} item={entry} name={title} project={project} wardrobe/>;
+    }))}
+  </div>;
+}
+
 function ReferenceAssetsReport({value,project,context}:{value:Data;project:string;context:Data}) {
   const scenes=records(value.scene_images);const characters=records(value.character_references);
   const locations=records(context.short_drama_outline?.scenes);
-  const cast=records(context.short_drama_outline?.characters);
+  const characterBible=records(context.short_drama_characters?.characters);
+  const cast=characterBible.length?characterBible:records(context.short_drama_outline?.characters);
   const style=value.metadata?.character_reference_style;
   const nameFor=(id:string,items:Data[])=>items.find(item=>item.id===id)?.name||id;
   return <article className="artifact drama-report reference-report" data-artifact="short_drama_reference_assets"><ReportMasthead kicker="VISUAL REFERENCES" label="参考素材" title="让画面有迹可循" code="THE REFERENCES"/>
@@ -350,7 +387,7 @@ function ReferenceAssetsReport({value,project,context}:{value:Data;project:strin
         <Value name="角色参考视觉风格" value={style} project={project}/>
       </section>}
       {characters.length?<div className="reference-grid">
-        {characters.map((item,i)=><CharacterReferenceCard key={item.character_id||JSON.stringify(item)} item={item} name={nameFor(item.character_id,cast)||`角色 ${i+1}`} project={project}/>)}
+        {characters.map((item,i)=>Array.isArray(item.outfits)?<WardrobeReferenceCards key={item.character_id||JSON.stringify(item)} item={item} name={nameFor(item.character_id,cast)||`角色 ${i+1}`} project={project} character={cast.find(row=>row.id===item.character_id)} style={style}/>:<CharacterReferenceCard key={item.character_id||JSON.stringify(item)} item={item} name={nameFor(item.character_id,cast)||`角色 ${i+1}`} project={project}/>)}
       </div>:<p className="reference-empty">尚未添加角色参考素材</p>}
     </section>
   </article>;
@@ -412,6 +449,10 @@ function CastReport({value,project,images,context}:SpecializedProps) {
   return <Characters cast={value} project={project} images={images} richLayout renderReference={character=>{
     const reference=references.find(row=>typeof character.id==='string' && row.character_id===character.id);
     if (!reference) return null;
+    if (Array.isArray(reference.outfits)) {
+      const hasImage=(['generated','approved','rejected'].includes(reference.identity_baseline?.status)&&hasRecordedImagePath(reference.identity_baseline?.path))||records(reference.outfits).some(group=>records(group.variants).some(variant=>(['generated','approved','rejected'].includes(variant.anchor_status)&&hasRecordedImagePath(variant.anchor_path))||records(variant.views).some(view=>hasRecordedImagePath(view.path))));
+      return {card:<WardrobeReferenceCards key={character.id} item={reference} name={character.name} project={project} character={character} style={context.short_drama_reference_assets?.metadata?.character_reference_style}/>,hasRecordedImage:hasImage};
+    }
     return {
       card:<CharacterReferenceCard key={character.id} item={reference} name={character.name} project={project}/>,
       hasRecordedImage:hasRecordedImagePath(reference.anchor_path) ||

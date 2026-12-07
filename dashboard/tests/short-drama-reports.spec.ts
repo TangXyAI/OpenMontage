@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { semanticReviewSource } from '../../skills/short-drama/upstream/novel-outline/scripts/outline-analysis.mjs';
 import { semanticSource } from '../../skills/short-drama/upstream/semantic-review.mjs';
 
@@ -172,7 +173,8 @@ test('人物设定展示本阶段的待审锚点图、视觉风格和生成来�
   await expect(report.getByRole('button', {name:/批准|生成/})).toHaveCount(0);
 });
 
-test('人物档案参考布局展示列表摘要和分区详情', async ({page}) => {
+test('人物档案保留简洁人物清单并展示分区详情', async ({page}) => {
+  await page.setViewportSize({width:1400,height:900});
   const cast={summary:'江边旧事',characters:[
     {id:'C01',name:'林夏',importance:'protagonist',aliases:['阿夏'],oneLiner:'守护旧船的摆渡人',persona:{gender:'女',ageRange:'三十岁',identity:'摆渡人',personality:['坚韧','谨慎'],appearance:'短发',temperament:'沉着',motivation:'守住渡口',arc:'学会信任',evidence:['河面有雾'],relationships:[{name:'顾舟',relation:'同行'}],customField:'特殊标记'},image:{tags:['river'],prompt:'image prompt'},voice:{timbre:'低沉',prompt:'voice prompt'}},
     {id:'C02',name:'顾舟',importance:'major',oneLiner:'寻找旧船',persona:{identity:'旅客'}}
@@ -180,15 +182,17 @@ test('人物档案参考布局展示列表摘要和分区详情', async ({page})
   await open(page,state('characters','short_drama_characters',cast));
   const workbench=page.locator('.characters');
   const roster=workbench.getByRole('button',{name:'林夏',exact:true});
-  await expect(roster).toContainText('三十岁');
-  await expect(roster).toContainText('守护旧船的摆渡人');
-  await expect(roster).toContainText('坚韧');
-  await expect(roster).toHaveAccessibleDescription(/三十岁.*守护旧船的摆渡人.*坚韧/);
+  await expect(roster).toHaveText('林夏');
+  await expect(roster).toHaveAttribute('aria-pressed','true');
+  await expect(roster.locator('.character-star')).toBeVisible();
+  await expect(workbench.locator('.character-layout > aside')).not.toContainText('守护旧船的摆渡人');
+  expect((await workbench.locator('.character-layout > aside').boundingBox())!.width).toBe(210);
   const detail=workbench.locator('.character-detail');
   await expect(detail.getByText('外貌',{exact:true})).toBeVisible();
   await expect(detail.getByText('河面有雾',{exact:true})).toBeVisible();
   await expect(detail.getByText('特殊标记',{exact:true})).toBeVisible();
   await expect(detail.getByText('顾舟：同行',{exact:true})).toBeVisible();
+  await expect(detail.getByRole('list',{name:'性格'}).getByRole('listitem')).toHaveText(['坚韧','谨慎']);
   await expect(detail.getByText('低沉',{exact:true})).toBeVisible();
   await expect(detail.getByText('river',{exact:true})).toBeVisible();
   await expect(detail.getByText('图像提示词',{exact:true})).toBeVisible();
@@ -197,6 +201,86 @@ test('人物档案参考布局展示列表摘要和分区详情', async ({page})
   await expect(detail.getByRole('heading',{name:'顾舟'})).toBeVisible();
   await workbench.getByRole('textbox',{name:'搜索角色'}).fill('坚韧');
   await expect(workbench.getByRole('button',{name:'林夏',exact:true})).toBeVisible();
+});
+
+test('人物性格为旧版文本时显示为单个标签', async ({page}) => {
+  await open(page,state('characters','short_drama_characters',{characters:[{id:'C01',name:'旧角色',persona:{personality:'沉稳'}}]}));
+  await expect(page.locator('.character-detail').getByRole('list',{name:'性格'}).getByRole('listitem')).toHaveText(['沉稳']);
+});
+
+test('人物声音内容按照 HTML 报告字段顺序和名称展示', async ({page}) => {
+  const voice={referenceHint:'清晰但不夸张',emotion:'内敛、警觉',accent:'普通话（推断）',pace:'平稳偏慢',pitch:'中低',timbre:'清透偏低（推断）',customVoice:'额外说明',prompt:'Voice prompt'};
+  await open(page,state('characters','short_drama_characters',{characters:[{id:'C01',name:'角色',voice}]}));
+  const card=page.locator('.character-info-card').filter({has:page.getByRole('heading',{name:'声音',exact:true})});
+  await expect(card.locator('dt')).toHaveText(['音色','音高','语速','口音','情绪','类比','customVoice']);
+  await expect(card.locator('dd')).toHaveText(['清透偏低（推断）','中低','平稳偏慢','普通话（推断）','内敛、警觉','清晰但不夸张','额外说明']);
+  await expect(card).not.toContainText('Voice prompt');
+});
+
+test('多造型人物显示身材、服装和各版本的真实审核状态', async ({page}) => {
+  const desc=(text:string,source:string)=>({text,source,evidence:['原文证据']});
+  const outfit=(outfit_id:string,label:string,approval:string)=>({outfit_id,label,top:'上装',bottom:'下装',details:[],context:'剧情场景',source:'inferred',evidence:['原文证据'],revision:1,approval});
+  const fixture=state('characters','short_drama_characters',{characters:[{id:'C01',name:'林夏',visual_identity:{face:desc('圆脸','stated'),build:desc('瘦高体态','inferred'),hair:desc('短发','stated'),parameters:{},revision:1,approval:'approved'},outfits:[outfit('daily','日常装','approved'),outfit('formal','礼服','pending')]}]});
+  fixture.stages[0].artifacts.short_drama_reference_assets={character_references:[{character_id:'C01',identity_baseline:{status:'planned',path:'assets/images/characters/C01/v1/planned.png'},outfits:[
+    {outfit_id:'daily',variants:[{...earlyPack,variant_id:'base',version:1,purpose:'常态'}]},
+    {outfit_id:'formal',variants:[{variant_id:'base',version:1,purpose:'常态',status:'planned',approved:false,anchor_status:'planned',anchor_path:'assets/images/characters/C01/v1/planned.png'}]},
+  ]}]};
+  await open(page,fixture);
+  const detail=page.locator('.character-detail');
+  await expect(detail.getByText('瘦高体态',{exact:true})).toBeVisible();
+  await expect(detail.getByText('推断',{exact:true}).first()).toBeVisible();
+  await expect(detail.getByText('日常装',{exact:false}).first()).toBeVisible();
+  await expect(detail.getByText('礼服',{exact:false}).first()).toBeVisible();
+  await expect(detail.getByText('待确认',{exact:false}).first()).toBeVisible();
+  await expect(detail.getByText('锚点：待审',{exact:true})).toBeVisible();
+  await expect(detail.locator('img[src*="planned.png"]')).toHaveCount(0);
+  await expect(detail.getByRole('button',{name:/编辑|生成|批准/})).toHaveCount(0);
+});
+
+test('分镜展示每个角色实际绑定的造型版本', async ({page}) => {
+  const board={episodes:[{ep:1,segments:[{id:'E01-01',cuts:[{seconds:3,frame:'走进房间',character_outfits:[{character_id:'C01',outfit_id:'daily',variant_id:'base',version:1},{character_id:'C02',outfit_id:'special',variant_id:'rain',version:2}]}]}]}]};
+  const fixture=state('storyboard','short_drama_storyboard',board);
+  fixture.artifacts.short_drama_characters={characters:[{id:'C01',name:'林夏',outfits:[{outfit_id:'daily',label:'日常装'}]},{id:'C02',name:'顾舟',outfits:[{outfit_id:'special',label:'夜行装'}]}]};
+  await open(page,fixture);
+  const shot=page.locator('.shot-card').first();
+  await expect(shot).toContainText('林夏 · 日常装 · 基础 v1');
+  await expect(shot).toContainText('顾舟 · 夜行装 · rain v2');
+});
+
+test('造型包绑定旧身份基准时显示过期并拒绝跨角色图片', async ({page}) => {
+  const oldDigest='b'.repeat(64);
+  const fixture=state('reference_assets','short_drama_reference_assets',{scene_images:[],character_references:[{
+    character_id:'C01',identity_baseline:{status:'approved',path:`${anchorDir}/identity.png`,sha256:digest},
+    outfits:[{outfit_id:'daily',variants:[{...earlyPack,status:'approved',approved:true,variant_id:'base',version:1,anchor_status:'approved',identity_baseline_sha256:oldDigest,anchor_path:'assets/images/characters/C02/v1/anchor.png'}]}]
+  }]});
+  fixture.artifacts.short_drama_characters={characters:[{id:'C01',name:'林夏',outfits:[{outfit_id:'daily',label:'日常装'}]}]};
+  await open(page,fixture);
+  const card=page.locator('.reference-card').filter({has:page.getByText('日常装 · 基础造型 v1',{exact:true})});
+  await expect(card.getByText('参考图组：已过期',{exact:true})).toBeVisible();
+  await expect(card.locator('img[src*="characters/C02"]')).toHaveCount(0);
+});
+
+test('身材或服装修改后旧造型包显示过期', async ({page}) => {
+  const canonical=(value:any):string=>Array.isArray(value)?`[${value.map(canonical).join(',')}]`:value&&typeof value==='object'?`{${Object.keys(value).sort().map(key=>`${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`:JSON.stringify(value);
+  const hash=(value:any)=>createHash('sha256').update(canonical(value)).digest('hex');
+  const style={label:'写实'};
+  const desc=(text:string)=>({text,source:'stated',evidence:[]});
+  const identity={face:desc('圆脸'),build:desc('瘦高'),hair:desc('短发'),parameters:{},approval:'approved',revision:1};
+  const outfit={outfit_id:'daily',label:'日常装',top:'棉衣',bottom:'长裤',details:[],approval:'approved'};
+  const identityHash=hash({face:'圆脸',build:'瘦高',hair:'短发',parameters:{}});
+  const outfitHash=hash({top:'棉衣',bottom:'长裤',details:[],overrides:{}});
+  const variant={...earlyPack,variant_id:'base',version:1,status:'approved',approved:true,anchor_status:'approved',identity_sha256:identityHash,outfit_sha256:outfitHash,variant_sha256:hash({}),identity_baseline_sha256:digest,visual_style_sha256:hash(style)};
+  const cast={characters:[{id:'C01',name:'林夏',visual_identity:{...identity,build:desc('高大')},outfits:[outfit]}]};
+  const fixture=state('characters','short_drama_characters',cast);
+  fixture.stages[0].artifacts.short_drama_reference_assets={metadata:{character_reference_style:style},character_references:[{character_id:'C01',identity_baseline:{status:'approved',sha256:digest,identity_sha256:identityHash,visual_style_sha256:hash(style)},outfits:[{outfit_id:'daily',variants:[variant]}]}]};
+  await open(page,fixture);
+  await expect(page.locator('.character-detail').getByText('参考图组：已过期',{exact:true})).toBeVisible();
+  await expect(page.locator('.character-detail .reference-card').filter({has:page.getByText('林夏 · 身份基准',{exact:true})}).getByText('已过期',{exact:true})).toBeVisible();
+  cast.characters[0].visual_identity.build=desc('瘦高');
+  cast.characters[0].outfits[0].top='雨衣';
+  await page.unroute('**/api/project/fixture/state');
+  await open(page,fixture);
+  await expect(page.locator('.character-detail').getByText('参考图组：已过期',{exact:true})).toBeVisible();
 });
 
 test('人物档案参考布局支持移动端和缺少资料的角色', async ({page}) => {

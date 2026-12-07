@@ -21,6 +21,44 @@ def _write_media(root, *paths):
         path.write_bytes(b"media")
 
 
+def test_wardrobe_catalog_distinguishes_outfits_and_checks_files(tmp_path):
+    import hashlib
+    from lib.narrative_assets import CHARACTER_REFERENCE_ROLES
+
+    digest = hashlib.sha256(b"media").hexdigest()
+    baseline_path = "assets/images/characters/C01/v1/identity.png"
+    anchor_path = "assets/images/characters/C01/v1/anchor.png"
+    view_paths = [f"assets/images/characters/C01/v1/{role}.png" for role in CHARACTER_REFERENCE_ROLES]
+    _write_media(tmp_path, baseline_path, anchor_path, *view_paths)
+    baseline = {"status": "approved", "path": baseline_path, "sha256": digest}
+    variant = {"variant_id": "base", "version": 1, "status": "approved", "approved": True, "anchor_status": "approved",
+               "anchor_path": anchor_path, "anchor_sha256": digest, "identity_baseline_sha256": digest,
+               "identity_sha256": "a"*64, "outfit_sha256": "b"*64, "variant_sha256": "d"*64, "visual_style_sha256": "c"*64,
+               "views": [{"role": role, "path": file, "sha256": digest, "source_anchor_sha256": digest} for role, file in zip(CHARACTER_REFERENCE_ROLES, view_paths)]}
+    catalog = NarrativeAssets(tmp_path)
+    daily = catalog.put_wardrobe_asset("C01", "daily", variant, baseline, description="常服")
+    assert catalog.put_wardrobe_asset("C01", "daily", variant, baseline, description="常服") == daily
+    formal = catalog.put_wardrobe_asset("C01", "formal", variant, baseline, description="礼服")
+    assert daily != formal
+    assert catalog.data["assets"][daily]["metadata"]["wardrobe"]["outfit_id"] == "daily"
+    assert catalog.data["assets"][daily]["entity_id"] == "C01"
+    _write_media(tmp_path, "assets/refmods/daily.safetensors")
+    sources = [{"role": role, "path": file, "source_sha256": digest} for role, file in zip(CHARACTER_REFERENCE_ROLES, view_paths)]
+    catalog.register_refmod_asset(daily, project_id="film", project_path="assets/refmods/daily.safetensors",
+        loader_name="openmontage/film/daily", concept_type="identity", source_sha256=catalog.source_reference_digest(sources),
+        extractor={"tool": "comfyui_refmod", "node": "MiniMaxH3RefModExtract", "workflow_hash_sha256": "c"*64}, source_references=sources)
+    assert catalog._refmod_is_current(daily, catalog.data["refmod_assets"][daily])
+    catalog.data["assets"][daily]["metadata"]["wardrobe"]["outfit_sha256"] = "f"*64
+    assert not catalog._refmod_is_current(daily, catalog.data["refmod_assets"][daily])
+    catalog.data["assets"][daily]["metadata"]["wardrobe"]["outfit_sha256"] = "b"*64
+    (tmp_path / baseline_path).write_bytes(b"changed")
+    assert not catalog._refmod_is_current(daily, catalog.data["refmod_assets"][daily])
+    (tmp_path / baseline_path).write_bytes(b"media")
+    (tmp_path / view_paths[0]).write_bytes(b"changed")
+    with pytest.raises(ValueError, match="hash"):
+        catalog.put_wardrobe_asset("C01", "changed", variant, baseline, description="已更换")
+
+
 def _review(root, *, dimensions=None, override_reason=None):
     _write_media(root, "assets/reviews/s01-sh01.png")
     result = {
@@ -383,6 +421,15 @@ def test_refmods_for_shot_returns_only_current_linked_mods_in_stable_order(tmp_p
     assert [item["asset_id"] for item in refs] == ["hero-wet", "loc-master"]
     assert [item["prompt_label"] for item in refs] == ["<Picture 1>", "<Picture 2>"]
     assert [item["description"] for item in refs] == ["Courier in a soaked coat", "Empty workshop"]
+
+
+def test_wardrobe_shot_refmods_preserve_explicit_link_order(tmp_path):
+    catalog = _refmod_catalog(tmp_path)
+    _register_refmod(catalog, "hero-wet", "assets/refmods/hero-wet.safetensors", "openmontage/film/hero-wet-a1b2c3d4", "identity")
+    _register_refmod(catalog, "loc-master", "assets/refmods/location.safetensors", "openmontage/film/location-e5f6a7b8", "background")
+    catalog.link_assets("s01-sh01", ["loc-master", "hero-wet"])
+    refs = catalog.refmods_for_shot("s01-sh01", preserve_link_order=True)
+    assert [item["asset_id"] for item in refs] == ["loc-master", "hero-wet"]
 
 
 def test_refmods_for_shot_blocks_when_source_hash_changes(tmp_path):

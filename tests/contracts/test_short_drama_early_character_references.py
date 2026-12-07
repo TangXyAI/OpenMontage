@@ -58,6 +58,17 @@ def test_character_image_gates_activate_only_when_their_prerequisites_are_met(ma
         assert active_names() == [item["name"] for item in gates[:index + 1]]
 
 
+def test_wardrobe_reference_gates_are_optional_and_require_human_review(manifest):
+    gates = get_stage_sub_stages(manifest, "reference_assets")
+    wanted = {"wardrobe_image_batch_plan", "wardrobe_identity_baseline", "wardrobe_outfit_anchor", "wardrobe_outfit_pack"}
+    selected = [gate for gate in gates if gate["name"] in wanted]
+    assert {gate["name"] for gate in selected} == wanted
+    assert all(gate["human_approval_default"] and gate["tools_available"] == ["image_selector"] for gate in selected)
+    context = {gate["condition"]: False for gate in gates}
+    active = get_stage_sub_stages(manifest, "reference_assets", context=context, include_inactive=False)
+    assert not wanted.intersection(gate["name"] for gate in active)
+
+
 def test_character_instructions_require_text_plan_and_anchor_approval():
     instructions = director("characters-director")
     assert "explicit skip or an empty selection" in instructions.lower()

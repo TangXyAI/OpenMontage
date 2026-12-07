@@ -1,0 +1,120 @@
+import copy
+
+import jsonschema
+import pytest
+
+from schemas.artifacts import validate_artifact
+
+
+def descriptor(text="描述"):
+    return {"text": text, "source": "stated", "evidence": ["原文"]}
+
+
+def character():
+    return {
+        "id": "C01", "name": "角色", "aliases": [], "importance": "protagonist",
+        "oneLiner": "角色简介", "persona": {}, "image": {"prompt": "", "sheet": ""}, "voice": {},
+        "visual_identity": {"face": descriptor(), "build": descriptor(), "hair": descriptor(),
+                            "parameters": {}, "revision": 1, "approval": "approved"},
+        "outfits": [{"outfit_id": "daily", "label": "常服", "top": "外套", "bottom": "长裤",
+                     "details": [], "context": "日常", "source": "stated", "evidence": ["原文"],
+                     "revision": 1, "approval": "approved"}],
+    }
+
+
+def cast(c):
+    return {"source": "故事", "lang": "zh", "summary": "故事简介", "characters": [c]}
+
+
+def inventory():
+    return {"version": "1.0", "scene_images": [], "character_references": [{
+        "character_id": "C01", "source_tool": "image_selector", "model": "test", "status": "planned", "approved": False,
+        "identity_baseline": {"status": "planned"},
+        "outfits": [{"outfit_id": "daily", "variants": [{"variant_id": "base", "version": 1, "purpose": "常态", "status": "planned", "approved": False}]}],
+    }]}
+
+
+def test_new_character_and_planned_wardrobe_are_schema_valid():
+    c = character()
+    extra = copy.deepcopy(c["outfits"][0]); extra.update(outfit_id="formal", label="礼服")
+    c["outfits"].append(extra)
+    validate_artifact("short_drama_characters", cast(c))
+    validate_artifact("short_drama_reference_assets", inventory())
+
+
+def test_visual_identity_requires_source_and_known_approval():
+    c = character()
+    del c["visual_identity"]["build"]["source"]
+    with pytest.raises(jsonschema.ValidationError):
+        validate_artifact("short_drama_characters", cast(c))
+    c = character(); c["visual_identity"]["approval"] = "maybe"
+    with pytest.raises(jsonschema.ValidationError):
+        validate_artifact("short_drama_characters", cast(c))
+
+
+def test_approved_variant_requires_identity_and_complete_provenance():
+    data = inventory()
+    variant = data["character_references"][0]["outfits"][0]["variants"][0]
+    variant.update(status="approved", approved=True)
+    with pytest.raises(jsonschema.ValidationError):
+        validate_artifact("short_drama_reference_assets", data)
+
+
+def test_new_and_legacy_shapes_cannot_be_mixed():
+    data = inventory()
+    data["character_references"][0]["views"] = []
+    with pytest.raises(jsonschema.ValidationError):
+        validate_artifact("short_drama_reference_assets", data)
+
+
+def test_approved_wardrobe_pack_accepts_complete_provenance():
+    from tests.contracts.test_short_drama_reference_assets import VIEW_ROLES, _provenance
+
+    data = inventory()
+    row = data["character_references"][0]
+    provenance = _provenance()
+    row["identity_baseline"] = {"status": "approved", "path": "assets/images/characters/C01/v1/identity.png", "sha256": "a"*64,
+        "identity_sha256": "b"*64, **provenance}
+    variant = row["outfits"][0]["variants"][0]
+    variant.update(status="approved", approved=True, identity_sha256="b"*64, outfit_sha256="c"*64, variant_sha256="d"*64,
+        identity_baseline_sha256="a"*64, visual_style_sha256=provenance["visual_style_sha256"], anchor_status="approved",
+        anchor_path="assets/images/characters/C01/v1/anchor.png", anchor_sha256="e"*64,
+        **{f"anchor_{key}": value for key, value in provenance.items()},
+        views=[{"role": role,"path": f"assets/images/characters/C01/v1/{role}.png","sha256":"f"*64,"source_anchor_sha256":"e"*64,**provenance} for role in VIEW_ROLES])
+    validate_artifact("short_drama_reference_assets", data)
+
+
+def test_late_wardrobe_reopens_reference_gate_without_replacing_storyboard(tmp_path):
+    import json
+    from lib.checkpoint import CheckpointValidationError, init_project, write_checkpoint
+    from tests.contracts.test_phase0_contracts import sample_artifact
+
+    project=init_project("wardrobe",title="故事",pipeline_type="short-drama",pipeline_dir=tmp_path)
+    outline={"source":"故事","params":{"episodes":1,"minutesPerEpisode":1,"genre":"剧情","adaptMode":"忠实"},
+             "adaptation":{"core":"故事","keep":["情节"],"cut":[],"merge":[],"risks":[]},"characters":[],"scenes":[],"beats":[],"episodes":[]}
+    art={"source":"故事","scenes":[],"props":[]}
+    script={"source":"故事","episodes":[{"ep":1,"targetSeconds":60,"hook":"开场","cliff":"悬念","beatsClaimed":[],"hookBeat":[1,1],"scenes":[]}]}
+    inputs=[("idea","brief",sample_artifact("brief")),("adaptation","short_drama_outline",outline),
+            ("characters","short_drama_characters",cast(character())),("art","short_drama_art",art),
+            ("drama_script","short_drama_script",script),("proposal","proposal_packet",sample_artifact("proposal_packet")),
+            ("reference_assets","short_drama_reference_assets",inventory())]
+    for stage,name,value in inputs:
+        write_checkpoint(tmp_path,"wardrobe",stage,"completed",{name:value},pipeline_type="short-drama",human_approved=True)
+    rect={"name":"门","alt":"门","box":[0,0,1,1],"plan":[0,0,1,1],"on":True}
+    staging={"source":"故事","locations":[{"sceneId":"S01","name":"房间","readFrom":"picture","referenceImagePath":"assets/scene.png","referenceImageSha256":"a"*64,"items":[rect]*4}],"scenes":[]}
+    write_checkpoint(tmp_path,"wardrobe","staging","completed",{"short_drama_staging":staging},pipeline_type="short-drama",human_approved=True)
+    cut={"beats":[1,1],"seconds":3,"size":"中景","camera":"固定","characters":["C01"],"frame":"人物","shot":"行走","lens":"","cameraPosition":"","composition":"","eyeline":"","focus":"","stability":"stable"}
+    board={"source":"故事","episodes":[{"ep":1,"segments":[{"id":"E01-01","sceneIndex":1,"cuts":[cut],"h3Prompt":"画面","blocking":"站立"}]}]}
+    write_checkpoint(tmp_path,"wardrobe","storyboard","completed",{"short_drama_storyboard":board},pipeline_type="short-drama",human_approved=True)
+    before=(project/"checkpoint_storyboard.json").read_bytes()
+    updated=inventory(); updated["character_references"][0]["outfits"].append({"outfit_id":"formal","variants":[]})
+    write_checkpoint(tmp_path,"wardrobe","reference_assets","awaiting_human",{"short_drama_reference_assets":updated},pipeline_type="short-drama")
+    assert (project/"checkpoint_storyboard.json").read_bytes()==before
+    archived=list((project/"history").glob("checkpoint_reference_assets_*.json"))
+    assert archived and json.loads(archived[-1].read_text())["status"]=="completed"
+    with pytest.raises(CheckpointValidationError,match="PREREQUISITE VIOLATION"):
+        write_checkpoint(tmp_path,"wardrobe","assets","awaiting_human",{},pipeline_type="short-drama")
+    write_checkpoint(tmp_path,"wardrobe","reference_assets","completed",{"short_drama_reference_assets":updated},pipeline_type="short-drama",human_approved=True)
+    resumed=write_checkpoint(tmp_path,"wardrobe","assets","awaiting_human",{"asset_manifest":sample_artifact("asset_manifest")},pipeline_type="short-drama")
+    assert json.loads(resumed.read_text())["status"]=="awaiting_human"
+    assert (project/"checkpoint_storyboard.json").read_bytes()==before

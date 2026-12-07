@@ -16,12 +16,14 @@ function CharacterFields({data,keys}:{data:Data;keys:string[]}) {
 }
 const characterFacts=['gender','ageRange','identity','personality','relationships'];
 const imagePromptKeys=['prompt','sheet','negativePrompt','promptLocal'];
+const voiceFieldOrder=['timbre','pitch','pace','accent','emotion','referenceHint'];
 function CharacterInfo({persona,voice,image}:{persona:Data;voice:Data;image:Data}) {
-  const voiceKeys=Object.keys(voice).filter(key=>key!=='prompt');
+  const knownVoiceFields=new Set([...voiceFieldOrder,'prompt']);
+  const voiceKeys=[...voiceFieldOrder,...Object.keys(voice).filter(key=>!knownVoiceFields.has(key))].filter(key=>hasContent(voice[key]));
   const imageFields=Object.keys(image).filter(key=>key!=='tags'&&typeof image[key]!=='string');
   return <aside className="character-info">
-    {characterFacts.some(key=>hasContent(persona[key]))&&<section className="character-info-card"><h4>人物资料</h4><CharacterFields data={persona} keys={characterFacts}/></section>}
-    {voiceKeys.some(key=>hasContent(voice[key]))&&<section className="character-info-card"><h4>声音</h4><CharacterFields data={voice} keys={voiceKeys}/></section>}
+    {characterFacts.some(key=>hasContent(persona[key]))&&<section className="character-info-card"><h4>人物资料</h4>{characterFacts.map(key=>key==='personality'&&hasContent(persona[key])?<div className="character-field" key={key}><h4>性格</h4><ul className="character-tags character-personality-tags" aria-label="性格">{keyedItems(Array.isArray(persona[key])?persona[key]:[persona[key]]).map(tag=><li key={tag.key}>{tag.label}</li>)}</ul></div>:<CharacterFields key={key} data={persona} keys={[key]}/>)}</section>}
+    {voiceKeys.length>0&&<section className="character-info-card"><h4>声音</h4><dl className="character-voice">{voiceKeys.map(key=><div key={key}><dt>{key==='referenceHint'?'类比':fieldLabels[key]||key}</dt><dd>{fieldText(voice[key])}</dd></div>)}</dl></section>}
     {(hasContent(image.tags)||imageFields.some(key=>hasContent(image[key])))&&<section className="character-info-card"><h4>形象</h4>{Array.isArray(image.tags)?<ul className="character-tags">{keyedItems(image.tags).map(tag=><li key={tag.key}>{tag.label}</li>)}</ul>:hasContent(image.tags)&&<p>{fieldText(image.tags)}</p>}<CharacterFields data={image} keys={imageFields}/></section>}
   </aside>;
 }
@@ -35,11 +37,24 @@ function CharacterPrompts({image,voice,copy}:{image:Data;voice:Data;copy:(value:
     {typeof voice.prompt==='string'&&voice.prompt&&<section><h4>声音提示词</h4><details><summary>音色提示词</summary><pre>{voice.prompt}</pre><Button variant="outline" onClick={()=>copy(voice.prompt)}>复制</Button></details></section>}
   </div>;
 }
+const wardrobeApproval:Record<string,string>={pending:'待确认',approved:'已确认',rejected:'已拒绝'};
+const wardrobeSource:Record<string,string>={stated:'原文',inferred:'推断',user_edited:'用户修改'};
+function CharacterWardrobeProfile({current}:{current:Data}) {
+  const identity=current.visual_identity;
+  const outfits=items(current.outfits).filter(item=>item&&typeof item==='object');
+  if (!identity&&!outfits.length) return null;
+  return <section className="character-wardrobe-profile" aria-label="身材与服装设定">
+    {identity&&<div className="character-info-card"><h4>身份与身材 <small>{wardrobeApproval[identity.approval]||'待确认'}</small></h4>
+      {([['face','面貌'],['build','身材与体态'],['hair','发型']] as const).map(([key,label])=>identity[key]?.text&&<div className="character-field" key={key}><h4>{label} <span>{wardrobeSource[identity[key].source]||identity[key].source}</span></h4><p>{identity[key].text}</p>{items(identity[key].evidence).length>0&&<small>依据：{items(identity[key].evidence).join('；')}</small>}</div>)}
+    </div>}
+    {outfits.length>0&&<div className="character-info-card"><h4>服装方案</h4><div className="character-outfit-list">{outfits.map(outfit=><article key={outfit.outfit_id}><div><b>{outfit.label||outfit.outfit_id}</b><small>{wardrobeApproval[outfit.approval]||'待确认'} · {wardrobeSource[outfit.source]||outfit.source||'来源未注明'} · v{outfit.revision??'—'}</small></div><p>{[outfit.top,outfit.bottom,...items(outfit.details)].filter(Boolean).join('；')}</p>{outfit.context&&<p>适用：{outfit.context}</p>}{items(outfit.evidence).length>0&&<small>依据：{items(outfit.evidence).join('；')}</small>}</article>)}</div></div>}
+  </section>;
+}
 function CharacterProfile({current,persona,photo,reference,copyImage}:{current:Data;persona:Data;photo:string|null;reference:{card:ReactNode;hasRecordedImage:boolean}|null|undefined;copyImage:(url:string)=>Promise<void>}) {
   const narrative=['appearance','temperament','motivation','arc'];
   const personaKeys=new Set([...narrative,...characterFacts,'evidence']);
   const remainingPersona=Object.keys(persona).filter(key=>!personaKeys.has(key));
-  const knownTopLevel=['id','name','importance','aliases','oneLiner','persona','voice','image','sheetImage'];
+  const knownTopLevel=['id','name','importance','aliases','oneLiner','persona','voice','image','sheetImage','visual_identity','outfits'];
   const knownKeys=new Set(knownTopLevel);
   const extraTopLevel=Object.keys(current).filter(key=>!knownKeys.has(key));
   return <div className="character-detail-main">
@@ -49,6 +64,7 @@ function CharacterProfile({current,persona,photo,reference,copyImage}:{current:D
       {!photo && !reference?.hasRecordedImage && <p className="muted">尚未出图</p>}
     </div>
     <div className="character-narrative"><CharacterFields data={persona} keys={narrative}/></div>
+    <CharacterWardrobeProfile current={current}/>
     {hasContent(persona.evidence)&&<section className="character-evidence"><h4>原文依据</h4><div>{Array.isArray(persona.evidence)?keyedItems(persona.evidence).map(quote=><blockquote key={quote.key}>{quote.label}</blockquote>):<blockquote>{fieldText(persona.evidence)}</blockquote>}</div></section>}
     {remainingPersona.length>0&&<section className="character-extra"><CharacterFields data={persona} keys={remainingPersona}/></section>}
     {extraTopLevel.length>0&&<section className="character-extra"><CharacterFields data={current} keys={extraTopLevel}/></section>}
@@ -100,10 +116,7 @@ export function Characters({cast,project,images,renderReference,richLayout=false
     <div className="panel-title"><div><span className="section-kicker">CHARACTER WORKBENCH</span><h3>角色档案</h3><p className="muted">{cast.summary}</p></div><div className="take-list"><Button variant="outline" onClick={()=>setGraph(!graph)}>{graph?'人物详情':'关系图谱'}</Button><Button variant="outline" onClick={download}>导出 JSON</Button></div></div>
     <div className="character-layout">
       <aside><Input aria-label="搜索角色" placeholder="搜索角色、特质、身份" value={query} onChange={e=>{setQuery(e.target.value);setGraph(false);}}/>
-        {groupKeys.map((key,groupIndex)=>{const members=filtered.filter((c:Data)=>(typeof c.importance==='string'?c.importance:'')===key);if(!members.length)return null;const title=importance[key]||key||'未分类';return <div className="character-group" role="group" aria-label={title} key={key}><h4>{title}</h4>{members.map((c:Data,index:number)=>{const descriptionId=`character-summary-${groupIndex}-${index}`;return <button className={`person ${richLayout?'character-person':''} ${current===c&&!graph?'active':''}`} key={c.id||c.name} aria-label={c.name} aria-describedby={richLayout?descriptionId:undefined} aria-pressed={current===c&&!graph} onClick={()=>{setSelected(c.id||c.name);setGraph(false);}}>
-          <span className="character-person-title"><b>{c.name}</b>{key==='protagonist'&&<Star className="character-star" size={14} aria-hidden="true"/>}</span>
-          {richLayout&&<span id={descriptionId}>{[c.persona?.gender,c.persona?.ageRange].filter(Boolean).length>0&&<small>{[c.persona?.gender,c.persona?.ageRange].filter(Boolean).join(' · ')}</small>}{c.oneLiner&&<span className="character-person-summary">{c.oneLiner}</span>}{items(c.persona?.personality).length>0&&<span className="character-person-tags">{keyedItems(c.persona.personality).map(tag=><span key={tag.key}>{tag.label}</span>)}</span>}</span>}
-        </button>;})}</div>;})}
+        {groupKeys.map(key=>{const members=filtered.filter((c:Data)=>(typeof c.importance==='string'?c.importance:'')===key);if(!members.length)return null;const title=importance[key]||key||'未分类';return <div className="character-group" role="group" aria-label={title} key={key}><h4>{title}</h4>{members.map((c:Data)=><button className={`person ${current===c&&!graph?'active':''}`} key={c.id||c.name} aria-pressed={current===c&&!graph} onClick={()=>{setSelected(c.id||c.name);setGraph(false);}}><b>{c.name}</b>{key==='protagonist'&&<Star className="character-star" size={14} aria-hidden="true"/>}</button>)}</div>;})}
         {!filtered.length&&<p>没有找到匹配的人物。</p>}
       </aside>
       <div>{graph ? <Relationships characters={characters} onSelect={c=>{setSelected(c.id||c.name);setQuery('');setGraph(false);}}/> : current ? <>{richLayout?<CharacterDetail current={current} photo={photo} reference={reference} copy={copy} copyImage={copyImage}/>:<ClassicCharacterDetail current={current} photo={photo} reference={reference} copy={copy} copyImage={copyImage}/>}<span role="status"> {feedback}</span></> : <p>没有可显示的人物。</p>}</div>

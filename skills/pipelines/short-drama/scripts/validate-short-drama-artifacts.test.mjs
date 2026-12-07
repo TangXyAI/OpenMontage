@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { validateReferenceAssets } from "./validate-short-drama-artifacts.mjs";
+import * as wardrobe from "./validate-short-drama-artifacts.mjs";
+import { semanticSource } from "../../../short-drama/upstream/semantic-review.mjs";
 
 const VIEW_ROLES = [
   "portrait_front",
@@ -109,6 +111,397 @@ function useLegacyPack(input) {
   input.referenceAssets.character_references[0] = pack;
   return pack;
 }
+
+async function wardrobeFixture(t) {
+  const input = await fixture(t);
+  const profile = input.characters.characters[0];
+  const descriptor = (text) => ({ text, source: "stated", evidence: ["原文"] });
+  profile.visual_identity = { face: descriptor("圆脸"), build: descriptor("瘦高"), hair: descriptor("短发"), parameters: {}, revision: 1, approval: "approved" };
+  const outfit = (outfit_id, top) => ({ outfit_id, label: outfit_id, top, bottom: "长裤", details: [], context: "日常", source: "stated", evidence: ["原文"], revision: 1, approval: "approved" });
+  profile.outfits = [outfit("daily", "棉衣"), outfit("formal", "礼服")];
+  assert.equal(typeof wardrobe.visualIdentityDigest, "function");
+  assert.equal(typeof wardrobe.outfitDigest, "function");
+  const old = input.referenceAssets.character_references[0];
+  const baselinePath = "assets/images/characters/C01/v1/identity.png";
+  await writeFile(path.join(input.projectRoot, baselinePath), "identity");
+  const baseline = {
+    status: "approved", path: baselinePath, sha256: hash("identity"),
+    identity_sha256: wardrobe.visualIdentityDigest(profile), visual_style_sha256: old.visual_style_sha256,
+    source_prompt: "identity", source_prompt_sha256: hash("identity"), summary: "identity", version: 1,
+    source_tool: "image_selector", provider: "test-provider", model: "test-model",
+  };
+  const makeVariant = async (item) => {
+    const anchorName = `${item.outfit_id}-anchor`;
+    const directory = "assets/images/characters/C01/v1";
+    const anchorPath = `${directory}/${anchorName}.png`;
+    await writeFile(path.join(input.projectRoot, anchorPath), anchorName);
+    const variant = { ...structuredClone(old), variant_id: "base", version: 1, purpose: "常态", identity_sha256: baseline.identity_sha256,
+      outfit_sha256: wardrobe.outfitDigest(item), variant_sha256: wardrobe.variantDigest({}), identity_baseline_sha256: baseline.sha256,
+      anchor_path: anchorPath, anchor_sha256: hash(anchorName) };
+    delete variant.character_id; delete variant.source_character_sha256;
+    variant.views = await Promise.all(old.views.map(async (view) => {
+      const name = `${item.outfit_id}-${view.role}`;
+      const file = `${directory}/${name}.png`;
+      await writeFile(path.join(input.projectRoot, file), name);
+      return { ...view, path: file, sha256: hash(name), source_anchor_sha256: variant.anchor_sha256 };
+    }));
+    return variant;
+  };
+  const variants = await Promise.all(profile.outfits.map(makeVariant));
+  input.referenceAssets.character_references[0] = { character_id: "C01", source_tool: "image_selector", model: "test-model", status: "planned", approved: false,
+    identity_baseline: baseline, outfits: profile.outfits.map((item, index) => ({ outfit_id: item.outfit_id, variants: [variants[index]] })) };
+  await approveWardrobeRoute(input, "identity_refmod");
+  await saveApprovedWardrobeInputs(input);
+  return input;
+}
+
+async function saveApprovedWardrobeInputs(input) {
+  await writeFile(path.join(input.projectRoot, "checkpoint_characters.json"), JSON.stringify({stage:"characters",status:"completed",human_approved:true,artifacts:{short_drama_characters:input.characters}}));
+  await writeFile(path.join(input.projectRoot, "checkpoint_reference_assets.json"), JSON.stringify({stage:"reference_assets",status:"completed",human_approved:true,artifacts:{short_drama_reference_assets:input.referenceAssets}}));
+}
+
+async function approveWardrobeRoute(input, strategy) {
+  input.proposal.metadata.character_reference_strategy = strategy;
+  input.proposal.approval = { status: "approved" };
+  input.decisionLog.decisions = input.decisionLog.decisions.filter(row => row.category !== "reference_conditioning_selection");
+  input.decisionLog.decisions.push({ category: "reference_conditioning_selection", subject: "MiniMax H3 reusable-asset conditioning", selected: strategy === "identity_refmod" ? "project_refmod" : "native_ref2va", user_approved: true });
+  await writeFile(path.join(input.projectRoot, "checkpoint_proposal.json"), JSON.stringify({stage:"proposal",status:"completed",human_approved:true,artifacts:{proposal_packet:input.proposal}}));
+  await writeFile(path.join(input.projectRoot, "decision_log.json"), JSON.stringify(input.decisionLog));
+}
+
+test("wardrobe hashes ignore nonvisual metadata and isolate outfit changes", async (t) => {
+  const input = await wardrobeFixture(t);
+  const profile = input.characters.characters[0];
+  const before = wardrobe.visualIdentityDigest(profile);
+  profile.visual_identity.build.evidence.push("补充依据"); profile.voice = { pitch: "低" };
+  assert.equal(wardrobe.visualIdentityDigest(profile), before);
+  const result = await validateReferenceAssets(input);
+  assert.equal(result.approved_wardrobe_packs.length, 2);
+  profile.outfits[0].top = "雨衣";
+  const revised = await validateReferenceAssets(input);
+  assert.deepEqual(revised.stale_wardrobe_keys, ["C01/daily/base/1"]);
+  assert.equal(revised.approved_wardrobe_packs.length, 1);
+});
+
+test("wardrobe rejects duplicate outfit and variant keys", async (t) => {
+  const input = await wardrobeFixture(t);
+  const record = input.referenceAssets.character_references[0];
+  record.outfits.push(structuredClone(record.outfits[0]));
+  await assert.rejects(validateReferenceAssets(input), /duplicate.*outfit/i);
+});
+
+test("wardrobe refuses a changed identity baseline image", async (t) => {
+  const input = await wardrobeFixture(t);
+  await writeFile(path.join(input.projectRoot, input.referenceAssets.character_references[0].identity_baseline.path), "replaced");
+  const result=await validateReferenceAssets(input);
+  assert.deepEqual(result.stale_wardrobe_keys,["C01/daily/base/1","C01/formal/base/1"]);
+  assert.match(result.invalid_wardrobe_packs[0].detail,/identity.*hash/i);
+});
+
+test("wardrobe invalidates all packs when body changes, without changing other characters", async (t) => {
+  const input = await wardrobeFixture(t);
+  input.characters.characters[0].visual_identity.build.text = "高大";
+  const result = await validateReferenceAssets(input);
+  assert.deepEqual(result.stale_wardrobe_keys, ["C01/daily/base/1", "C01/formal/base/1"]);
+  assert.deepEqual(result.approved_wardrobe_packs, []);
+});
+
+test("wardrobe rejects duplicate variant versions and wrong character paths", async (t) => {
+  const input = await wardrobeFixture(t);
+  const outfit = input.referenceAssets.character_references[0].outfits[0];
+  outfit.variants.push(structuredClone(outfit.variants[0]));
+  await assert.rejects(validateReferenceAssets(input), /duplicate.*variant/i);
+  outfit.variants.pop();
+  outfit.variants[0].anchor_path = "assets/images/characters/C02/v1/anchor.png";
+  const result = await validateReferenceAssets(input);
+  assert.deepEqual(result.stale_wardrobe_keys, ["C01/daily/base/1"]);
+  assert.match(result.invalid_wardrobe_packs[0].detail, /inside.*characters\/C01/i);
+});
+
+test("wardrobe refuses incomplete or unapproved anchors", async (t) => {
+  const input = await wardrobeFixture(t);
+  const variant = input.referenceAssets.character_references[0].outfits[0].variants[0];
+  variant.views.pop();
+  await assert.rejects(validateReferenceAssets(input), /five distinct view roles/i);
+  variant.status = "planned"; variant.approved = false; variant.anchor_status = "generated";
+  await assert.rejects(validateReferenceAssets(input), /approved anchor before derived views/i);
+});
+
+test("special variant visual changes invalidate only that variant", async (t) => {
+  const input = await wardrobeFixture(t);
+  const daily = input.referenceAssets.character_references[0].outfits[0];
+  const special = structuredClone(daily.variants[0]);
+  special.variant_id = "rain";
+  special.visual_overrides = { clothing_state: "wet" };
+  assert.equal(typeof wardrobe.variantDigest, "function");
+  special.variant_sha256 = wardrobe.variantDigest(special);
+  daily.variants.push(special);
+  special.visual_overrides.clothing_state = "torn";
+  const result = await validateReferenceAssets(input);
+  assert.deepEqual(result.stale_wardrobe_keys, ["C01/daily/rain/1"]);
+  assert.equal(result.approved_wardrobe_packs.length, 2);
+});
+
+test("wardrobe generation requires exact approved plan and approved source images", async (t) => {
+  const input = await wardrobeFixture(t);
+  const profile = input.characters.characters[0];
+  const record = input.referenceAssets.character_references[0];
+  const variant = record.outfits[0].variants[0];
+  const item = { stage: "view", character_id: "C01", outfit_id: "daily", variant_id: "base", version: 1,
+    output_path: "assets/images/characters/C01/v2/portrait_front.png", source_tool: "image_selector", preferred_tool: "test-image", aspect_ratio: "2:3", provider: "test-provider", model: "test-model",
+    source_prompt: "approved prompt", source_prompt_sha256: hash("approved prompt"),
+    identity_sha256: variant.identity_sha256, outfit_sha256: variant.outfit_sha256, variant_sha256: variant.variant_sha256, identity_baseline_sha256: variant.identity_baseline_sha256, anchor_sha256: variant.anchor_sha256,
+    reference_path: variant.anchor_path, reference_sha256: variant.anchor_sha256 };
+  const bytes = Buffer.from(JSON.stringify({ visual_style_sha256: variant.visual_style_sha256, estimated_cost: 1, items: [item] }));
+  const planPath = "artifacts/wardrobe-plan.json";
+  await mkdir(path.join(input.projectRoot, "artifacts"), { recursive: true });
+  await mkdir(path.join(input.projectRoot, "assets/images/characters/C01/v2"), { recursive: true });
+  await writeFile(path.join(input.projectRoot, planPath), bytes);
+  const checkpoint = { status: "in_progress", artifacts: {short_drama_reference_assets:input.referenceAssets}, metadata: { wardrobe_image_batch_approval: { user_approved: true, plan_sha256: hash(bytes) }, review_artifacts: { wardrobe_image_batch_plan: { path: planPath, sha256: hash(bytes) } } } };
+  const request = { projectRoot: input.projectRoot, profile, baseline: record.identity_baseline, variant, checkpoint, item };
+  const characterCheckpoint = { stage: "characters", status: "completed", human_approved: true, artifacts: { short_drama_characters: input.characters } };
+  await writeFile(path.join(input.projectRoot, "checkpoint_characters.json"), JSON.stringify(characterCheckpoint));
+  checkpoint.stage = "reference_assets";
+  await writeFile(path.join(input.projectRoot, "checkpoint_reference_assets.json"), JSON.stringify(checkpoint));
+  assert.equal(typeof wardrobe.validateWardrobeGenerationRequest, "function");
+  await wardrobe.validateWardrobeGenerationRequest(request);
+  const inputFiles = {characters:input.characters,"reference-assets":input.referenceAssets,request:item};
+  for(const [name,value] of Object.entries(inputFiles)) await writeFile(path.join(input.projectRoot,`artifacts/${name}.json`),JSON.stringify(value));
+  const args=[validateScript,"wardrobe-generation","--project-root",input.projectRoot,"--checkpoint",path.join(input.projectRoot,"checkpoint_reference_assets.json")];
+  for(const name of Object.keys(inputFiles)) args.push(`--${name}`,path.join(input.projectRoot,`artifacts/${name}.json`));
+  const {stdout}=await run(process.execPath,args);
+  assert.equal(JSON.parse(stdout).valid,true);
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest({ ...request, variant: {...variant,purpose:"未记录版本"} }), /inventory.*differs/i);
+  await symlink(path.join(input.projectRoot, "missing-outside.png"), path.join(input.projectRoot, item.output_path));
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(request), /output.*already exists/i);
+  await rm(path.join(input.projectRoot, item.output_path));
+  const unapproved = structuredClone(characterCheckpoint); unapproved.human_approved = false;
+  await writeFile(path.join(input.projectRoot, "checkpoint_characters.json"), JSON.stringify(unapproved));
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(request), /approved.*character/i);
+  await writeFile(path.join(input.projectRoot, "checkpoint_characters.json"), JSON.stringify(characterCheckpoint));
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest({ ...request, checkpoint: { ...checkpoint, metadata: { ...checkpoint.metadata, wardrobe_image_batch_approval: { user_approved: false, plan_sha256: hash(bytes) } } } }), /approved.*plan/i);
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest({ ...request, item: { ...item, model: "different" } }), /match.*plan/i);
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest({ ...request, baseline: { ...record.identity_baseline, status: "generated" } }), /inventory.*differs/i);
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest({ ...request, variant: { ...variant, anchor_status: "generated" } }), /inventory.*differs/i);
+  const wrongItem = { ...item, reference_path: record.identity_baseline.path };
+  const wrongPlan = Buffer.from(JSON.stringify({ visual_style_sha256: variant.visual_style_sha256, estimated_cost: 1, items: [wrongItem] }));
+  await writeFile(path.join(input.projectRoot, planPath), wrongPlan);
+  const wrongCheckpoint = { ...checkpoint, metadata: { ...checkpoint.metadata, wardrobe_image_batch_approval: { user_approved: true, plan_sha256: hash(wrongPlan) }, review_artifacts: { wardrobe_image_batch_plan: { path: planPath, sha256: hash(wrongPlan) } } } };
+  await writeFile(path.join(input.projectRoot, "checkpoint_reference_assets.json"), JSON.stringify(wrongCheckpoint));
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest({ ...request, checkpoint: wrongCheckpoint, item: wrongItem }), /reference.*anchor/i);
+  const unpinned={...item}; delete unpinned.preferred_tool;
+  const unpinnedPlan=Buffer.from(JSON.stringify({visual_style_sha256:variant.visual_style_sha256,estimated_cost:1,items:[unpinned]}));
+  await writeFile(path.join(input.projectRoot,planPath),unpinnedPlan);
+  const unpinnedCheckpoint={...checkpoint,metadata:{...checkpoint.metadata,wardrobe_image_batch_approval:{user_approved:true,plan_sha256:hash(unpinnedPlan)},review_artifacts:{wardrobe_image_batch_plan:{path:planPath,sha256:hash(unpinnedPlan)}}}};
+  await writeFile(path.join(input.projectRoot,"checkpoint_reference_assets.json"),JSON.stringify(unpinnedCheckpoint));
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest({...request,checkpoint:unpinnedCheckpoint,item:unpinned}),/plan item is invalid/i);
+});
+
+test("wardrobe generation refuses a character directory symlink to another character", async (t) => {
+  const input=await wardrobeFixture(t);
+  const profile=input.characters.characters[0];
+  const record=input.referenceAssets.character_references[0];
+  const variant=record.outfits[0].variants[0];
+  const base=path.join(input.projectRoot,"assets/images/characters");
+  await rename(path.join(base,"C01"),path.join(base,"C02"));
+  await symlink(path.join(base,"C02"),path.join(base,"C01"));
+  await mkdir(path.join(base,"C02/v2"),{recursive:true});
+  const item={stage:"identity",character_id:"C01",outfit_id:"daily",variant_id:"base",version:1,output_path:"assets/images/characters/C01/v2/new.png",source_tool:"image_selector",preferred_tool:"test-image",aspect_ratio:"2:3",provider:"test",model:"test",source_prompt:"identity",source_prompt_sha256:hash("identity"),identity_sha256:variant.identity_sha256,outfit_sha256:variant.outfit_sha256,variant_sha256:variant.variant_sha256};
+  const plan=Buffer.from(JSON.stringify({visual_style_sha256:variant.visual_style_sha256,estimated_cost:1,items:[item]}));
+  await mkdir(path.join(input.projectRoot,"artifacts"),{recursive:true});
+  await writeFile(path.join(input.projectRoot,"artifacts/wardrobe-plan.json"),plan);
+  const checkpoint={stage:"reference_assets",status:"in_progress",artifacts:{short_drama_reference_assets:input.referenceAssets},metadata:{wardrobe_image_batch_approval:{user_approved:true,plan_sha256:hash(plan)},review_artifacts:{wardrobe_image_batch_plan:{path:"artifacts/wardrobe-plan.json",sha256:hash(plan)}}}};
+  await writeFile(path.join(input.projectRoot,"checkpoint_reference_assets.json"),JSON.stringify(checkpoint));
+  await writeFile(path.join(input.projectRoot,"checkpoint_characters.json"),JSON.stringify({stage:"characters",status:"completed",human_approved:true,artifacts:{short_drama_characters:input.characters}}));
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest({projectRoot:input.projectRoot,profile,baseline:record.identity_baseline,variant,checkpoint,item}),/character directory/i);
+});
+
+test("wardrobe generation cannot use a style different from the approved proposal", async (t) => {
+  const input=await wardrobeFixture(t);
+  const profile=input.characters.characters[0],record=input.referenceAssets.character_references[0],variant=record.outfits[0].variants[0];
+  const item={stage:"identity",character_id:"C01",outfit_id:"daily",variant_id:"base",version:1,output_path:"assets/images/characters/C01/v2/new.png",source_tool:"image_selector",preferred_tool:"test-image",aspect_ratio:"2:3",provider:"test",model:"test",source_prompt:"identity",source_prompt_sha256:hash("identity"),identity_sha256:variant.identity_sha256,outfit_sha256:variant.outfit_sha256,variant_sha256:variant.variant_sha256};
+  const plan=Buffer.from(JSON.stringify({visual_style_sha256:hash("different"),estimated_cost:1,items:[item]}));
+  await mkdir(path.join(input.projectRoot,"artifacts"),{recursive:true});
+  await mkdir(path.join(input.projectRoot,"assets/images/characters/C01/v2"),{recursive:true});
+  await writeFile(path.join(input.projectRoot,"artifacts/wardrobe-plan.json"),plan);
+  const checkpoint={stage:"reference_assets",status:"in_progress",artifacts:{short_drama_reference_assets:input.referenceAssets},metadata:{wardrobe_image_batch_approval:{user_approved:true,plan_sha256:hash(plan)},review_artifacts:{wardrobe_image_batch_plan:{path:"artifacts/wardrobe-plan.json",sha256:hash(plan)}}}};
+  await writeFile(path.join(input.projectRoot,"checkpoint_reference_assets.json"),JSON.stringify(checkpoint));
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest({projectRoot:input.projectRoot,profile,baseline:record.identity_baseline,variant,checkpoint,item}),/style.*approved/i);
+});
+
+test("wardrobe first generation approves plans after each source image exists", async (t) => {
+  const input=await wardrobeFixture(t);
+  const profile=input.characters.characters[0];
+  const styleHash=input.referenceAssets.character_references[0].identity_baseline.visual_style_sha256;
+  const baseline={status:"planned"};
+  const variant={variant_id:"base",version:1,visual_overrides:{}};
+  input.referenceAssets.character_references[0].identity_baseline=baseline;
+  input.referenceAssets.character_references[0].outfits[0].variants[0]=variant;
+  const root=input.projectRoot;
+  await mkdir(path.join(root,"artifacts"),{recursive:true});
+  await mkdir(path.join(root,"assets/images/characters/C01/v2"),{recursive:true});
+  async function approve(stage, reference) {
+    const item={stage,character_id:"C01",outfit_id:"daily",variant_id:"base",version:1,output_path:`assets/images/characters/C01/v2/${stage}.png`,source_tool:"image_selector",preferred_tool:"test-image",aspect_ratio:"2:3",provider:"test",model:"test",source_prompt:"prompt",source_prompt_sha256:hash("prompt"),identity_sha256:wardrobe.visualIdentityDigest(profile),outfit_sha256:wardrobe.outfitDigest(profile.outfits[0]),variant_sha256:wardrobe.variantDigest(variant),...reference};
+    const bytes=Buffer.from(JSON.stringify({visual_style_sha256:styleHash,estimated_cost:1,items:[item]}));
+    await writeFile(path.join(root,"artifacts/wardrobe-plan.json"),bytes);
+    const checkpoint={stage:"reference_assets",status:"in_progress",artifacts:{short_drama_reference_assets:input.referenceAssets},metadata:{wardrobe_image_batch_approval:{user_approved:true,plan_sha256:hash(bytes)},review_artifacts:{wardrobe_image_batch_plan:{path:"artifacts/wardrobe-plan.json",sha256:hash(bytes)}}}};
+    await writeFile(path.join(root,"checkpoint_reference_assets.json"),JSON.stringify(checkpoint));
+    await wardrobe.validateWardrobeGenerationRequest({projectRoot:root,profile,baseline,variant,checkpoint,item});
+    await writeFile(path.join(root,item.output_path),stage);
+    return item;
+  }
+  const identity=await approve("identity",{});
+  Object.assign(baseline,{status:"approved",path:identity.output_path,sha256:hash("identity"),identity_sha256:identity.identity_sha256,visual_style_sha256:styleHash});
+  const anchor=await approve("anchor",{identity_baseline_sha256:baseline.sha256,reference_path:baseline.path,reference_sha256:baseline.sha256});
+  Object.assign(variant,{anchor_status:"approved",anchor_path:anchor.output_path,anchor_sha256:hash("anchor"),identity_sha256:anchor.identity_sha256,outfit_sha256:anchor.outfit_sha256,variant_sha256:anchor.variant_sha256,identity_baseline_sha256:baseline.sha256,visual_style_sha256:baseline.visual_style_sha256});
+  await approve("view",{identity_baseline_sha256:baseline.sha256,anchor_sha256:variant.anchor_sha256,reference_path:variant.anchor_path,reference_sha256:variant.anchor_sha256});
+});
+
+test("shot wardrobe binds approved outfit exactly and reuses the same asset", async (t) => {
+  const input = await wardrobeFixture(t);
+  const [daily, formal] = input.referenceAssets.character_references[0].outfits;
+  daily.variants[0].catalog_asset_id = "C01-daily-base-v1";
+  formal.variants[0].catalog_asset_id = "C01-formal-base-v1";
+  const assets = Object.fromEntries([daily, formal].map(outfit => {
+    const variant = outfit.variants[0];
+    const meta = { character_id: "C01", outfit_id: outfit.outfit_id, variant_id: variant.variant_id, version: variant.version,
+      identity_sha256: variant.identity_sha256, outfit_sha256: variant.outfit_sha256, variant_sha256: variant.variant_sha256, visual_style_sha256: variant.visual_style_sha256,
+      identity_baseline_sha256: variant.identity_baseline_sha256, anchor_sha256: variant.anchor_sha256,
+      identity_baseline_path: input.referenceAssets.character_references[0].identity_baseline.path, anchor_path: variant.anchor_path };
+    return [variant.catalog_asset_id, { kind: "character", entity_id: "C01", state: `${outfit.outfit_id}/${variant.variant_id}/${variant.version}`, metadata: { wardrobe: meta },
+      path: variant.views[0].path, reference_images: variant.views.map(({role, path}) => ({role, path})) }];
+  }));
+  await mkdir(path.join(input.projectRoot, "artifacts"), { recursive: true });
+  await writeFile(path.join(input.projectRoot, "artifacts/narrative_assets.json"), JSON.stringify({assets}));
+  await saveApprovedWardrobeInputs(input);
+  const binding = { character_id: "C01", outfit_id: "daily", variant_id: "base", version: 1 };
+  const cut = { characters: ["C01", "VO"], character_outfits: [binding] };
+  assert.equal(typeof wardrobe.resolveShotWardrobeBindings, "function");
+  const result = await wardrobe.resolveShotWardrobeBindings({ ...input, cut, strategy: "identity_refmod" });
+  assert.deepEqual(result.map(row => row.catalog_asset_id), ["C01-daily-base-v1"]);
+  assert.deepEqual(await wardrobe.resolveShotWardrobeBindings({ ...input, cut, strategy: "identity_refmod" }), result);
+  const changed = await wardrobe.resolveShotWardrobeBindings({ ...input, cut: { ...cut, character_outfits: [{ ...binding, outfit_id: "formal" }] }, strategy: "identity_refmod" });
+  assert.equal(changed[0].catalog_asset_id, "C01-formal-base-v1");
+  const formalView = path.join(input.projectRoot, formal.variants[0].views[0].path);
+  await writeFile(formalView, "changed formal view");
+  assert.equal((await wardrobe.resolveShotWardrobeBindings({ ...input, cut, strategy: "identity_refmod" }))[0].catalog_asset_id, "C01-daily-base-v1");
+  await assert.rejects(wardrobe.resolveShotWardrobeBindings({ ...input, cut: { ...cut, character_outfits: [{ ...binding, outfit_id: "formal" }] }, strategy: "identity_refmod" }), /hash|current/i);
+  await writeFile(formalView, "formal-portrait_front");
+  await assert.rejects(wardrobe.resolveShotWardrobeBindings({ ...input, cut: { ...cut, character_outfits: [binding, binding] }, strategy: "identity_refmod" }), /duplicate|ambiguous/i);
+  daily.variants[0].anchor_status = "generated";
+  await saveApprovedWardrobeInputs(input);
+  await assert.rejects(wardrobe.resolveShotWardrobeBindings({ ...input, cut, strategy: "identity_refmod" }), /approved.*anchor/i);
+});
+
+test("text-only shot keeps confirmed outfit bindings without identity images", async (t) => {
+  const input = await wardrobeFixture(t);
+  await approveWardrobeRoute(input, "text_only");
+  input.referenceAssets.character_references = [];
+  const second = structuredClone(input.characters.characters[0]); second.id = "C02";
+  input.characters.characters.push(second);
+  await saveApprovedWardrobeInputs(input);
+  const cut = { characters: ["C02", "VO", "C01"], character_outfits: [
+    { character_id: "C02", outfit_id: "formal", variant_id: "base", version: 1 },
+    { character_id: "C01", outfit_id: "daily", variant_id: "base", version: 1 },
+  ] };
+  const result = await wardrobe.resolveShotWardrobeBindings({ ...input, cut, strategy: "text_only" });
+  assert.deepEqual(result.map(row => row.character_id), ["C02", "C01"]);
+  assert.equal(result.some(row => row.catalog_asset_id), false);
+  second.outfits[1].approval = "pending";
+  await saveApprovedWardrobeInputs(input);
+  await assert.rejects(wardrobe.resolveShotWardrobeBindings({ ...input, cut, strategy: "text_only" }), /approved.*outfit/i);
+});
+
+test("wardrobe shot cannot silently change the approved proposal route", async (t) => {
+  const input = await wardrobeFixture(t);
+  const cut = { characters: ["C01"], character_outfits: [{ character_id: "C01", outfit_id: "daily", variant_id: "base", version: 1 }] };
+  const altered = structuredClone(input.proposal); altered.metadata.character_reference_strategy = "text_only";
+  await assert.rejects(wardrobe.resolveShotWardrobeBindings({ ...input, proposal: altered, cut, strategy: "text_only" }), /proposal.*approved/i);
+});
+
+test("wardrobe shot rejects a character bible not approved by the project", async (t) => {
+  const input = await wardrobeFixture(t);
+  await approveWardrobeRoute(input, "text_only");
+  await writeFile(path.join(input.projectRoot, "checkpoint_characters.json"), JSON.stringify({stage:"characters",status:"awaiting_human",human_approved:false,artifacts:{short_drama_characters:input.characters}}));
+  const cut = { characters: ["C01"], character_outfits: [{ character_id: "C01", outfit_id: "daily", variant_id: "base", version: 1 }] };
+  await assert.rejects(wardrobe.resolveShotWardrobeBindings({ ...input, cut, strategy: "text_only" }), /approved.*characters/i);
+});
+
+test("shot wardrobe rejects a catalog asset for a different outfit", async (t) => {
+  const input = await wardrobeFixture(t);
+  const [daily, formal] = input.referenceAssets.character_references[0].outfits;
+  daily.variants[0].catalog_asset_id = "shared";
+  const file = path.join(input.projectRoot, "artifacts/narrative_assets.json");
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, JSON.stringify({ assets: { shared: { kind: "character", entity_id: "C01", metadata: { wardrobe: { outfit_id: "formal" } }, reference_images: formal.variants[0].views } } }));
+  await saveApprovedWardrobeInputs(input);
+  const cut = { characters: ["C01"], character_outfits: [{ character_id: "C01", outfit_id: "daily", variant_id: "base", version: 1 }] };
+  await assert.rejects(wardrobe.resolveShotWardrobeBindings({ ...input, cut, strategy: "identity_refmod" }), /catalog.*outfit|catalog.*mismatch/i);
+});
+
+test("approved outfit registered by NarrativeAssets resolves for multiple shots", async (t) => {
+  const input=await wardrobeFixture(t);
+  const record=input.referenceAssets.character_references[0],variant=record.outfits[0].variants[0];
+  const bundle=path.join(input.projectRoot,"registration.json");
+  await writeFile(bundle,JSON.stringify({variant,baseline:record.identity_baseline}));
+  const python='import json,sys; from lib.narrative_assets import NarrativeAssets; data=json.load(open(sys.argv[2])); print(NarrativeAssets(sys.argv[1]).put_wardrobe_asset("C01","daily",data["variant"],data["baseline"],description="常服"))';
+  const {stdout}=await run("python3",["-c",python,input.projectRoot,bundle]);
+  variant.catalog_asset_id=stdout.trim();
+  await saveApprovedWardrobeInputs(input);
+  const binding={character_id:"C01",outfit_id:"daily",variant_id:"base",version:1};
+  const first=await wardrobe.resolveShotWardrobeBindings({...input,cut:{characters:["C01"],character_outfits:[binding]},strategy:"identity_refmod"});
+  const second=await wardrobe.resolveShotWardrobeBindings({...input,cut:{characters:["C01"],character_outfits:[binding]},strategy:"identity_refmod"});
+  assert.equal(first[0].catalog_asset_id,variant.catalog_asset_id);
+  assert.deepEqual(second,first);
+});
+
+test("wardrobe shot resolution requires the exact approved storyboard snapshot", async (t) => {
+  const input = await wardrobeFixture(t);
+  input.referenceAssets.character_references = [];
+  const cut = { seconds: 3, characters: ["C01"], character_outfits: [{ character_id: "C01", outfit_id: "daily", variant_id: "base", version: 1 }] };
+  const storyboard = { episodes: [{ ep: 1, segments: [{ id: "E01-01", cuts: [cut] }] }] };
+  const checkpoint = { stage: "storyboard", status: "completed", human_approved: true, artifacts: { short_drama_storyboard: structuredClone(storyboard) } };
+  await writeFile(path.join(input.projectRoot, "checkpoint_storyboard.json"), JSON.stringify(checkpoint));
+  assert.equal(typeof wardrobe.resolveApprovedStoryboardCut, "function");
+  assert.deepEqual(await wardrobe.resolveApprovedStoryboardCut({ projectRoot: input.projectRoot, storyboard, checkpoint, shotId: "E01-01-C01" }), cut);
+  await assert.rejects(wardrobe.resolveApprovedStoryboardCut({ projectRoot: input.projectRoot, storyboard, checkpoint: { ...checkpoint, human_approved: false }, shotId: "E01-01-C01" }), /approved.*storyboard/i);
+  const edited = structuredClone(storyboard); edited.episodes[0].segments[0].cuts[0].seconds = 4;
+  await assert.rejects(wardrobe.resolveApprovedStoryboardCut({ projectRoot: input.projectRoot, storyboard: edited, checkpoint, shotId: "E01-01-C01" }), /storyboard.*differs/i);
+});
+
+test("wardrobe shot rejects stale storyboard semantic review after character revision", async (t) => {
+  const input=await wardrobeFixture(t);
+  const cut={seconds:3,characters:["C01"],character_outfits:[{character_id:"C01",outfit_id:"daily",variant_id:"base",version:1}]};
+  const storyboard={episodes:[{ep:1,segments:[{id:"E01-01",cuts:[cut]}]}]};
+  const context={script:null,outline:null,cast:input.characters,art:input.art};
+  storyboard.semantic_review={method:"llm",model:"test",source:semanticSource(storyboard,context),checks:Object.fromEntries(["dialogue-fit","h3-lang","frame-prompt","seedance-shot","size-phrase"].map(id=>[id,{ok:true,detail:"reviewed"}]))};
+  const checkpoint={stage:"storyboard",status:"completed",human_approved:true,artifacts:{short_drama_storyboard:storyboard}};
+  await writeFile(path.join(input.projectRoot,"checkpoint_storyboard.json"),JSON.stringify(checkpoint));
+  await wardrobe.resolveApprovedStoryboardCut({projectRoot:input.projectRoot,storyboard,checkpoint,shotId:"E01-01-C01",context});
+  const changed=structuredClone(context); changed.cast.characters[0].outfits[0].top="新外套";
+  await assert.rejects(wardrobe.resolveApprovedStoryboardCut({projectRoot:input.projectRoot,storyboard,checkpoint,shotId:"E01-01-C01",context:changed}),/semantic.*review/i);
+});
+
+test("wardrobe-shot CLI uses approved current project snapshots for text-only", async (t) => {
+  const input=await wardrobeFixture(t);
+  await approveWardrobeRoute(input,"text_only");
+  const script={source:"故事"},outline={source:"故事"};
+  const cut={seconds:3,characters:["C01"],character_outfits:[{character_id:"C01",outfit_id:"daily",variant_id:"base",version:1}]};
+  const board={episodes:[{ep:1,segments:[{id:"E01-01",cuts:[cut]}]}]};
+  const context={script,outline,cast:input.characters,art:input.art};
+  board.semantic_review={method:"llm",model:"test",source:semanticSource(board,context),checks:Object.fromEntries(["dialogue-fit","h3-lang","frame-prompt","seedance-shot","size-phrase"].map(id=>[id,{ok:true,detail:"reviewed"}]))};
+  const snapshots={adaptation:["short_drama_outline",outline],art:["short_drama_art",input.art],drama_script:["short_drama_script",script],storyboard:["short_drama_storyboard",board]};
+  const files={storyboard:board,characters:input.characters,"reference-assets":input.referenceAssets,art:input.art,proposal:input.proposal,"decision-log":input.decisionLog,script,outline};
+  await mkdir(path.join(input.projectRoot,"artifacts"),{recursive:true});
+  for(const [stage,[key,value]] of Object.entries(snapshots)) await writeFile(path.join(input.projectRoot,`checkpoint_${stage}.json`),JSON.stringify({stage,status:"completed",human_approved:true,artifacts:{[key]:value}}));
+  for(const [name,value] of Object.entries(files)) await writeFile(path.join(input.projectRoot,`artifacts/${name}.json`),JSON.stringify(value));
+  const args=[validateScript,"wardrobe-shot","--project-root",input.projectRoot,"--storyboard-checkpoint",path.join(input.projectRoot,"checkpoint_storyboard.json"),"--shot-id","E01-01-C01"];
+  for(const name of Object.keys(files)) args.push(`--${name}`,path.join(input.projectRoot,`artifacts/${name}.json`));
+  const {stdout}=await run(process.execPath,args);
+  assert.equal(JSON.parse(stdout).bindings[0].outfit_id,"daily");
+  await writeFile(path.join(input.projectRoot,"checkpoint_proposal.json"),JSON.stringify({stage:"proposal",status:"awaiting_human",human_approved:false,artifacts:{proposal_packet:input.proposal}}));
+  await assert.rejects(run(process.execPath,args),/approved proposal checkpoint/i);
+});
 
 test("validates scene files and counts an approved character pack", async (t) => {
   assert.deepEqual(await validateReferenceAssets(await fixture(t)), {

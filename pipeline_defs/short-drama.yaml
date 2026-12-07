@@ -297,6 +297,34 @@ stages:
         review_focus:
           - The front full-body anchor matches the approved text-only character bible
           - Derived character views will use only the approved anchor
+      - name: wardrobe_image_batch_plan
+        description: "Approve the exact on-demand identity and wardrobe image plan"
+        condition: wardrobe_image_batch_plan_ready
+        human_approval_default: true
+        tools_available: [image_selector]
+        review_focus:
+          - Character, outfit, variant, prompts, provider, model, paths and budget are bound to the approved plan
+      - name: wardrobe_identity_baseline
+        description: "Review the identity baseline before generating outfit anchors"
+        condition: wardrobe_identity_baseline_ready
+        human_approval_default: true
+        tools_available: [image_selector]
+        review_focus:
+          - The face and body match the approved visual identity
+      - name: wardrobe_outfit_anchor
+        description: "Review each outfit anchor before generating its views"
+        condition: wardrobe_outfit_anchor_ready
+        human_approval_default: true
+        tools_available: [image_selector]
+        review_focus:
+          - The outfit and identity match their approved inputs
+      - name: wardrobe_outfit_pack
+        description: "Review the complete outfit reference pack before use"
+        condition: wardrobe_outfit_pack_ready
+        human_approval_default: true
+        tools_available: [image_selector]
+        review_focus:
+          - Five derived views match the approved outfit anchor and retain provenance
 
   - name: staging
     skill: pipelines/short-drama/staging-director

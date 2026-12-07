@@ -184,6 +184,77 @@ class NarrativeAssets:
         self.data["assets"][asset_id] = record
         self._save()
 
+    def put_wardrobe_asset(
+        self, character_id: str, outfit_id: str, variant: Mapping[str, Any],
+        baseline: Mapping[str, Any], *, description: str,
+    ) -> str:
+        """Register one reviewed wardrobe version after checking its source bytes."""
+        if not re.fullmatch(r"C[0-9]{2}", character_id) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", outfit_id):
+            raise ValueError("Wardrobe needs valid character and outfit IDs")
+        variant_id = variant.get("variant_id")
+        version = variant.get("version")
+        if not isinstance(variant_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", variant_id) or not isinstance(version, int) or isinstance(version, bool) or version < 1:
+            raise ValueError("Wardrobe needs a valid variant ID and version")
+        if baseline.get("status") != "approved" or variant.get("status") != "approved" or variant.get("approved") is not True or variant.get("anchor_status") != "approved":
+            raise ValueError("Wardrobe identity, anchor and pack must be approved")
+        if variant.get("identity_baseline_sha256") != baseline.get("sha256"):
+            raise ValueError("Wardrobe baseline hash does not match its approved identity")
+        for key in ("identity_sha256", "outfit_sha256", "variant_sha256", "visual_style_sha256", "identity_baseline_sha256", "anchor_sha256"):
+            if not isinstance(variant.get(key), str) or not re.fullmatch(r"[0-9a-f]{64}", variant[key]):
+                raise ValueError(f"Wardrobe needs a valid {key}")
+
+        def checked_path(value: Any, expected_hash: Any) -> str:
+            if not isinstance(value, str):
+                raise ValueError("Wardrobe image path is missing")
+            normalized = value.replace("\\", "/")
+            parts = normalized.split("/")
+            prefix = ["assets", "images", "characters", character_id]
+            if parts[:4] != prefix or any(part in {"", ".", ".."} for part in parts):
+                raise ValueError("Wardrobe image must stay inside its character directory")
+            resolved = self._media(normalized)
+            if not resolved.startswith("/".join(prefix) + "/"):
+                raise ValueError("Wardrobe image must resolve inside its character directory")
+            if self._sha256(self.root / resolved) != expected_hash:
+                raise ValueError("Wardrobe image hash differs from approved bytes")
+            return resolved
+
+        baseline_path = checked_path(baseline.get("path"), baseline.get("sha256"))
+        anchor_path = checked_path(variant.get("anchor_path"), variant.get("anchor_sha256"))
+        views = variant.get("views")
+        if not isinstance(views, list) or len(views) != len(CHARACTER_REFERENCE_ROLES):
+            raise ValueError("Wardrobe pack requires five views")
+        by_role = {view.get("role"): view for view in views if isinstance(view, Mapping)}
+        if set(by_role) != set(CHARACTER_REFERENCE_ROLES):
+            raise ValueError("Wardrobe pack requires five distinct view roles")
+        references = []
+        source_references = []
+        for role in CHARACTER_REFERENCE_ROLES:
+            view = by_role[role]
+            if view.get("source_anchor_sha256") != variant["anchor_sha256"]:
+                raise ValueError("Wardrobe view is bound to a different anchor")
+            image_path = checked_path(view.get("path"), view.get("sha256"))
+            references.append({"role": role, "path": image_path})
+            source_references.append({"role": role, "path": image_path, "source_sha256": view["sha256"]})
+        if len({baseline_path, anchor_path, *(item["path"] for item in references)}) != 7:
+            raise ValueError("Wardrobe baseline, anchor and views require distinct images")
+        wardrobe = {"character_id": character_id, "outfit_id": outfit_id, "variant_id": variant_id, "version": version,
+                    **{key: variant[key] for key in ("identity_sha256", "outfit_sha256", "variant_sha256", "visual_style_sha256", "identity_baseline_sha256", "anchor_sha256")},
+                    "identity_baseline_path": baseline_path, "anchor_path": anchor_path}
+        asset_id = self.wardrobe_asset_id(wardrobe, source_references)
+        if asset_id in self.data["assets"]:
+            existing = self.data["assets"][asset_id]
+            if existing.get("metadata", {}).get("wardrobe") != wardrobe or existing.get("reference_images") != references:
+                raise ValueError("Wardrobe asset ID conflicts with existing catalog data")
+            return asset_id
+        self.put_asset(asset_id, "character", description, references[0]["path"], entity_id=character_id,
+                       state=f"{outfit_id}/{variant_id}/{version}", metadata={"wardrobe": wardrobe}, reference_images=references)
+        return asset_id
+
+    @staticmethod
+    def wardrobe_asset_id(wardrobe: Mapping[str, Any], source_references: Sequence[Mapping[str, str]]) -> str:
+        identity = json.dumps({"wardrobe": wardrobe, "sources": list(source_references)}, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return "wardrobe-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
+
     def register_shot(self, shot_id: str, scene_id: str, *, continuity_contract_version: str | None = None) -> None:
         if not shot_id or not scene_id:
             raise ValueError("Shot registration needs shot and scene ids")
@@ -395,6 +466,17 @@ class NarrativeAssets:
             return False
         expected_entity_id = str(asset.get("entity_id") or asset_id)
         expected_state = str(asset.get("state") or "default")
+        wardrobe = asset.get("metadata", {}).get("wardrobe")
+        if wardrobe is not None:
+            if not isinstance(wardrobe, Mapping) or wardrobe.get("character_id") != expected_entity_id:
+                return False
+            try:
+                for path_key, hash_key in (("identity_baseline_path", "identity_baseline_sha256"), ("anchor_path", "anchor_sha256")):
+                    source = self._media(wardrobe[path_key])
+                    if not source.startswith(f"assets/images/characters/{expected_entity_id}/") or self._sha256(self.root / source) != wardrobe[hash_key]:
+                        return False
+            except (KeyError, OSError, TypeError, ValueError):
+                return False
         project_id = record.get("project_id")
         loader_parts = PurePosixPath(
             str(record.get("loader_name", "")).replace("\\", "/")
@@ -445,6 +527,8 @@ class NarrativeAssets:
                 or self.source_reference_digest(normalized_sources) != record.get("source_sha256")
             ):
                 return False
+            if wardrobe is not None and self.wardrobe_asset_id(wardrobe, normalized_sources) != asset_id:
+                return False
         elif self._sha256(self.root / source_path) != record.get("source_sha256"):
             return False
 
@@ -485,6 +569,7 @@ class NarrativeAssets:
         shot_id: str,
         *,
         comfyui_workspace: str | Path | None = None,
+        preserve_link_order: bool = False,
     ) -> list[dict[str, Any]]:
         """Return current RefMods for linked assets in deterministic prompt order."""
         shot = self.data["shots"].get(shot_id)
@@ -498,7 +583,8 @@ class NarrativeAssets:
         records = []
         stale_asset_ids = []
         missing_asset_ids = []
-        for asset_id in sorted(set(shot.get("asset_ids", []))):
+        asset_ids = list(dict.fromkeys(shot.get("asset_ids", [])))
+        for asset_id in asset_ids if preserve_link_order else sorted(asset_ids):
             asset = self.data.get("assets", {}).get(asset_id)
             if not isinstance(asset, Mapping) or asset.get("kind") not in {
                 "character", "location", "prop"

@@ -45,6 +45,8 @@
         "required": ["character_id", "source_tool", "model", "status", "approved"],
         "properties": {
           "character_id": { "type": "string", "pattern": "^C[0-9]{2}$" },
+          "identity_baseline": {"$ref":"#/$defs/identity_baseline"},
+          "outfits": {"type":"array","items":{"type":"object","required":["outfit_id","variants"],"properties":{"outfit_id":{"type":"string","pattern":"^[a-z0-9][a-z0-9_-]*$"},"variants":{"type":"array","items":{"$ref":"#/$defs/wardrobe_variant"}}},"additionalProperties":false}},
           "asset_json_path": { "type": "string" },
           "anchor_path": { "type": "string" },
           "anchor_sha256": { "$ref": "#/$defs/sha256" },
@@ -68,26 +70,7 @@
           "status": { "type": "string", "enum": ["planned", "generated", "approved", "rejected"] },
           "approved": { "type": "boolean" }
         },
-        "allOf": [
-          {
-            "if": { "properties": { "status": { "enum": ["generated", "approved"] } }, "required": ["status"] },
-            "then": { "required": ["views"], "properties": { "views": { "minItems": 5 } } }
-          },
-          {
-            "if": { "properties": { "status": { "const": "approved" } }, "required": ["status"] },
-            "then": { "properties": { "approved": { "const": true } } }
-          },
-          {
-            "if": { "properties": { "anchor_stale": { "const": true } }, "required": ["anchor_stale"] },
-            "then": { "required": ["anchor_stale_reason"] },
-            "else": { "not": { "required": ["anchor_stale_reason"] } }
-          },
-          {
-            "if": { "$ref": "#/$defs/bound_character" },
-            "then": { "$ref": "#/$defs/anchor_and_view_provenance" },
-            "else": { "properties": { "views": { "minItems": 5 } } }
-          }
-        ],
+        "allOf": [{"if":{"required":["outfits"]},"then":{"required":["identity_baseline"],"not":{"anyOf":[{"required":["views"]},{"required":["anchor_status"]},{"required":["anchor_path"]},{"required":["source_character_sha256"]}]},"allOf":[{"if":{"properties":{"outfits":{"contains":{"properties":{"variants":{"contains":{"properties":{"status":{"const":"approved"}},"required":["status"]}}},"required":["variants"]}}}},"then":{"properties":{"identity_baseline":{"properties":{"status":{"const":"approved"}}}}}}]},"else":{"allOf":[{"if":{"properties":{"status":{"enum":["generated","approved"]}},"required":["status"]},"then":{"required":["views"],"properties":{"views":{"minItems":5}}}},{"if":{"properties":{"status":{"const":"approved"}},"required":["status"]},"then":{"properties":{"approved":{"const":true}}}},{"if":{"properties":{"anchor_stale":{"const":true}},"required":["anchor_stale"]},"then":{"required":["anchor_stale_reason"]},"else":{"not":{"required":["anchor_stale_reason"]}}},{"if":{"$ref":"#/$defs/bound_character"},"then":{"$ref":"#/$defs/anchor_and_view_provenance"},"else":{"properties":{"views":{"minItems":5}}}}]}}],
         "additionalProperties": true
       }
     },
@@ -105,6 +88,8 @@
     "properties": { "metadata": { "required": ["character_reference_style"] } }
   },
   "$defs": {
+    "identity_baseline": {"type":"object","required":["status"],"properties":{"status":{"enum":["planned","generated","approved","rejected"]},"path":{"$ref":"#/$defs/character_image_path"},"sha256":{"$ref":"#/$defs/sha256"},"identity_sha256":{"$ref":"#/$defs/sha256"},"visual_style_sha256":{"$ref":"#/$defs/sha256"},"source_prompt":{"$ref":"#/$defs/nonempty_string"},"source_prompt_sha256":{"$ref":"#/$defs/sha256"},"summary":{"$ref":"#/$defs/nonempty_string"},"version":{"$ref":"#/$defs/image_version"},"source_tool":{"$ref":"#/$defs/nonempty_string"},"provider":{"$ref":"#/$defs/nonempty_string"},"model":{"$ref":"#/$defs/nonempty_string"}},"allOf":[{"if":{"properties":{"status":{"const":"planned"}}},"then":{"not":{"anyOf":[{"required":["path"]},{"required":["sha256"]}]}},"else":{"required":["path","sha256","identity_sha256","visual_style_sha256","source_prompt","source_prompt_sha256","summary","version","source_tool","provider","model"]}}]},
+    "wardrobe_variant": {"type":"object","required":["variant_id","version","purpose","status","approved"],"properties":{"anchor_path":{"type":"string"},"anchor_sha256":{"$ref":"#/$defs/sha256"},"anchor_status":{"enum":["planned","generated","approved","rejected"]},"anchor_stale":{"type":"boolean"},"anchor_stale_reason":{"$ref":"#/$defs/nonempty_string"},"anchor_source_prompt":{"$ref":"#/$defs/nonempty_string"},"anchor_source_prompt_sha256":{"$ref":"#/$defs/sha256"},"anchor_visual_style_sha256":{"$ref":"#/$defs/sha256"},"anchor_summary":{"$ref":"#/$defs/nonempty_string"},"anchor_version":{"$ref":"#/$defs/image_version"},"anchor_source_tool":{"$ref":"#/$defs/nonempty_string"},"anchor_provider":{"$ref":"#/$defs/nonempty_string"},"anchor_model":{"$ref":"#/$defs/nonempty_string"},"visual_style_sha256":{"$ref":"#/$defs/sha256"},"views":{"$ref":"#/$defs/views"},"status":{"type":"string","enum":["planned","generated","approved","rejected"]},"approved":{"type":"boolean"},"variant_id":{"type":"string","pattern":"^[a-z0-9][a-z0-9_-]*$"},"version":{"type":"integer","minimum":1},"purpose":{"type":"string","minLength":1},"identity_sha256":{"$ref":"#/$defs/sha256"},"outfit_sha256":{"$ref":"#/$defs/sha256"},"identity_baseline_sha256":{"$ref":"#/$defs/sha256"},"catalog_asset_id":{"$ref":"#/$defs/nonempty_string"},"variant_sha256":{"$ref":"#/$defs/sha256"},"visual_overrides":{"type":"object"}},"allOf":[{"if":{"properties":{"status":{"enum":["generated","approved"]}}},"then":{"required":["views"],"properties":{"views":{"minItems":5}}}},{"if":{"properties":{"status":{"const":"approved"}}},"then":{"required":["identity_sha256","outfit_sha256","identity_baseline_sha256","visual_style_sha256","anchor_status","anchor_path","anchor_sha256","anchor_source_prompt","anchor_source_prompt_sha256","anchor_visual_style_sha256","anchor_summary","anchor_version","anchor_source_tool","anchor_provider","anchor_model","views","variant_sha256"],"properties":{"approved":{"const":true},"anchor_status":{"const":"approved"},"views":{"items":{"$ref":"#/$defs/view_provenance"}}}},"else":{"properties":{"approved":{"const":false}}}},{"if":{"required":["views"],"properties":{"views":{"minItems":1}}},"then":{"required":["anchor_status"],"properties":{"anchor_status":{"const":"approved"}}}}]},
     "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "nonempty_string": { "type": "string", "minLength": 1 },
     "character_image_path": {

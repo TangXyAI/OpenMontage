@@ -1,11 +1,7 @@
-.studio-report-area .characters .character-layout{grid-template-columns:minmax(230px,300px) minmax(0,1fr);gap:24px}
 .studio-report-area .characters .character-layout>aside,.studio-report-area .characters .character-layout>div{min-width:0}
-.studio-report-area .character-layout>aside .character-group>.character-person{display:block;overflow-wrap:anywhere}
-.character-person-title{display:flex;align-items:center;gap:7px}
-.studio-report-area .character-layout>aside .character-group>.character-person small{display:block;white-space:normal;line-height:1.5}
-.character-person-summary{display:block;margin-top:6px;color:var(--text);font-size:12px;line-height:1.6}
-.character-person-tags,.character-tags{display:flex;flex-wrap:wrap;gap:5px;margin:7px 0 0;padding:0;list-style:none}
-.character-person-tags span,.character-tags li{padding:2px 6px;border:1px solid var(--line);border-radius:4px;color:var(--muted);font-size:10px;line-height:1.5}
+.character-tags{display:flex;flex-wrap:wrap;gap:5px;margin:7px 0 0;padding:0;list-style:none}
+.character-tags li{padding:2px 6px;border:1px solid var(--line);border-radius:4px;color:var(--muted);font-size:10px;line-height:1.5}
+.character-personality-tags li{padding:4px 9px;border-color:var(--accent);background:var(--accent);color:var(--onaccent);font-size:12px;font-weight:650}
 .character-detail,.character-detail-main,.character-info{min-width:0}
 .character-detail-header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:18px}
 .character-detail-header>div{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
@@ -22,10 +18,23 @@
 .character-evidence>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .character-evidence blockquote{margin:0;padding-left:12px;border-left:2px solid var(--accent);font-size:13px;line-height:1.7;overflow-wrap:anywhere}
 .character-info{display:grid;gap:12px}
+.character-wardrobe-profile{display:grid;gap:12px;margin:20px 0}
+.wardrobe-reference-list{display:grid;gap:12px;min-width:0}
+.shot-wardrobe{display:grid;gap:4px;margin:10px 0;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.shot-wardrobe b{color:var(--accent)}
+.character-wardrobe-profile .character-info-card>h4 small{color:var(--accent);font-size:11px}
+.character-wardrobe-profile .character-field h4 span,.character-outfit-list small{color:var(--muted);font-size:11px}
+.character-outfit-list article{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.character-outfit-list article>div{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.character-outfit-list p{font-size:12px;line-height:1.6;margin:6px 0}
 .character-info-card,.character-prompts>section{min-width:0;padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--surface2)}
 .character-info-card .character-field{padding:9px 0}
 .character-info-card .character-field:last-child{border-bottom:0}
-.character-field p,.character-detail-header,.character-person-summary{overflow-wrap:anywhere}
+.character-voice{margin:0}
+.character-voice>div{display:grid;grid-template-columns:3em minmax(0,1fr);gap:10px;padding:5px 0;font-size:13px;line-height:1.6}
+.character-voice dt{color:var(--muted)}
+.character-voice dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.character-field p,.character-detail-header{overflow-wrap:anywhere}
 .character-prompts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:20px 0}
 .character-prompts details:last-child{margin-bottom:0}
 @media(max-width:1100px){.character-detail-columns{grid-template-columns:1fr}.character-info{grid-template-columns:repeat(2,minmax(0,1fr))}}
