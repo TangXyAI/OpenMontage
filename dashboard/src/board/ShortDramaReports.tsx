@@ -409,7 +409,7 @@ function CharacterAnchorSample({value,project,context}:SpecializedProps) {
 
 function CastReport({value,project,images,context}:SpecializedProps) {
   const references=records(context.short_drama_reference_assets?.character_references);
-  return <Characters cast={value} project={project} images={images} renderReference={character=>{
+  return <Characters cast={value} project={project} images={images} richLayout renderReference={character=>{
     const reference=references.find(row=>typeof character.id==='string' && row.character_id===character.id);
     if (!reference) return null;
     return {

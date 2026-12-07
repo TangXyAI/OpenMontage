@@ -172,6 +172,54 @@ test('人物设定展示本阶段的待审锚点图、视觉风格和生成来�
   await expect(report.getByRole('button', {name:/批准|生成/})).toHaveCount(0);
 });
 
+test('人物档案参考布局展示列表摘要和分区详情', async ({page}) => {
+  const cast={summary:'江边旧事',characters:[
+    {id:'C01',name:'林夏',importance:'protagonist',aliases:['阿夏'],oneLiner:'守护旧船的摆渡人',persona:{gender:'女',ageRange:'三十岁',identity:'摆渡人',personality:['坚韧','谨慎'],appearance:'短发',temperament:'沉着',motivation:'守住渡口',arc:'学会信任',evidence:['河面有雾'],relationships:[{name:'顾舟',relation:'同行'}],customField:'特殊标记'},image:{tags:['river'],prompt:'image prompt'},voice:{timbre:'低沉',prompt:'voice prompt'}},
+    {id:'C02',name:'顾舟',importance:'major',oneLiner:'寻找旧船',persona:{identity:'旅客'}}
+  ]};
+  await open(page,state('characters','short_drama_characters',cast));
+  const workbench=page.locator('.characters');
+  const roster=workbench.getByRole('button',{name:'林夏',exact:true});
+  await expect(roster).toContainText('三十岁');
+  await expect(roster).toContainText('守护旧船的摆渡人');
+  await expect(roster).toContainText('坚韧');
+  await expect(roster).toHaveAccessibleDescription(/三十岁.*守护旧船的摆渡人.*坚韧/);
+  const detail=workbench.locator('.character-detail');
+  await expect(detail.getByText('外貌',{exact:true})).toBeVisible();
+  await expect(detail.getByText('河面有雾',{exact:true})).toBeVisible();
+  await expect(detail.getByText('特殊标记',{exact:true})).toBeVisible();
+  await expect(detail.getByText('顾舟：同行',{exact:true})).toBeVisible();
+  await expect(detail.getByText('低沉',{exact:true})).toBeVisible();
+  await expect(detail.getByText('river',{exact:true})).toBeVisible();
+  await expect(detail.getByText('图像提示词',{exact:true})).toBeVisible();
+  await expect(detail.getByText('声音提示词',{exact:true})).toBeVisible();
+  await workbench.getByRole('button',{name:'顾舟',exact:true}).click();
+  await expect(detail.getByRole('heading',{name:'顾舟'})).toBeVisible();
+  await workbench.getByRole('textbox',{name:'搜索角色'}).fill('坚韧');
+  await expect(workbench.getByRole('button',{name:'林夏',exact:true})).toBeVisible();
+});
+
+test('人物档案参考布局支持移动端和缺少资料的角色', async ({page}) => {
+  await page.setViewportSize({width:375,height:812});
+  await open(page,state('characters','short_drama_characters',{characters:[{id:'C01',name:'无图角色',importance:'other',oneLiner:'从很远地方到来的旅客，为了寻找过去的线索而继续前行',persona:{gender:'女',ageRange:'二十多岁，后来随着剧情经过多年后逐渐变老',personality:['坚韧','谨慎','好奇'],customField:'跨地域的补充设定'}}]}));
+  const workbench=page.locator('.characters');
+  await expect(workbench.getByRole('button',{name:'无图角色',exact:true})).toBeVisible();
+  await expect(workbench.getByText('尚未出图',{exact:true})).toBeVisible();
+  await expect(workbench.getByText('跨地域的补充设定',{exact:true})).toBeVisible();
+  const row=workbench.getByRole('button',{name:'无图角色',exact:true});
+  expect(await row.evaluate(element=>element.scrollWidth<=element.clientWidth)).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('人物档案参考布局保留旧版原文和自定义图像提示词', async ({page}) => {
+  await open(page,state('characters','short_drama_characters',{characters:[{id:'C01',name:'旧角色',persona:{evidence:'旧版原文依据'},image:{customPrompt:'自定义提示词内容'}}]}));
+  const detail=page.locator('.character-detail');
+  await expect(detail.getByText('旧版原文依据',{exact:true})).toBeVisible();
+  await detail.getByText('customPrompt',{exact:true}).click();
+  await expect(detail.getByText('自定义提示词内容',{exact:true})).toBeVisible();
+  await expect(detail.getByRole('button',{name:'复制',exact:true})).toBeVisible();
+});
+
 test('角色工作台随选择展示本阶段对应角色的锚点和审核状态', async ({page}) => {
   const sheet = 'artifacts/images/lin-sheet.png';
   const cast = {characters: [
