@@ -237,6 +237,33 @@ test('多造型人物显示身材、服装和各版本的真实审核状态', as
   await expect(detail.getByRole('button',{name:/编辑|生成|批准/})).toHaveCount(0);
 });
 
+test('多服装参考图通过缩略图标签切换', async ({page}) => {
+  const fixture=state('characters','short_drama_characters',{characters:[{id:'C01',name:'林夏',outfits:[{outfit_id:'daily',label:'日常装'},{outfit_id:'formal',label:'礼服'}]}]});
+  fixture.stages[0].artifacts.short_drama_reference_assets={character_references:[{character_id:'C01',identity_baseline:{status:'planned'},outfits:[
+    {outfit_id:'daily',variants:[{...earlyPack,variant_id:'base',version:1}]},
+    {outfit_id:'formal',variants:[{variant_id:'base',version:1,status:'planned',anchor_status:'planned',anchor_path:`${anchorDir}/planned.png`}]},
+  ]}]};
+  await open(page,fixture);
+  const detail=page.locator('.character-detail');
+  const tabs=detail.getByRole('tablist',{name:'林夏服装造型'});
+  const daily=tabs.getByRole('tab',{name:/日常装/});
+  const formal=tabs.getByRole('tab',{name:/礼服/});
+  await expect(daily).toHaveAttribute('aria-selected','true');
+  await expect(daily.locator('img')).toHaveAttribute('src',/anchor\.png/);
+  await expect(formal.locator('img')).toHaveCount(0);
+  await expect(detail.getByRole('heading',{name:'日常装 · 基础造型 v1'})).toBeVisible();
+  await daily.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(formal).toHaveAttribute('aria-selected','true');
+  await expect(formal).toBeFocused();
+  await expect(detail.getByRole('heading',{name:'礼服 · 基础造型 v1'})).toBeVisible();
+  await expect(detail.getByRole('heading',{name:'日常装 · 基础造型 v1'})).toHaveCount(0);
+  await daily.click();
+  await expect(daily).toHaveAttribute('aria-selected','true');
+  await page.setViewportSize({width:375,height:812});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
 test('分镜展示每个角色实际绑定的造型版本', async ({page}) => {
   const board={episodes:[{ep:1,segments:[{id:'E01-01',cuts:[{seconds:3,frame:'走进房间',character_outfits:[{character_id:'C01',outfit_id:'daily',variant_id:'base',version:1},{character_id:'C02',outfit_id:'special',variant_id:'rain',version:2}]}]}]}]};
   const fixture=state('storyboard','short_drama_storyboard',board);

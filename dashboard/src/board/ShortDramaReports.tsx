@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType } from 'react';
+import { useEffect, useId, useState, type ComponentType } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent, DialogTrigger } from '../components/ui/dialog';
@@ -348,26 +348,57 @@ function CharacterReferenceCard({item,name,project,wardrobe=false}:{item:Data;na
   </article>;
 }
 
+function WardrobeThumbnail({path,project,characterId}:{path:unknown;project:string;characterId:string}) {
+  const [missing,setMissing]=useState(false);
+  const resolved=referenceImagePath(path,characterId);
+  return <span className="wardrobe-tab-thumbnail" aria-hidden="true">{resolved&&imagePreviewExtension.test(resolved)&&!missing
+    ? <img src={characterMediaURL(project,characterId,resolved)} alt="" loading="lazy" onError={()=>setMissing(true)}/>
+    : <span>暂无图</span>}</span>;
+}
+
 function WardrobeReferenceCards({item,name,project,character,style}:{item:Data;name:string;project:string;character?:Data;style?:unknown}) {
   const [freshness,setFreshness]=useState<Record<string,boolean>>({});
+  const [selected,setSelected]=useState<string | null>(null);
+  const tabId=useId();
   useEffect(()=>{let active=true;setFreshness({});void wardrobeFreshness(character,item,style).then(result=>{if(active)setFreshness(result);}).catch(()=>{});return()=>{active=false;};},[character,item,style]);
   const baseline=item.identity_baseline||{};
   const groups=records(item.outfits);
   const outfits=records(character?.outfits);
   const baselineStatus=baseline.stale||freshness.__baseline__?'已过期':baseline.status==='approved'?'已批准（来源待校验）':characterImageStatus(baseline.status);
+  const variants=groups.flatMap(group=>records(group.variants).map(variant=>{
+    const outfit=outfits.find(row=>row.outfit_id===group.outfit_id);
+    const title=`${outfit?.label||group.outfit_id} · ${variant.variant_id==='base'?'基础造型':variant.variant_id} v${variant.version??'—'}`;
+    const key=JSON.stringify([group.outfit_id,variant.variant_id,variant.version]);
+    const baselineMismatch=variant.approved===true&&(baseline.status!=='approved'||!isSha256(variant.identity_baseline_sha256)||variant.identity_baseline_sha256!==baseline.sha256||freshness[key]===true);
+    const entry={...variant,character_id:item.character_id,stale:variant.stale===true||baselineMismatch,anchor_status:variant.anchor_status||'planned',...(!variant.anchor_status||variant.anchor_status==='planned'?{anchor_path:undefined}:{}),views:records(variant.views)};
+    return {key,title,entry};
+  }));
+  const activeIndex=Math.max(0,variants.findIndex(variant=>variant.key===selected));
   return <div className="wardrobe-reference-list">
     <article className="reference-card"><div className="reference-card-body"><div className="reference-card-title"><h5>{name} · 身份基准</h5><span>{baselineStatus}</span></div>
       {['generated','approved','rejected'].includes(baseline.status)&&hasRecordedImagePath(baseline.path)&&<ReferenceViewPreview path={baseline.path} project={project} role={`${name}身份基准`} characterId={item.character_id}/>}
       {baseline.summary&&<p>{baseline.summary}</p>}{baseline.model&&<p>生成来源：{[baseline.source_tool,baseline.provider,baseline.model].filter(Boolean).join(' · ')}</p>}
     </div></article>
-    {groups.flatMap(group=>records(group.variants).map(variant=>{
-      const outfit=outfits.find(row=>row.outfit_id===group.outfit_id);
-      const title=`${outfit?.label||group.outfit_id} · ${variant.variant_id==='base'?'基础造型':variant.variant_id} v${variant.version??'—'}`;
-      const key=JSON.stringify([group.outfit_id,variant.variant_id,variant.version]);
-      const baselineMismatch=variant.approved===true&&(baseline.status!=='approved'||!isSha256(variant.identity_baseline_sha256)||variant.identity_baseline_sha256!==baseline.sha256||freshness[key]===true);
-      const entry={...variant,character_id:item.character_id,stale:variant.stale===true||baselineMismatch,anchor_status:variant.anchor_status||'planned',...(variant.anchor_status==='planned'?{anchor_path:undefined}:{}),views:records(variant.views)};
-      return <CharacterReferenceCard key={`${group.outfit_id}:${variant.variant_id}:${variant.version}`} item={entry} name={title} project={project} wardrobe/>;
-    }))}
+    {variants.length>0&&<div className="wardrobe-variants">
+      <div className="wardrobe-tabs" role="tablist" aria-label={`${name}服装造型`}>
+        {variants.map((variant,index)=><button key={variant.key} type="button" role="tab" id={`${tabId}-tab-${index}`} aria-controls={`${tabId}-panel-${index}`} aria-selected={index===activeIndex} tabIndex={index===activeIndex?0:-1} onClick={()=>setSelected(variant.key)} onKeyDown={event=>{
+          let next=index;
+          if(event.key==='ArrowRight') next=(index+1)%variants.length;
+          else if(event.key==='ArrowLeft') next=(index-1+variants.length)%variants.length;
+          else if(event.key==='Home') next=0;
+          else if(event.key==='End') next=variants.length-1;
+          else return;
+          event.preventDefault();setSelected(variants[next].key);
+          event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+        }}>
+          <WardrobeThumbnail key={String(variant.entry.anchor_path)} path={variant.entry.anchor_path} project={project} characterId={String(item.character_id??'')}/>
+          <span>{variant.title}</span>
+        </button>)}
+      </div>
+      <div role="tabpanel" id={`${tabId}-panel-${activeIndex}`} aria-labelledby={`${tabId}-tab-${activeIndex}`}>
+        <CharacterReferenceCard key={variants[activeIndex].key} item={variants[activeIndex].entry} name={variants[activeIndex].title} project={project} wardrobe/>
+      </div>
+    </div>}
   </div>;
 }
 

@@ -20,6 +20,14 @@
 .character-info{display:grid;gap:12px}
 .character-wardrobe-profile{display:grid;gap:12px;margin:20px 0}
 .wardrobe-reference-list{display:grid;gap:12px;min-width:0}
+.wardrobe-variants{min-width:0;display:grid;gap:10px}
+.wardrobe-tabs{display:flex;gap:8px;overflow-x:auto;max-width:100%;padding:2px 2px 6px}
+.wardrobe-tabs>button{display:flex;align-items:center;gap:8px;flex:0 0 auto;max-width:210px;padding:5px 9px 5px 5px;border:1px solid var(--line);border-radius:7px;background:var(--surface2);color:var(--muted);font:inherit;font-size:11px;text-align:left;cursor:pointer}
+.wardrobe-tabs>button[aria-selected="true"]{border-color:var(--accent);color:var(--accent)}
+.wardrobe-tabs>button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wardrobe-tabs>button>span:last-child{overflow-wrap:anywhere;line-height:1.4}
+.wardrobe-tab-thumbnail{display:grid;place-items:center;flex:0 0 40px;width:40px;height:48px;overflow:hidden;border-radius:4px;background:var(--surface);color:var(--muted);font-size:10px}
+.wardrobe-tab-thumbnail img{width:100%;height:100%;object-fit:cover}
 .shot-wardrobe{display:grid;gap:4px;margin:10px 0;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
 .shot-wardrobe b{color:var(--accent)}
 .character-wardrobe-profile .character-info-card>h4 small{color:var(--accent);font-size:11px}
