@@ -893,3 +893,57 @@ test('shared wardrobe rejects shared layout missing portrait',async t=>{
   delete input.referenceAssets.character_references[0].shared_portraits.portrait_side;
   await assert.rejects(validateReferenceAssets(input),/portrait/i);
 });
+
+async function sharedRequestFixture(t) {
+  const input=await sharedWardrobeFixture(t), root=input.projectRoot;
+  const profile=input.characters.characters[0],record=input.referenceAssets.character_references[0],variant=record.outfits[0].variants[0],baseline=record.identity_baseline;
+  await mkdir(path.join(root,'artifacts'),{recursive:true});
+  await mkdir(path.join(root,'assets/images/characters/C01/v2'),{recursive:true});
+  const item={stage:'view',role:'full_body_front_headless',character_id:'C01',outfit_id:'daily',variant_id:'base',version:1,
+    output_path:'assets/images/characters/C01/v2/shared-view.png',source_tool:'image_gen__imagegen',execution_tool:'image_gen__imagegen',
+    preferred_tool:'image_gen__imagegen',provider:'built-in',model:'not disclosed',aspect_ratio:'2:3',
+    source_prompt:'approved multi-image prompt',source_prompt_sha256:hash('approved multi-image prompt'),
+    identity_sha256:variant.identity_sha256,outfit_sha256:variant.outfit_sha256,variant_sha256:variant.variant_sha256,
+    identity_baseline_sha256:baseline.sha256,anchor_sha256:variant.anchor_sha256,
+    inputs:[{role:'edit_target',path:baseline.path,sha256:baseline.sha256,lineage_node_id:'base'},
+      {role:'garment_reference',path:variant.anchor_path,sha256:variant.anchor_sha256,lineage_node_id:variant.anchor_lineage_node_id}]};
+  async function approvedRequest(value=item){
+    const bytes=Buffer.from(JSON.stringify({visual_style_sha256:variant.visual_style_sha256,estimated_cost:1,items:[value]}));
+    await writeFile(path.join(root,'artifacts/wardrobe-plan.json'),bytes);
+    const checkpoint={stage:'reference_assets',status:'in_progress',artifacts:{short_drama_reference_assets:input.referenceAssets},metadata:{wardrobe_image_batch_approval:{user_approved:true,plan_sha256:hash(bytes)},review_artifacts:{wardrobe_image_batch_plan:{path:'artifacts/wardrobe-plan.json',sha256:hash(bytes)}}}};
+    await writeFile(path.join(root,'checkpoint_reference_assets.json'),JSON.stringify(checkpoint));
+    return {projectRoot:root,profile,baseline,variant,checkpoint,item:value};
+  }
+  return {input,record,baseline,variant,item,approvedRequest};
+}
+
+test('shared wardrobe request permits exact builtin multi-image request',async t=>{
+  const f=await sharedRequestFixture(t);assert.equal((await wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest())).valid,true);
+});
+
+test('shared wardrobe request rejects changed reference bytes',async t=>{
+  const f=await sharedRequestFixture(t),request=await f.approvedRequest();
+  await writeFile(path.join(f.input.projectRoot,f.baseline.path),'changed');
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(request),/hash/i);
+});
+
+test('shared wardrobe request rejects extra face or swapped inputs',async t=>{
+  const f=await sharedRequestFixture(t);
+  const swapped={...f.item,inputs:[...f.item.inputs].reverse()};
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest(swapped)),/edit.target|order/i);
+  const extra={...f.item,inputs:[...f.item.inputs,{...f.item.inputs[0]}]};
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest(extra)),/input|target/i);
+});
+
+test('shared wardrobe request rejects unreviewed ghost anchor',async t=>{
+  const f=await sharedRequestFixture(t);f.variant.anchor_semantic_review.approved=false;
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest()),/review|approval/i);
+});
+
+test('shared wardrobe request creates identity portraits without outfit binding',async t=>{
+  const f=await sharedRequestFixture(t);
+  const {outfit_id,variant_id,version,outfit_sha256,variant_sha256,anchor_sha256,...common}=f.item;
+  const item={...common,stage:'shared_portrait',role:'portrait_front',inputs:[f.item.inputs[0]]};
+  const request=await f.approvedRequest(item);request.variant=null;
+  assert.equal((await wardrobe.validateWardrobeGenerationRequest(request)).edit_depth,1);
+});

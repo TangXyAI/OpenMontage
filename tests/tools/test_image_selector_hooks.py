@@ -197,3 +197,22 @@ def test_execute_without_hooks_strips_image_path_for_text_only_tool(selector):
     assert text_only.last_inputs == {"prompt": "x"}
     # Edit request with no image-capable provider: nothing is selected.
     assert sel.execute(EDIT).success is False
+
+
+def test_shared_wardrobe_preserves_two_input_order(selector):
+    tool = _PlainTool('multi', schema_keys=('prompt', 'image_path', 'image_paths', 'generation_mode'))
+    sel = selector(tool)
+    result = sel.execute({'prompt':'x','preferred_tool':'multi','generation_mode':'edit',
+                          'image_path':'identity.png','image_paths':['garment.png']})
+    assert result.success
+    assert tool.last_inputs['image_path'] == 'identity.png'
+    assert tool.last_inputs['image_paths'] == ['garment.png']
+
+
+def test_shared_wardrobe_blocks_single_input_provider(selector):
+    tool = _PlainTool('single', schema_keys=('prompt', 'image_path', 'generation_mode'))
+    sel = selector(tool)
+    result = sel.execute({'prompt':'x','preferred_tool':'single','generation_mode':'edit',
+                          'image_path':'identity.png','image_paths':['garment.png']})
+    assert not result.success
+    assert tool.last_inputs is None

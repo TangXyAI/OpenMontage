@@ -39,6 +39,12 @@ The validator requires exactly one approved, hash-matching image per art scene. 
 
 ## Gates
 
+### Shared identity and ghost wardrobe requests
+
+For `shared_identity_ghost_v1`, record `execution_tool` as `image_selector` or the user's explicitly selected `image_gen__imagegen` session tool. Do not represent the session tool as a Python provider. An identity origin has no image inputs. Each shared portrait and ghost anchor uses the approved original identity as the sole `edit_target`; each of the three garment views uses ordered inputs `[edit_target, garment_reference]`, both with exact path, SHA-256 and lineage node ID. The garment reference must have an image-specific human or model review confirming that it contains no person. Validate the exact approved request and its actual input bytes before any call; use a provider only if it accepts both ordered image inputs. A missing input, unsigned review, cycle, unproven origin or edit depth over two blocks generation. User-supplied originals retain the user's declaration as provenance rather than a claim that prior edits are impossible.
+
+After generation, copy the actual image into the project, record its output node and exact inputs, and validate the resulting lineage before review. Each shared portrait is reviewed once per identity; each outfit anchor and its three views have their own visual approvals. Keep old-format references under their existing rules. Never feed failed or previously edited face outputs back into generation. Skin-color prompts and hashes do not prove pixel-identical faces; compare the actual baseline and portraits visually.
+
 ### On-demand wardrobe packs
 
 When an approved storyboard requires a confirmed outfit whose current pack is missing, return to this stage without dropping approved scene images or unrelated character packs. Archive the prior completed checkpoint using `write_checkpoint`; keep downstream work blocked until the new pack has passed its explicit plan, identity baseline (if not already approved), outfit anchor and full-pack gates. The later storyboard and assets stages must revalidate their own bindings and input hashes when resuming. Do not treat an unrelated stage approval as approval of a new batch.

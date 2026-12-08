@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { renderHtml } from "../../../short-drama/upstream/novel-staging/scripts/novel-staging.mjs";
 import { EARLY_PACK_DIGESTS, hasEarlyProvenance, IMAGE_PROVENANCE, isSha256 } from "./character-reference-provenance.mjs";
 import { semanticVerdict } from "../../../short-drama/upstream/semantic-review.mjs";
-import { SHARED_WARDROBE_LAYOUT, resolveSharedWardrobeViews, validateLineageGraph } from "./shared-wardrobe.mjs";
+import { SHARED_WARDROBE_LAYOUT, resolveSharedWardrobeViews, validateLineageGraph, checkProposedEditDepth } from "./shared-wardrobe.mjs";
 
 function fail(message) { throw new Error(message); }
 function assert(condition, message) { if (!condition) fail(message); }
@@ -103,6 +103,74 @@ export function resolveWardrobePack(referenceAssets, characterId, outfitId, vari
   return { record: records[0], baseline: records[0].identity_baseline, outfit: outfits[0], variant: variants[0] };
 }
 
+function approvedGhostReview(variant) {
+  const review = variant?.anchor_semantic_review;
+  return review?.approved === true && review.image_sha256 === variant.anchor_sha256 &&
+    (review.method === 'human' || (review.method === 'llm' && typeof review.model === 'string' && review.model.trim()));
+}
+
+async function validateSharedGenerationRequest({ projectRoot, profile, baseline, variant, item, plan, planRef, record }) {
+  const stages = ['identity', 'shared_portrait', 'anchor', 'view'];
+  assert(stages.includes(item.stage) && item.character_id === profile?.id &&
+    ['image_selector','image_gen__imagegen'].includes(item.execution_tool) && item.source_tool === item.execution_tool &&
+    [item.preferred_tool,item.provider,item.model,item.aspect_ratio].every(value => typeof value === 'string' && value.trim()) &&
+    (item.execution_tool !== 'image_gen__imagegen' || item.preferred_tool === 'image_gen__imagegen') &&
+    matchesPrompt(item.source_prompt,item.source_prompt_sha256), 'Shared wardrobe plan item is invalid');
+  assert(profile.visual_identity?.approval === 'approved' && item.identity_sha256 === visualIdentityDigest(profile), 'Shared wardrobe requires approved current visual identity');
+  assert(canonicalJson(record.identity_baseline) === canonicalJson(baseline), 'Shared wardrobe identity inventory differs');
+  if (item.stage === 'shared_portrait') assert(['portrait_front','portrait_side'].includes(item.role), 'Shared portrait role is invalid');
+  if (item.stage === 'anchor' || item.stage === 'view') {
+    assert(isWardrobeId(item.outfit_id) && isWardrobeId(item.variant_id) && Number.isInteger(item.version) && item.version > 0, 'Shared wardrobe outfit or variant is invalid');
+    const outfits = (profile.outfits || []).filter(outfit => outfit.outfit_id === item.outfit_id);
+    assert(outfits.length === 1 && outfits[0].approval === 'approved' && item.outfit_sha256 === outfitDigest(outfits[0]), 'Shared wardrobe requires approved current outfit');
+    const saved = resolveWardrobePack({character_references:[record]},item.character_id,item.outfit_id,item.variant_id,item.version);
+    assert(canonicalJson(saved.variant) === canonicalJson(variant) && item.variant_sha256 === variantDigest(variant), 'Shared wardrobe variant inventory differs');
+  }
+  const directory = `assets/images/characters/${item.character_id}`;
+  assert(typeof item.output_path === 'string' && !item.output_path.split(/[\\/]/).some(segment => segment === '.' || segment === '..') && item.output_path.replaceAll('\\','/').startsWith(`${directory}/`), 'Shared wardrobe output must stay inside its character directory');
+  const output = projectFile(projectRoot,item.output_path,'Shared wardrobe output');
+  const physicalRoot = await realpath(projectRoot);
+  const characterRoot = await realpath(path.resolve(projectRoot,directory));
+  assert(characterRoot === path.resolve(physicalRoot,directory), 'Shared wardrobe character directory must not be a symlink');
+  const parent = await realpath(path.dirname(output));
+  assert(parent === characterRoot || isProjectChild(characterRoot,parent), 'Shared wardrobe output escapes character directory');
+  assert(!await lstat(output).catch(error => {if (error.code === 'ENOENT') return null; throw error;}), 'Shared wardrobe output already exists');
+  assert(Array.isArray(item.inputs), 'Shared wardrobe inputs are missing');
+  if (item.stage === 'identity') {
+    assert(item.inputs.length === 0, 'Identity origin must not have image inputs');
+    return {valid:true,plan_sha256:planRef.sha256,output_path:item.output_path,edit_depth:0};
+  }
+  assert(baseline?.status === 'approved' && baseline.identity_sha256 === item.identity_sha256 && baseline.visual_style_sha256 === plan.visual_style_sha256 && baseline.sha256 === item.identity_baseline_sha256, 'Shared wardrobe requires approved current identity baseline');
+  const roles = item.stage === 'view' ? ['edit_target','garment_reference'] : ['edit_target'];
+  assert(item.inputs.length === roles.length && item.inputs.every((input,index) => input.role === roles[index]), 'Shared wardrobe input order or edit target is invalid');
+  assert(item.inputs[0].path === baseline.path && item.inputs[0].sha256 === baseline.sha256 && item.inputs[0].lineage_node_id === baseline.lineage_node_id, 'Shared wardrobe edit target must be original identity baseline');
+  if (item.stage === 'view') {
+    assert(['full_body_front_headless','full_body_side_headless','full_body_back_headed'].includes(item.role), 'Shared wardrobe garment view role is invalid');
+    assert(variant?.anchor_status === 'approved' && approvedGhostReview(variant), 'Shared wardrobe needs approved ghost image review');
+    assert(variant.anchor_sha256 === item.anchor_sha256 && variant.identity_sha256 === item.identity_sha256 && variant.outfit_sha256 === item.outfit_sha256 && variant.variant_sha256 === item.variant_sha256 && variant.identity_baseline_sha256 === baseline.sha256 && variant.visual_style_sha256 === plan.visual_style_sha256, 'Shared wardrobe approved anchor differs');
+    const garment=item.inputs[1];
+    assert(garment.path === variant.anchor_path && garment.sha256 === variant.anchor_sha256 && garment.lineage_node_id === variant.anchor_lineage_node_id, 'Shared wardrobe garment reference differs from approved anchor');
+  }
+  const nodes=record.generation_lineage?.nodes;
+  assert(Array.isArray(nodes),'Shared wardrobe lineage is missing');
+  const map=new Map(nodes.map(node=>[node.id,node])),cache=new Map();
+  async function load(nodeId,visited=new Set()) {
+    if(visited.has(nodeId))return;
+    visited.add(nodeId);
+    const node=map.get(nodeId);assert(node,`Shared wardrobe input node missing: ${nodeId}`);
+    const file=await requireFile(projectRoot,node.path,`Shared wardrobe input ${nodeId}`,directory);
+    cache.set(node.path,await readFile(file));
+    for(const input of node.inputs || [])await load(input.node_id,visited);
+  }
+  for(const input of item.inputs){
+    const node=map.get(input.lineage_node_id);
+    assert(node && node.path === input.path && node.sha256 === input.sha256,'Shared wardrobe input lineage differs');
+    await load(input.lineage_node_id);
+  }
+  const editDepth=checkProposedEditDepth(nodes,item.inputs.map(input=>input.lineage_node_id),{readBytes:file=>cache.get(file)});
+  return {valid:true,plan_sha256:planRef.sha256,output_path:item.output_path,edit_depth:editDepth};
+}
+
 export async function validateWardrobeGenerationRequest({ projectRoot, profile, baseline, variant, checkpoint, item }) {
   const planRef = checkpoint?.metadata?.review_artifacts?.wardrobe_image_batch_plan;
   const approval = checkpoint?.metadata?.wardrobe_image_batch_approval;
@@ -126,6 +194,12 @@ export async function validateWardrobeGenerationRequest({ projectRoot, profile, 
   const approvedStyle = currentCharacterStyle(proposalCheckpoint.artifact, decisionLog);
   assert(approvedStyle && sha256(canonicalJson(approvedStyle)) === plan.visual_style_sha256, "Wardrobe style differs from the approved proposal.");
   assert(Array.isArray(plan.items) && plan.items.filter(row => canonicalJson(row) === canonicalJson(item)).length === 1, "Wardrobe request must exactly match one approved plan item.");
+  let sharedInventory = currentCheckpoint.artifacts?.short_drama_reference_assets;
+  if (typeof sharedInventory === "string") sharedInventory = JSON.parse(await readFile(await requireFile(projectRoot, sharedInventory, "Current wardrobe inventory"), "utf8"));
+  const sharedRecords = (sharedInventory?.character_references || []).filter(row => row.character_id === item.character_id);
+  if (sharedRecords.length === 1 && sharedRecords[0].reference_layout === SHARED_WARDROBE_LAYOUT) {
+    return validateSharedGenerationRequest({ projectRoot, profile, baseline, variant, checkpoint, item, plan, planRef, record: sharedRecords[0] });
+  }
   assert(["identity", "anchor", "view"].includes(item.stage) && item.character_id === profile?.id &&
     isWardrobeId(item.outfit_id) && isWardrobeId(item.variant_id) && Number.isInteger(item.version) && item.version > 0 &&
     item.source_tool === "image_selector" && [item.preferred_tool, item.provider, item.model, item.aspect_ratio].every(value => typeof value === "string" && value.trim()) &&
@@ -369,7 +443,7 @@ async function validateSharedWardrobeRecord(projectRoot, record, profile, styleH
       try {
         assert(baseline.status === 'approved' && profile.visual_identity?.approval === 'approved' && outfit.approval === 'approved', `Wardrobe ${key} requires approved identity and outfit`);
         assert(variant.anchor_status === 'approved', `Wardrobe ${key} requires an approved garment anchor`);
-        assert(variant.anchor_semantic_review?.method === 'human' && variant.anchor_semantic_review?.approved === true && variant.anchor_semantic_review?.image_sha256 === variant.anchor_sha256, `Wardrobe ${key} requires image-specific garment review`);
+        assert(approvedGhostReview(variant), `Wardrobe ${key} requires image-specific garment review`);
         requireImageProvenance(baseline, `Character ${id} identity baseline`);
         requireImageProvenance(variant, `Wardrobe ${key} anchor`, 'anchor_');
         assert(matchesPrompt(baseline.source_prompt, baseline.source_prompt_sha256) && matchesPrompt(variant.anchor_source_prompt, variant.anchor_source_prompt_sha256), `Wardrobe ${key} prompt hash mismatch`);
