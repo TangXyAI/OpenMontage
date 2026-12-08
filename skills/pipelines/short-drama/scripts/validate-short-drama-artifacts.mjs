@@ -718,8 +718,11 @@ export async function resolveShotWardrobeBindings({ cut, characters, referenceAs
       identity_baseline_path: pack.baseline.path, anchor_path: pack.variant.anchor_path };
     assert(asset?.kind === "character" && asset.entity_id === id && asset.state === `${binding.outfit_id}/${binding.variant_id}/${binding.version}` && provenance &&
       Object.entries(expected).every(([key, value]) => provenance[key] === value), `Wardrobe catalog outfit mismatch for ${id}.`);
+    const sourceViews = pack.record.reference_layout === SHARED_WARDROBE_LAYOUT
+      ? resolveSharedWardrobeViews(pack.record, pack.variant) : pack.variant.views;
     const expectedViews = CHARACTER_VIEW_ROLES.map(role => {
-      const view = pack.variant.views.find(row => row.role === role);
+      const view = sourceViews.find(row => row.role === role);
+      assert(view, `Wardrobe catalog view missing ${role} for ${id}`);
       return { role, path: view.path };
     });
     assert(canonicalJson(asset.reference_images) === canonicalJson(expectedViews) && asset.path === expectedViews[0].path,

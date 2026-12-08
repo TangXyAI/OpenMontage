@@ -947,3 +947,18 @@ test('shared wardrobe request creates identity portraits without outfit binding'
   const request=await f.approvedRequest(item);request.variant=null;
   assert.equal((await wardrobe.validateWardrobeGenerationRequest(request)).edit_depth,1);
 });
+
+test('shared wardrobe shot resolves shared portraits in existing five-view order',async t=>{
+  const input=await sharedWardrobeFixture(t),record=input.referenceAssets.character_references[0];
+  const variant=record.outfits[0].variants[0];variant.catalog_asset_id='shared-daily';
+  const binding={character_id:'C01',outfit_id:'daily',variant_id:'base',version:1};
+  const views=[record.shared_portraits.portrait_front,record.shared_portraits.portrait_side,...variant.views].map(({role,path})=>({role,path}));
+  const meta={character_id:'C01',outfit_id:'daily',variant_id:'base',version:1,
+    ...Object.fromEntries(['identity_sha256','outfit_sha256','variant_sha256','visual_style_sha256','identity_baseline_sha256','anchor_sha256'].map(k=>[k,variant[k]])),
+    identity_baseline_path:record.identity_baseline.path,anchor_path:variant.anchor_path};
+  await mkdir(path.join(input.projectRoot,'artifacts'),{recursive:true});
+  await writeFile(path.join(input.projectRoot,'artifacts/narrative_assets.json'),JSON.stringify({assets:{'shared-daily':{kind:'character',entity_id:'C01',state:'daily/base/1',path:views[0].path,reference_images:views,metadata:{wardrobe:meta}}}}));
+  await saveApprovedWardrobeInputs(input);
+  const result=await wardrobe.resolveShotWardrobeBindings({...input,cut:{characters:['C01'],character_outfits:[binding]},strategy:'identity_refmod'});
+  assert.equal(result[0].catalog_asset_id,'shared-daily');
+});

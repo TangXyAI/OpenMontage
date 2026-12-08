@@ -31,6 +31,10 @@ node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs ref
 
 Stop on a validator error and send the affected reference or proposal back for review. Even when the command succeeds, check `stale_character_ids`, `stale_wardrobe_keys`, and `invalid_wardrobe_packs` against the approved identity selection and each cut's ordered bindings. A stale or incomplete required pack blocks RefMod extraction and H3 submission for the cuts using it. Send it back for new character image approval and catalog reconciliation in `reference_assets`. Exclude all character references from the `text_only` route.
 
+## Shared identity and ghost garments
+
+For `reference_layout="shared_identity_ghost_v1"`, register the exact approved outfit with `NarrativeAssets.put_wardrobe_asset(character_id, outfit_id, variant, baseline, description=..., reference_record=character_record)`. The catalog resolves five references in the established order: shared front portrait, shared side portrait, this outfit's front and side headless views, and this outfit's full back view. Shared portraits retain their real identity-baseline provenance; never assign the garment anchor as their source. Verify each source's current bytes, complete ancestry, image-specific ghost review and two-edit limit. If the selected downstream model cannot use these five references together, block and report; do not silently replace them or change model. Legacy wardrobe calls remain unchanged.
+
 ## Character Identity Bindings
 
 For a wardrobe-enabled cut, resolve the approved storyboard snapshot and exact `(character_id, outfit_id, variant_id, version)` bindings before linking assets and again before each H3 submission. Run:

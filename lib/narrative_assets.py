@@ -15,6 +15,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote
 
+from lib.shared_wardrobe import SHARED_LAYOUT, resolve_shared_wardrobe_views, validate_shared_wardrobe_lineage
+
 
 CHARACTER_REFERENCE_ROLES = (
     "portrait_front",
@@ -187,6 +189,7 @@ class NarrativeAssets:
     def put_wardrobe_asset(
         self, character_id: str, outfit_id: str, variant: Mapping[str, Any],
         baseline: Mapping[str, Any], *, description: str,
+        reference_record: Mapping[str, Any] | None = None,
     ) -> str:
         """Register one reviewed wardrobe version after checking its source bytes."""
         if not re.fullmatch(r"C[0-9]{2}", character_id) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", outfit_id):
@@ -220,7 +223,16 @@ class NarrativeAssets:
 
         baseline_path = checked_path(baseline.get("path"), baseline.get("sha256"))
         anchor_path = checked_path(variant.get("anchor_path"), variant.get("anchor_sha256"))
-        views = variant.get("views")
+        shared = isinstance(reference_record, Mapping) and reference_record.get("reference_layout") == SHARED_LAYOUT
+        if shared:
+            if reference_record.get("character_id") != character_id or reference_record.get("identity_baseline") != baseline:
+                raise ValueError("Shared wardrobe record identity differs")
+            groups = [group for group in reference_record.get("outfits", []) if group.get("outfit_id") == outfit_id]
+            matches = [item for group in groups for item in group.get("variants", []) if item == variant]
+            if len(groups) != 1 or len(matches) != 1:
+                raise ValueError("Shared wardrobe record variant differs")
+            validate_shared_wardrobe_lineage(self.root, reference_record, variant)
+        views = resolve_shared_wardrobe_views(reference_record, variant) if shared else variant.get("views")
         if not isinstance(views, list) or len(views) != len(CHARACTER_REFERENCE_ROLES):
             raise ValueError("Wardrobe pack requires five views")
         by_role = {view.get("role"): view for view in views if isinstance(view, Mapping)}
@@ -230,7 +242,7 @@ class NarrativeAssets:
         source_references = []
         for role in CHARACTER_REFERENCE_ROLES:
             view = by_role[role]
-            if view.get("source_anchor_sha256") != variant["anchor_sha256"]:
+            if not shared and view.get("source_anchor_sha256") != variant["anchor_sha256"]:
                 raise ValueError("Wardrobe view is bound to a different anchor")
             image_path = checked_path(view.get("path"), view.get("sha256"))
             references.append({"role": role, "path": image_path})

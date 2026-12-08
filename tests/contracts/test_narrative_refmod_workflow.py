@@ -489,3 +489,31 @@ def test_refmod_extraction_and_h3_menu_and_batch_use_the_same_comfy_target(
     assert all(client.capability == "video" for client in pilot["clients"])
     assert all(result.success for result in pilot["extraction_results"])
     assert pilot["clients"][1].workspace == pilot["workspace"]
+
+
+def test_shared_wardrobe_refmod_contract(tmp_path):
+    from tests.lib.test_narrative_assets import _shared_wardrobe_fixture
+    from lib.narrative_assets import NarrativeAssets
+
+    record, baseline, variants = _shared_wardrobe_fixture(tmp_path)
+    catalog = NarrativeAssets(tmp_path)
+    ids = {name: catalog.put_wardrobe_asset('C01', name, variant, baseline, description=name, reference_record=record)
+           for name, variant in variants.items()}
+    daily = catalog.data['assets'][ids['daily']]['reference_images']
+    formal = catalog.data['assets'][ids['formal']]['reference_images']
+    assert daily[:2] == formal[:2]
+    assert all(a['path'] != b['path'] for a, b in zip(daily[2:], formal[2:]))
+    catalog.register_shot('s01-sh01', 's01')
+    catalog.link_assets('s01-sh01', [ids['daily']])
+    catalog.record_refmod_usage('project_refmod', route_id='test', decision_id='d-1')
+    mod = tmp_path / 'assets/refmods/daily.safetensors'
+    mod.parent.mkdir(parents=True, exist_ok=True)
+    mod.write_bytes(b'refmod')
+    sources = [{'role': view['role'], 'path': view['path'], 'source_sha256': catalog._sha256(tmp_path / view['path'])} for view in daily]
+    catalog.register_refmod_asset(ids['daily'], project_id='film', project_path='assets/refmods/daily.safetensors',
+        loader_name='openmontage/film/daily', concept_type='identity', source_sha256=catalog.source_reference_digest(sources),
+        extractor={'tool':'comfyui_refmod','node':'MiniMaxH3RefModExtract','workflow_hash_sha256':'c'*64}, source_references=sources)
+    assert catalog.refmods_for_shot('s01-sh01')[0]['asset_id'] == ids['daily']
+    (tmp_path / daily[0]['path']).write_bytes(b'changed')
+    with pytest.raises(ValueError, match='stale RefMod'):
+        catalog.refmods_for_shot('s01-sh01')

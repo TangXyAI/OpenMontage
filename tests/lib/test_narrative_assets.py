@@ -553,3 +553,71 @@ def test_refmod_usage_is_exported_with_decision_link(tmp_path):
         "route_id": "minimax_h3_local",
         "decision_id": "d-004",
     }
+
+
+def _shared_wardrobe_fixture(root):
+    import hashlib
+    from lib.narrative_assets import CHARACTER_REFERENCE_ROLES
+    digest = hashlib.sha256(b'media').hexdigest()
+    prefix='assets/images/characters/C01/v1/'
+    names=['identity','portrait_front','portrait_side','daily-anchor','formal-anchor']
+    names += [f'{outfit}-{role}' for outfit in ('daily','formal') for role in CHARACTER_REFERENCE_ROLES[2:]]
+    _write_media(root, *(prefix+name+'.png' for name in names))
+    baseline={'status':'approved','path':prefix+'identity.png','sha256':digest,'lineage_node_id':'identity','identity_sha256':'a'*64,'visual_style_sha256':'c'*64}
+    portraits={role:{'role':role,'path':prefix+role+'.png','sha256':digest,'source_identity_baseline_sha256':digest,
+        'lineage_node_id':role,'status':'approved','approved':True} for role in CHARACTER_REFERENCE_ROLES[:2]}
+    nodes=[{'id':'identity','path':baseline['path'],'sha256':digest,'operation':'origin','inputs':[],
+            'origin_evidence':{'kind':'text_generation','source_tool':'test','prompt_sha256':'a'*64}}]
+    nodes += [{'id':role,'path':v['path'],'sha256':digest,'operation':'edit','inputs':[{'role':'edit_target','node_id':'identity'}]}
+              for role,v in portraits.items()]
+    variants={}
+    for outfit in ('daily','formal'):
+        anchor=prefix+outfit+'-anchor.png';anchor_id=outfit+'-anchor'
+        nodes.append({'id':anchor_id,'path':anchor,'sha256':digest,'operation':'edit','inputs':[{'role':'edit_target','node_id':'identity'}]})
+        views=[]
+        for role in CHARACTER_REFERENCE_ROLES[2:]:
+            name=f'{outfit}-{role}';file=prefix+name+'.png'
+            nodes.append({'id':name,'path':file,'sha256':digest,'operation':'edit','inputs':[{'role':'edit_target','node_id':'identity'},{'role':'garment_reference','node_id':anchor_id}]})
+            views.append({'role':role,'path':file,'sha256':digest,'source_anchor_sha256':digest,'source_identity_baseline_sha256':digest,'lineage_node_id':name,'status':'approved','approved':True})
+        variants[outfit]={'variant_id':'base','version':1,'status':'approved','approved':True,'anchor_status':'approved','anchor_path':anchor,'anchor_sha256':digest,
+            'anchor_lineage_node_id':anchor_id,'anchor_semantic_review':{'method':'human','approved':True,'image_sha256':digest},
+            'identity_baseline_sha256':digest,'identity_sha256':'a'*64,'outfit_sha256':'b'*64,'variant_sha256':'d'*64,'visual_style_sha256':'c'*64,'views':views}
+    return {'character_id':'C01','reference_layout':'shared_identity_ghost_v1','identity_baseline':baseline,'shared_portraits':portraits,'generation_lineage':{'nodes':nodes},
+            'outfits':[{'outfit_id':name,'variants':[variant]} for name,variant in variants.items()]},baseline,variants
+
+
+def test_shared_pack_resolves_five_views_in_order(tmp_path):
+    from lib.shared_wardrobe import resolve_shared_wardrobe_views
+    record,baseline,variants=_shared_wardrobe_fixture(tmp_path)
+    daily=resolve_shared_wardrobe_views(record,variants['daily']);formal=resolve_shared_wardrobe_views(record,variants['formal'])
+    assert [v['role'] for v in daily] == ['portrait_front','portrait_side','full_body_front_headless','full_body_side_headless','full_body_back_headed']
+    assert daily[0]['path']==formal[0]['path']
+    catalog=NarrativeAssets(tmp_path)
+    asset=catalog.put_wardrobe_asset('C01','daily',variants['daily'],baseline,description='常服',reference_record=record)
+    assert [v['path'] for v in catalog.data['assets'][asset]['reference_images']]==[v['path'] for v in daily]
+
+
+def test_shared_pack_rejects_changed_image(tmp_path):
+    record,baseline,variants=_shared_wardrobe_fixture(tmp_path);catalog=NarrativeAssets(tmp_path)
+    (tmp_path/record['shared_portraits']['portrait_front']['path']).write_bytes(b'changed')
+    with pytest.raises(ValueError,match='hash'):
+        catalog.put_wardrobe_asset('C01','daily',variants['daily'],baseline,description='常服',reference_record=record)
+
+
+def test_shared_stale_propagation_scopes_changes(tmp_path):
+    record,baseline,variants=_shared_wardrobe_fixture(tmp_path);catalog=NarrativeAssets(tmp_path)
+    (tmp_path/variants['daily']['anchor_path']).write_bytes(b'changed')
+    with pytest.raises(ValueError,match='hash'):
+        catalog.put_wardrobe_asset('C01','daily',variants['daily'],baseline,description='常服',reference_record=record)
+    assert catalog.put_wardrobe_asset('C01','formal',variants['formal'],baseline,description='礼服',reference_record=record)
+
+
+def test_legacy_pack_registration_unchanged(tmp_path):
+    test_wardrobe_catalog_distinguishes_outfits_and_checks_files(tmp_path)
+
+
+def test_shared_pack_rejects_mismatched_identity_digest(tmp_path):
+    record, baseline, variants = _shared_wardrobe_fixture(tmp_path)
+    baseline['identity_sha256'] = 'f'*64
+    with pytest.raises(ValueError, match='identity'):
+        NarrativeAssets(tmp_path).put_wardrobe_asset('C01','daily',variants['daily'],baseline,description='常服',reference_record=record)
