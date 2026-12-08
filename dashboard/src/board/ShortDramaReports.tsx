@@ -370,7 +370,10 @@ function WardrobeReferenceCards({item,name,project,character,style}:{item:Data;n
     const title=`${outfit?.label||group.outfit_id} · ${variant.variant_id==='base'?'基础造型':variant.variant_id} v${variant.version??'—'}`;
     const key=JSON.stringify([group.outfit_id,variant.variant_id,variant.version]);
     const baselineMismatch=variant.approved===true&&(baseline.status!=='approved'||!isSha256(variant.identity_baseline_sha256)||variant.identity_baseline_sha256!==baseline.sha256||freshness[key]===true);
-    const entry={...variant,character_id:item.character_id,stale:variant.stale===true||baselineMismatch,anchor_status:variant.anchor_status||'planned',...(!variant.anchor_status||variant.anchor_status==='planned'?{anchor_path:undefined}:{}),views:records(variant.views)};
+    const shared=item.reference_layout==='shared_identity_ghost_v1';
+    const anchorStale=variant.anchor_stale===true||(shared&&freshness[`__anchor__:${key}`]===true);
+    const views=records(variant.views).map(view=>shared?{...view,stale:view.stale===true||anchorStale||view.source_identity_baseline_sha256!==baseline.sha256||view.source_anchor_sha256!==variant.anchor_sha256}:view);
+    const entry={...variant,character_id:item.character_id,stale:variant.stale===true||baselineMismatch,anchor_stale:anchorStale,anchor_status:variant.anchor_status||'planned',...(!variant.anchor_status||variant.anchor_status==='planned'?{anchor_path:undefined}:{}),views};
     return {key,title,entry};
   }));
   const activeIndex=Math.max(0,variants.findIndex(variant=>variant.key===selected));
@@ -385,7 +388,7 @@ function WardrobeReferenceCards({item,name,project,character,style}:{item:Data;n
         const portrait=item.shared_portraits?.[role];
         const label=role==='portrait_front'?'共用正脸':'共用侧脸';
         const state=freshness[`__${role}__`]?'已过期':portrait?.status==='approved'&&portrait.approved===true?'已批准（来源待校验）':characterImageStatus(portrait?.status);
-        return <div key={role}><ReferenceViewPreview path={portrait?.path} project={project} role={label} characterId={item.character_id}/><small>{label} · {state}</small></div>;
+        return <div key={role}><ReferenceViewPreview path={portrait?.path} project={project} role={label} characterId={item.character_id}/><small>{label} · {state}</small>{portrait&&<ExpandableValue title={`查看${label}来源`} name={`${label}来源`} value={portrait} project={project}/>}</div>;
       })}</div>
     </section>}
     {variants.length>0&&<div className="wardrobe-variants">

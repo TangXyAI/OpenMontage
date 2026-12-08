@@ -24,10 +24,13 @@ function byRole(rows, roles, label) {
 export function resolveSharedWardrobeViews(record, variant) {
   const portraits = record?.shared_portraits;
   assert(portraits && typeof portraits === 'object' && !Array.isArray(portraits), 'Shared portraits are missing');
+  for (const role of SHARED_PORTRAIT_ROLES) assert(portraits[role]?.role === role, `Shared portrait key and role differ: ${role}`);
   const shared = byRole(SHARED_PORTRAIT_ROLES.map(role => portraits[role]), SHARED_PORTRAIT_ROLES, 'Shared portrait');
   const garment = byRole(variant?.views, GARMENT_VIEW_ROLES, 'Garment views');
   const resolved = [...shared, ...garment];
   assert(new Set(resolved.map(row => row.path)).size === resolved.length, 'Shared wardrobe contains duplicate view paths');
+  const hashes = resolved.map(row => row.sha256).filter(validHash);
+  assert(new Set(hashes).size === hashes.length, 'Shared wardrobe contains duplicate image hashes');
   return resolved;
 }
 
@@ -56,6 +59,7 @@ export function validateLineageGraph(nodes, requestedNodeId, options = {}) {
     let depth;
     if (node.operation === 'origin') {
       assert(node.inputs.length === 0, 'Lineage origin cannot have inputs');
+      assert(!nodes.some(other => other.id !== node.id && other.sha256 === node.sha256 && other.operation === 'edit'), 'Lineage origin conflicts with a known edited image');
       const e = node.origin_evidence;
       assert(e && ((e.kind === 'text_generation' && typeof e.source_tool === 'string' && e.source_tool && validHash(e.prompt_sha256)) ||
         (e.kind === 'supplied_original' && e.user_confirmed === true)), 'Lineage origin evidence is missing or unproven');

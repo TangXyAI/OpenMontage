@@ -939,7 +939,7 @@ test('共享身份与透明人服装展示并隔离过期状态', async ({page})
   const identity={face:desc('圆脸'),build:desc('瘦高'),hair:desc('短发'),parameters:{},approval:'approved',revision:1};
   const identityHash=hash({face:'圆脸',build:'瘦高',hair:'短发',parameters:{}}),styleHash=hash(style);
   const outfits=['daily','formal'].map(id=>({outfit_id:id,label:id==='daily'?'日常装':'礼服',top:id,bottom:'长裤',details:[],approval:'approved'}));
-  const image=(role:string)=>({role,path:`${anchorDir}/${role}.png`,sha256:digest,status:'approved',approved:true,source_identity_baseline_sha256:digest,visual_style_sha256:styleHash});
+  const image=(role:string)=>({role,path:`${anchorDir}/${role}.png`,sha256:digest,status:'approved',approved:true,source_identity_baseline_sha256:digest,visual_style_sha256:styleHash,provider:'shared-source-provider'});
   const variant=(id:string,stale:boolean)=>({variant_id:'base',version:1,status:'approved',approved:true,anchor_status:'approved',anchor_path:`${anchorDir}/${id}-anchor.png`,anchor_sha256:digest,anchor_semantic_review:{method:'human',approved:true,image_sha256:digest},identity_sha256:identityHash,identity_baseline_sha256:digest,outfit_sha256:stale?'b'.repeat(64):hash({top:id,bottom:'长裤',details:[],overrides:{}}),variant_sha256:hash({}),visual_style_sha256:styleHash,
     views:['full_body_front_headless','full_body_side_headless','full_body_back_headed'].map(role=>({...image(`${id}-${role}`),role,source_anchor_sha256:digest}))});
   const fixture=state('characters','short_drama_characters',{characters:[{id:'C01',name:'林夏',visual_identity:identity,outfits}]});
@@ -951,6 +951,9 @@ test('共享身份与透明人服装展示并隔离过期状态', async ({page})
   await expect(shared).toHaveCount(1);
   await expect(shared.locator('img[src*="portrait_front.png"]')).toHaveCount(1);
   await expect(shared.locator('img[src*="portrait_side.png"]')).toHaveCount(1);
+  await shared.getByText('查看共用正脸来源',{exact:true}).click();
+  await expect(shared.getByText('shared-source-provider',{exact:true})).toBeVisible();
+  await shared.getByText('查看共用正脸来源',{exact:true}).click();
   const tabs=detail.getByRole('tablist',{name:'林夏服装造型'});
   const daily=detail.getByRole('tabpanel');
   await expect(daily.locator('.reference-views > div')).toHaveCount(3);
@@ -961,10 +964,19 @@ test('共享身份与透明人服装展示并隔离过期状态', async ({page})
   await expect(formal.locator('img[src*="formal-anchor.png"]')).toHaveCount(1);
   await expect(formal.locator('.reference-views > div')).toHaveCount(3);
   await expect(formal.getByText('参考图组：已过期',{exact:true})).toBeVisible();
+  await expect(formal.getByText('锚点：已过期',{exact:true})).toBeVisible();
+  await expect(formal.locator('.reference-views > div').getByText('已过期',{exact:true})).toHaveCount(3);
+  await expect(shared.getByText(/共用正脸 · 已过期/)).toHaveCount(0);
   await expect(shared.locator('img[src*="portrait_front.png"]')).toHaveCount(1);
   identity.build=desc('高大');
   await page.unroute('**/api/project/fixture/state');
   await open(page,fixture);
   await expect(page.locator('.character-detail .shared-identity-portraits').getByText(/共用正脸 · 已过期/)).toBeVisible();
   await expect(page.locator('.character-detail').getByRole('tabpanel').getByText('参考图组：已过期',{exact:true})).toBeVisible();
+  identity.build=desc('瘦高');
+  fixture.stages[0].artifacts.short_drama_reference_assets.character_references[0].identity_baseline.stale=true;
+  await page.unroute('**/api/project/fixture/state');
+  await open(page,fixture);
+  await expect(page.locator('.character-detail .shared-identity-portraits').getByText(/共用正脸 · 已过期/)).toBeVisible();
+  await expect(page.locator('.character-detail').getByRole('tabpanel').getByText('锚点：已过期',{exact:true})).toBeVisible();
 });

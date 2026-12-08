@@ -20,13 +20,13 @@ export async function wardrobeFreshness(character:Data|undefined,reference:Data,
   const styleHash=style&&typeof style==='object'?await digest(style):null;
   const baseline=reference.identity_baseline||{};
   const result:Record<string,boolean>={};
-  if(baseline.status==='approved') result.__baseline__=identity.approval!=='approved'||baseline.identity_sha256!==identityHash||
+  if(baseline.status==='approved') result.__baseline__=baseline.stale===true||identity.approval!=='approved'||baseline.identity_sha256!==identityHash||
     (!!styleHash&&baseline.visual_style_sha256!==styleHash);
   const shared=reference.reference_layout==='shared_identity_ghost_v1';
   if(shared) {
     for(const role of ['portrait_front','portrait_side']) {
       const portrait=reference.shared_portraits?.[role];
-      if(portrait?.status==='approved') result[`__${role}__`]=identity.approval!=='approved'||baseline.status!=='approved'||
+      if(portrait?.status==='approved') result[`__${role}__`]=baseline.stale===true||identity.approval!=='approved'||baseline.status!=='approved'||
         baseline.identity_sha256!==identityHash||portrait.approved!==true||portrait.source_identity_baseline_sha256!==baseline.sha256||
         (!!styleHash&&(baseline.visual_style_sha256!==styleHash||portrait.visual_style_sha256!==styleHash))||portrait.stale===true;
     }
@@ -39,7 +39,7 @@ export async function wardrobeFreshness(character:Data|undefined,reference:Data,
       if(variant?.status!=='approved'||variant.approved!==true) continue;
       const key=JSON.stringify([group.outfit_id,variant.variant_id,variant.version]);
       const variantHash=await digest(variant.visual_overrides??{});
-      result[key]=identity.approval!=='approved'||outfit.approval!=='approved'||baseline.status!=='approved'||
+      result[key]=baseline.stale===true||identity.approval!=='approved'||outfit.approval!=='approved'||baseline.status!=='approved'||
         baseline.identity_sha256!==identityHash||variant.identity_sha256!==identityHash||variant.outfit_sha256!==outfitHash||
         variant.variant_sha256!==variantHash||variant.identity_baseline_sha256!==baseline.sha256||
         (!!styleHash&&(baseline.visual_style_sha256!==styleHash||variant.visual_style_sha256!==styleHash));
@@ -48,8 +48,11 @@ export async function wardrobeFreshness(character:Data|undefined,reference:Data,
         const portraits=roles.map(role=>reference.shared_portraits?.[role]);
         const views=Array.isArray(variant.views)?variant.views:[];
         const review=variant.anchor_semantic_review;
-        result[key]=result[key]||portraits.some((portrait,index)=>!portrait||portrait.status!=='approved'||portrait.approved!==true||result[`__${roles[index]}__`]===true)||
-          !review||review.approved!==true||review.image_sha256!==variant.anchor_sha256||
+        const reviewValid=review?.approved===true&&review.image_sha256===variant.anchor_sha256&&
+          (review.method==='human'||(review.method==='llm'&&typeof review.model==='string'&&review.model.trim().length>0));
+        const anchorStale=result[key]||!reviewValid||variant.anchor_stale===true;
+        result[`__anchor__:${key}`]=anchorStale;
+        result[key]=anchorStale||portraits.some((portrait,index)=>!portrait||portrait.status!=='approved'||portrait.approved!==true||result[`__${roles[index]}__`]===true)||
           views.length!==3||views.some((view:Data)=>view.status!=='approved'||view.approved!==true||view.source_identity_baseline_sha256!==baseline.sha256||view.source_anchor_sha256!==variant.anchor_sha256||view.stale===true);
       }
     }

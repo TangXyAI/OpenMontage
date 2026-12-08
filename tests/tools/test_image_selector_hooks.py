@@ -216,3 +216,25 @@ def test_shared_wardrobe_blocks_single_input_provider(selector):
                           'image_path':'identity.png','image_paths':['garment.png']})
     assert not result.success
     assert tool.last_inputs is None
+
+
+@pytest.mark.parametrize('api_family', ['generation', 'omni'])
+def test_shared_wardrobe_blocks_unverified_kling_route(selector, api_family):
+    from tools.graphics.kling_official_image import KlingOfficialImage
+    tool=KlingOfficialImage()
+    sel=selector(tool)
+    request={'prompt':'x','preferred_tool':tool.name,'generation_mode':'edit','api_family':api_family,
+             'image_path':'identity.png','image_paths':['garment.png'],'require_ordered_image_inputs':True}
+    assert sel._filter_candidates(request,[tool]) == []
+
+
+def test_shared_wardrobe_allows_vouched_ordered_provider(selector):
+    tool = _PlainTool('verified', schema_keys=('prompt','image_path','image_paths','generation_mode'))
+    tool.supports_ordered_image_inputs = lambda inputs: True
+    sel = selector(tool)
+    result = sel.execute({'prompt':'x','preferred_tool':'verified','generation_mode':'edit',
+                          'image_path':'identity.png','image_paths':['garment.png'],'require_ordered_image_inputs':True})
+    assert result.success
+    assert tool.last_inputs['image_path'] == 'identity.png'
+    assert tool.last_inputs['image_paths'] == ['garment.png']
+    assert 'require_ordered_image_inputs' not in tool.last_inputs

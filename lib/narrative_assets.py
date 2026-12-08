@@ -249,6 +249,8 @@ class NarrativeAssets:
             source_references.append({"role": role, "path": image_path, "source_sha256": view["sha256"]})
         if len({baseline_path, anchor_path, *(item["path"] for item in references)}) != 7:
             raise ValueError("Wardrobe baseline, anchor and views require distinct images")
+        if shared and len({baseline["sha256"], variant["anchor_sha256"], *(item["source_sha256"] for item in source_references)}) != 7:
+            raise ValueError("Shared wardrobe requires distinct image hashes")
         wardrobe = {"character_id": character_id, "outfit_id": outfit_id, "variant_id": variant_id, "version": version,
                     **{key: variant[key] for key in ("identity_sha256", "outfit_sha256", "variant_sha256", "visual_style_sha256", "identity_baseline_sha256", "anchor_sha256")},
                     "identity_baseline_path": baseline_path, "anchor_path": anchor_path}

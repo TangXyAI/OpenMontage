@@ -59,3 +59,22 @@ test('shared wardrobe rejects changed bytes, duplicate paths and input roles',()
   const bad=structuredClone(f.nodes);bad[4].inputs[1].role='edit_target';
   assert.throws(()=>validateLineageGraph(bad,'body-view',f.options),/role|target/i);
 });
+
+test('shared wardrobe rejects portraits whose dictionary keys and roles are swapped',()=>{
+  const f=sharedIdentityFixture();
+  [f.record.shared_portraits.portrait_front,f.record.shared_portraits.portrait_side]=[f.record.shared_portraits.portrait_side,f.record.shared_portraits.portrait_front];
+  assert.throws(()=>resolveSharedWardrobeViews(f.record,f.daily),/portrait|role/i);
+});
+
+test('shared wardrobe refuses to reset a known edited image to origin',()=>{
+  const f=sharedIdentityFixture(), known=f.nodes.find(node=>node.id==='garment');
+  const copy={...structuredClone(known),id:'disguised',path:'copy.png',operation:'origin',inputs:[],origin_evidence:{kind:'text_generation',source_tool:'fake',prompt_sha256:hash('fake')}};
+  assert.throws(()=>validateLineageGraph([...f.nodes,copy],'disguised',{readBytes:p=>p==='copy.png'?Buffer.from('garment'):f.options.readBytes(p)}),/origin|edit/i);
+});
+
+test('shared wardrobe rejects duplicate image bytes inside one pack',()=>{
+  const f=sharedIdentityFixture();
+  f.record.shared_portraits.portrait_front.sha256='a'.repeat(64);
+  f.record.shared_portraits.portrait_side.sha256='a'.repeat(64);
+  assert.throws(()=>resolveSharedWardrobeViews(f.record,f.daily),/duplicate|hash/i);
+});

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -891,7 +891,9 @@ test('shared wardrobe validates shared portraits and isolates outfit changes',as
 test('shared wardrobe rejects shared layout missing portrait',async t=>{
   const input=await sharedWardrobeFixture(t);
   delete input.referenceAssets.character_references[0].shared_portraits.portrait_side;
-  await assert.rejects(validateReferenceAssets(input),/portrait/i);
+  const result=await validateReferenceAssets(input);
+  assert.equal(result.approved_wardrobe_packs.length,0);
+  assert.match(result.invalid_wardrobe_packs[0].detail,/portrait/i);
 });
 
 async function sharedRequestFixture(t) {
@@ -961,4 +963,89 @@ test('shared wardrobe shot resolves shared portraits in existing five-view order
   await saveApprovedWardrobeInputs(input);
   const result=await wardrobe.resolveShotWardrobeBindings({...input,cut:{characters:['C01'],character_outfits:[binding]},strategy:'identity_refmod'});
   assert.equal(result[0].catalog_asset_id,'shared-daily');
+});
+
+test('shared wardrobe request CLI accepts identity-level portrait without outfit',async t=>{
+  const f=await sharedRequestFixture(t);
+  const {outfit_id,variant_id,version,outfit_sha256,variant_sha256,anchor_sha256,...common}=f.item;
+  const item={...common,stage:'shared_portrait',role:'portrait_front',inputs:[f.item.inputs[0]]};
+  await f.approvedRequest(item);
+  const files={characters:f.input.characters,'reference-assets':f.input.referenceAssets,request:item};
+  for(const [name,value] of Object.entries(files))await writeFile(path.join(f.input.projectRoot,`artifacts/${name}.json`),JSON.stringify(value));
+  const args=[validateScript,'wardrobe-generation','--project-root',f.input.projectRoot,'--checkpoint',path.join(f.input.projectRoot,'checkpoint_reference_assets.json')];
+  for(const name of Object.keys(files))args.push(`--${name}`,path.join(f.input.projectRoot,`artifacts/${name}.json`));
+  const {stdout}=await run(process.execPath,args);assert.equal(JSON.parse(stdout).edit_depth,1);
+});
+
+test('shared wardrobe request rejects ghost derived from a different identity',async t=>{
+  const f=await sharedRequestFixture(t),nodes=f.record.generation_lineage.nodes,root=f.input.projectRoot;
+  const file='assets/images/characters/C01/v1/other.png';await writeFile(path.join(root,file),'other');
+  nodes.push({id:'other',path:file,sha256:hash('other'),operation:'origin',inputs:[],origin_evidence:{kind:'text_generation',source_tool:'test',prompt_sha256:hash('prompt')}});
+  nodes.find(node=>node.id===f.variant.anchor_lineage_node_id).inputs=[{role:'edit_target',node_id:'other'}];
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest()),/garment.*source|anchor.*source/i);
+});
+
+test('shared wardrobe explicitly stale portrait invalidates packs without affecting other characters',async t=>{
+  const input=await sharedWardrobeFixture(t),row=input.referenceAssets.character_references[0];
+  row.shared_portraits.portrait_front.stale=true;
+  const result=await validateReferenceAssets(input);
+  assert.equal(result.approved_wardrobe_packs.length,0);
+  assert.deepEqual(result.stale_wardrobe_keys,['C01/daily/base/1','C01/formal/base/1']);
+});
+
+test('shared wardrobe request rejects explicitly stale baseline or anchor',async t=>{
+  const f=await sharedRequestFixture(t);
+  f.baseline.stale=true;
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest()),/stale/i);
+  f.baseline.stale=false;f.variant.anchor_stale=true;
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest()),/stale/i);
+});
+
+test('shared wardrobe reports a corrupt pending image without discarding other outfit',async t=>{
+  const input=await sharedWardrobeFixture(t),row=input.referenceAssets.character_references[0],daily=row.outfits[0].variants[0];
+  daily.status='planned';daily.approved=false;await writeFile(path.join(input.projectRoot,daily.views[0].path),'changed');
+  const result=await validateReferenceAssets(input);
+  assert.equal(result.approved_wardrobe_packs.length,1);
+  assert.deepEqual(result.stale_wardrobe_keys,['C01/daily/base/1']);
+  assert.match(result.invalid_wardrobe_packs[0].detail,/hash/i);
+});
+
+test('shared wardrobe reports a missing view only for its outfit',async t=>{
+  const input=await sharedWardrobeFixture(t),row=input.referenceAssets.character_references[0];
+  row.outfits[0].variants[0].views.pop();
+  const result=await validateReferenceAssets(input);
+  assert.equal(result.approved_wardrobe_packs.length,1);
+  assert.deepEqual(result.stale_wardrobe_keys,['C01/daily/base/1']);
+  assert.match(result.invalid_wardrobe_packs[0].detail,/views/i);
+});
+
+test('shared wardrobe rejects identical bytes reused as an approved view',async t=>{
+  const input=await sharedWardrobeFixture(t),row=input.referenceAssets.character_references[0],v=row.outfits[0].variants[0];
+  const first=row.shared_portraits.portrait_front,second=row.shared_portraits.portrait_side;
+  const bytes=await readFile(path.join(input.projectRoot,first.path));await writeFile(path.join(input.projectRoot,second.path),bytes);
+  second.sha256=first.sha256;row.generation_lineage.nodes.find(n=>n.id===second.lineage_node_id).sha256=first.sha256;
+  const result=await validateReferenceAssets(input);assert.equal(result.approved_wardrobe_packs.length,0);assert.match(result.invalid_wardrobe_packs[0].detail,/duplicate|hash/i);
+});
+
+test('shared wardrobe rejects garment anchor reusing portrait bytes',async t=>{
+  const input=await sharedWardrobeFixture(t),row=input.referenceAssets.character_references[0],v=row.outfits[0].variants[0],portrait=row.shared_portraits.portrait_front;
+  await writeFile(path.join(input.projectRoot,v.anchor_path),await readFile(path.join(input.projectRoot,portrait.path)));
+  v.anchor_sha256=portrait.sha256;v.anchor_semantic_review.image_sha256=portrait.sha256;
+  row.generation_lineage.nodes.find(n=>n.id===v.anchor_lineage_node_id).sha256=portrait.sha256;
+  for(const view of v.views)view.source_anchor_sha256=portrait.sha256;
+  const result=await validateReferenceAssets(input);assert.deepEqual(result.stale_wardrobe_keys,['C01/daily/base/1']);assert.match(result.invalid_wardrobe_packs[0].detail,/duplicate|distinct/i);
+});
+
+test('shared wardrobe request blocks selector without enforced ordered input contract',async t=>{
+  const f=await sharedRequestFixture(t);
+  const item={...f.item,source_tool:'image_selector',execution_tool:'image_selector',preferred_tool:'kling_official_image',require_ordered_image_inputs:false};
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest(item)),/ordered.*input/i);
+});
+
+test('shared wardrobe reports corrupt identity even before any outfit variant exists',async t=>{
+  const input=await sharedWardrobeFixture(t),row=input.referenceAssets.character_references[0];
+  row.outfits=[];await writeFile(path.join(input.projectRoot,row.identity_baseline.path),'changed');
+  const result=await validateReferenceAssets(input);
+  assert.deepEqual(result.stale_wardrobe_keys,['C01/__identity__']);
+  assert.match(result.invalid_wardrobe_packs[0].detail,/hash/i);
 });

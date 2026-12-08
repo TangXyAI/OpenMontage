@@ -127,9 +127,9 @@ def shared_inventory():
     prov = _provenance()
     row['reference_layout'] = 'shared_identity_ghost_v1'
     row['identity_baseline'] = {'status': 'approved', 'path': 'assets/images/characters/C01/v1/identity.png',
-        'sha256': 'a'*64, 'identity_sha256': 'b'*64, **prov}
+        'sha256': 'a'*64, 'identity_sha256': 'b'*64, 'lineage_node_id':'base', **prov}
     row['shared_portraits'] = {role: {'role': role, 'path': f'assets/images/characters/C01/v1/{role}.png',
-        'sha256': 'c'*64, 'lineage_node_id': role, 'status': 'approved', 'approved': True, **prov}
+        'sha256': 'c'*64, 'lineage_node_id': role, 'source_identity_baseline_sha256':'a'*64, 'status': 'approved', 'approved': True, **prov}
         for role in ('portrait_front','portrait_side')}
     row['generation_lineage'] = {'nodes': [{'id':'base','path':'assets/images/characters/C01/v1/identity.png',
         'sha256':'a'*64,'operation':'origin','inputs':[],
@@ -137,7 +137,7 @@ def shared_inventory():
     variant = row['outfits'][0]['variants'][0]
     variant.update(status='approved', approved=True, identity_sha256='b'*64, outfit_sha256='c'*64,
         variant_sha256='d'*64, identity_baseline_sha256='a'*64, visual_style_sha256=prov['visual_style_sha256'],
-        anchor_status='approved', anchor_path='assets/images/characters/C01/v1/anchor.png', anchor_sha256='e'*64,
+        anchor_status='approved', anchor_path='assets/images/characters/C01/v1/anchor.png', anchor_sha256='e'*64, anchor_lineage_node_id='anchor', anchor_semantic_review={'method':'human','approved':True,'image_sha256':'e'*64},
         **{f'anchor_{key}': value for key, value in prov.items()},
         views=[{'role':role, 'path':f'assets/images/characters/C01/v1/{role}.png', 'sha256':'f'*64,
             'lineage_node_id':role, 'source_anchor_sha256':'e'*64, 'source_identity_baseline_sha256':'a'*64,
@@ -167,5 +167,31 @@ def test_shared_layout_allows_generated_images_pending_review():
     variant['views'][0].update(status='generated', approved=False)
     validate_artifact('short_drama_reference_assets', data)
     variant.update(status='approved', approved=True)
+    with pytest.raises(jsonschema.ValidationError):
+        validate_artifact('short_drama_reference_assets', data)
+
+
+@pytest.mark.parametrize('field', ['anchor_lineage_node_id', 'anchor_semantic_review'])
+def test_shared_approved_pack_requires_review_and_anchor_lineage(field):
+    data=shared_inventory()
+    del data['character_references'][0]['outfits'][0]['variants'][0][field]
+    with pytest.raises(jsonschema.ValidationError):
+        validate_artifact('short_drama_reference_assets', data)
+
+
+def test_shared_approved_pack_requires_baseline_lineage_and_portrait_source():
+    data=shared_inventory()
+    del data['character_references'][0]['identity_baseline']['lineage_node_id']
+    with pytest.raises(jsonschema.ValidationError):
+        validate_artifact('short_drama_reference_assets', data)
+    data=shared_inventory()
+    del data['character_references'][0]['shared_portraits']['portrait_front']['source_identity_baseline_sha256']
+    with pytest.raises(jsonschema.ValidationError):
+        validate_artifact('short_drama_reference_assets', data)
+
+
+def test_shared_portrait_keys_must_match_roles():
+    data=shared_inventory();portraits=data['character_references'][0]['shared_portraits']
+    portraits['portrait_front'],portraits['portrait_side']=portraits['portrait_side'],portraits['portrait_front']
     with pytest.raises(jsonschema.ValidationError):
         validate_artifact('short_drama_reference_assets', data)

@@ -31,6 +31,9 @@ def resolve_shared_wardrobe_views(record: Mapping[str, Any], variant: Mapping[st
         result.append(dict(matches[0]))
     if len({v['path'] for v in result}) != 5:
         raise ValueError('Shared wardrobe requires five distinct image paths')
+    hashes = [view.get('sha256') for view in result]
+    if None in hashes or len(set(hashes)) != 5:
+        raise ValueError('Shared wardrobe contains duplicate or missing image hashes')
     return result
 
 
@@ -77,6 +80,8 @@ def validate_shared_wardrobe_lineage(root: Path, record: Mapping[str, Any], vari
             evidence = node.get('origin_evidence', {})
             valid_generated = evidence.get('kind') == 'text_generation' and bool(evidence.get('source_tool')) and bool(re.fullmatch(r'[a-f0-9]{64}', str(evidence.get('prompt_sha256', ''))))
             valid_supplied = evidence.get('kind') == 'supplied_original' and evidence.get('user_confirmed') is True
+            if any(other.get('id') != node_id and other.get('operation') == 'edit' and other.get('sha256') == node.get('sha256') for other in nodes.values()):
+                raise ValueError('Lineage origin conflicts with a known edited image')
             if inputs or not (valid_generated or valid_supplied):
                 raise ValueError('Unproven lineage origin')
             depth = 0
@@ -106,12 +111,20 @@ def validate_shared_wardrobe_lineage(root: Path, record: Mapping[str, Any], vari
             raise ValueError('Image lineage binding differs')
         walk(node_id)
         return node
+    if baseline.get('stale') or variant.get('stale') or variant.get('anchor_stale'):
+        raise ValueError('Shared wardrobe identity or anchor is stale')
     if baseline.get('status') != 'approved' or baseline.get('identity_sha256') != variant.get('identity_sha256'):
         raise ValueError('Shared wardrobe identity digest differs')
     if baseline.get('visual_style_sha256') != variant.get('visual_style_sha256'):
         raise ValueError('Shared wardrobe visual style differs')
     base_id = baseline.get('lineage_node_id')
-    check(baseline, base_id)
+    base_node = check(baseline, base_id)
+    if base_node.get('operation') == 'origin':
+        evidence = base_node.get('origin_evidence', {})
+        if any(baseline.get(key) for key in ('source_image_path', 'source_anchor_sha256', 'source_baseline_sha256')):
+            raise ValueError('Edited identity cannot be an origin')
+        if evidence.get('kind') == 'text_generation' and (evidence.get('source_tool') != baseline.get('source_tool') or evidence.get('prompt_sha256') != baseline.get('source_prompt_sha256')):
+            raise ValueError('Identity origin provenance differs')
     anchor_id = variant.get('anchor_lineage_node_id')
     anchor = {'path':variant.get('anchor_path'), 'sha256':variant.get('anchor_sha256')}
     anchor_node = check(anchor, anchor_id)
@@ -122,6 +135,8 @@ def validate_shared_wardrobe_lineage(root: Path, record: Mapping[str, Any], vari
             (review.get('method') == 'human' or (review.get('method') == 'llm' and review.get('model')))):
         raise ValueError('Garment image review is missing')
     for view in resolve_shared_wardrobe_views(record, variant):
+        if view.get('stale') is True:
+            raise ValueError('Shared wardrobe view is stale')
         if view.get('status') != 'approved' or view.get('approved') is not True:
             raise ValueError('Shared wardrobe view is not approved')
         if view.get('source_identity_baseline_sha256') != baseline.get('sha256'):

@@ -124,6 +124,10 @@ class ImageSelector(BaseTool):
                 "type": "string",
                 "description": "Single local source image path for edit-capable providers.",
             },
+            "require_ordered_image_inputs": {
+                "type": "boolean",
+                "description": "Require a provider-verified identity-first ordered two-image edit.",
+            },
             "image_urls": {
                 "type": "array",
                 "items": {"type": "string"},
@@ -326,6 +330,7 @@ class ImageSelector(BaseTool):
         adapted.pop("allowed_providers", None)
         adapted.pop("preferred_tool", None)
         adapted.pop("hosting_provider", None)
+        adapted.pop("require_ordered_image_inputs", None)
 
         # Pass through generation params only to tools that accept them.
         if hasattr(tool, "input_schema"):
@@ -475,6 +480,17 @@ class ImageSelector(BaseTool):
         from tools.provider_routing import filter_explicit_route
 
         candidates = filter_explicit_route(inputs, candidates)
+        if inputs.get("require_ordered_image_inputs"):
+            if (not inputs.get("preferred_tool") or not inputs.get("image_path") or
+                    len(inputs.get("image_paths") or []) != 1 or inputs.get("image_url") or
+                    inputs.get("image_urls") or inputs.get("image_list") or inputs.get("images")):
+                return []
+            verified = []
+            for tool in candidates:
+                capability = getattr(tool, "supports_ordered_image_inputs", None)
+                if callable(capability) and capability(inputs) is True:
+                    verified.append(tool)
+            candidates = verified
         exact_model = inputs.get("model")
         if exact_model:
             model_matches = [
