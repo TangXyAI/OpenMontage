@@ -118,3 +118,54 @@ def test_late_wardrobe_reopens_reference_gate_without_replacing_storyboard(tmp_p
     resumed=write_checkpoint(tmp_path,"wardrobe","assets","awaiting_human",{"asset_manifest":sample_artifact("asset_manifest")},pipeline_type="short-drama")
     assert json.loads(resumed.read_text())["status"]=="awaiting_human"
     assert (project/"checkpoint_storyboard.json").read_bytes()==before
+
+
+def shared_inventory():
+    from tests.contracts.test_short_drama_reference_assets import _provenance
+    data = inventory()
+    row = data['character_references'][0]
+    prov = _provenance()
+    row['reference_layout'] = 'shared_identity_ghost_v1'
+    row['identity_baseline'] = {'status': 'approved', 'path': 'assets/images/characters/C01/v1/identity.png',
+        'sha256': 'a'*64, 'identity_sha256': 'b'*64, **prov}
+    row['shared_portraits'] = {role: {'role': role, 'path': f'assets/images/characters/C01/v1/{role}.png',
+        'sha256': 'c'*64, 'lineage_node_id': role, 'status': 'approved', 'approved': True, **prov}
+        for role in ('portrait_front','portrait_side')}
+    row['generation_lineage'] = {'nodes': [{'id':'base','path':'assets/images/characters/C01/v1/identity.png',
+        'sha256':'a'*64,'operation':'origin','inputs':[],
+        'origin_evidence':{'kind':'text_generation','source_tool':'image_selector','prompt_sha256':'f'*64}}]}
+    variant = row['outfits'][0]['variants'][0]
+    variant.update(status='approved', approved=True, identity_sha256='b'*64, outfit_sha256='c'*64,
+        variant_sha256='d'*64, identity_baseline_sha256='a'*64, visual_style_sha256=prov['visual_style_sha256'],
+        anchor_status='approved', anchor_path='assets/images/characters/C01/v1/anchor.png', anchor_sha256='e'*64,
+        **{f'anchor_{key}': value for key, value in prov.items()},
+        views=[{'role':role, 'path':f'assets/images/characters/C01/v1/{role}.png', 'sha256':'f'*64,
+            'lineage_node_id':role, 'source_anchor_sha256':'e'*64, 'source_identity_baseline_sha256':'a'*64,
+            'status':'approved', 'approved':True, **prov}
+            for role in ('full_body_front_headless','full_body_side_headless','full_body_back_headed')])
+    return data
+
+
+def test_shared_layout_approved_pack_requires_two_shared_portraits():
+    data = shared_inventory()
+    validate_artifact('short_drama_reference_assets', data)
+    del data['character_references'][0]['shared_portraits']['portrait_side']
+    with pytest.raises(jsonschema.ValidationError):
+        validate_artifact('short_drama_reference_assets', data)
+
+
+def test_accepts_legacy_wardrobe_without_migration():
+    validate_artifact('short_drama_reference_assets', inventory())
+
+
+def test_shared_layout_allows_generated_images_pending_review():
+    data = shared_inventory()
+    row = data['character_references'][0]
+    row['shared_portraits']['portrait_front'].update(status='generated', approved=False)
+    variant = row['outfits'][0]['variants'][0]
+    variant.update(status='planned', approved=False)
+    variant['views'][0].update(status='generated', approved=False)
+    validate_artifact('short_drama_reference_assets', data)
+    variant.update(status='approved', approved=True)
+    with pytest.raises(jsonschema.ValidationError):
+        validate_artifact('short_drama_reference_assets', data)

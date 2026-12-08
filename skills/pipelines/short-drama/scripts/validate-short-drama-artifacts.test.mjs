@@ -841,3 +841,55 @@ test("reference-assets command validates the supplied artifact files", async (t)
   const { stdout } = await run(process.execPath, args);
   assert.deepEqual(JSON.parse(stdout), { scene_count: 1, approved_character_count: 1, stale_character_ids: [] });
 });
+
+async function sharedWardrobeFixture(t) {
+  const input = await wardrobeFixture(t);
+  const row = input.referenceAssets.character_references[0];
+  row.reference_layout = 'shared_identity_ghost_v1';
+  const base = row.identity_baseline;
+  base.lineage_node_id = 'base';
+  const nodes = [{id:'base',path:base.path,sha256:base.sha256,operation:'origin',inputs:[],
+    origin_evidence:{kind:'text_generation',source_tool:base.source_tool,prompt_sha256:base.source_prompt_sha256}}];
+  const first = row.outfits[0].variants[0];
+  row.shared_portraits = Object.fromEntries(first.views.slice(0,2).map(view=>{
+    const {source_anchor_sha256:_,...portrait}=view;
+    const id=`shared-${view.role}`;
+    nodes.push({id,path:view.path,sha256:view.sha256,operation:'edit',inputs:[{role:'edit_target',node_id:'base'}]});
+    return [view.role,{...portrait,lineage_node_id:id,source_identity_baseline_sha256:base.sha256,status:'approved',approved:true}];
+  }));
+  for(const group of row.outfits){
+    const variant=group.variants[0];const id=`anchor-${group.outfit_id}`;
+    variant.anchor_lineage_node_id=id;
+    variant.anchor_semantic_review={method:'human',approved:true,image_sha256:variant.anchor_sha256};
+    nodes.push({id,path:variant.anchor_path,sha256:variant.anchor_sha256,operation:'edit',inputs:[{role:'edit_target',node_id:'base'}]});
+    variant.views=variant.views.slice(2).map(view=>{
+      const vid=`${group.outfit_id}-${view.role}`;
+      nodes.push({id:vid,path:view.path,sha256:view.sha256,operation:'edit',inputs:[{role:'edit_target',node_id:'base'},{role:'garment_reference',node_id:id}]});
+      return {...view,lineage_node_id:vid,source_identity_baseline_sha256:base.sha256,status:'approved',approved:true};
+    });
+  }
+  row.generation_lineage={nodes};
+  await saveApprovedWardrobeInputs(input);
+  return input;
+}
+
+test('shared wardrobe accepts legacy wardrobe without migration',async t=>{
+  const input=await wardrobeFixture(t);
+  assert.equal((await validateReferenceAssets(input)).approved_wardrobe_packs.length,2);
+});
+
+test('shared wardrobe validates shared portraits and isolates outfit changes',async t=>{
+  const input=await sharedWardrobeFixture(t);
+  const result=await validateReferenceAssets(input);
+  assert.equal(result.approved_wardrobe_packs.length,2);
+  input.characters.characters[0].outfits[0].top='different';
+  const changed=await validateReferenceAssets(input);
+  assert.deepEqual(changed.stale_wardrobe_keys,['C01/daily/base/1']);
+  assert.equal(changed.approved_wardrobe_packs.length,1);
+});
+
+test('shared wardrobe rejects shared layout missing portrait',async t=>{
+  const input=await sharedWardrobeFixture(t);
+  delete input.referenceAssets.character_references[0].shared_portraits.portrait_side;
+  await assert.rejects(validateReferenceAssets(input),/portrait/i);
+});

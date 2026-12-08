@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { renderHtml } from "../../../short-drama/upstream/novel-staging/scripts/novel-staging.mjs";
 import { EARLY_PACK_DIGESTS, hasEarlyProvenance, IMAGE_PROVENANCE, isSha256 } from "./character-reference-provenance.mjs";
 import { semanticVerdict } from "../../../short-drama/upstream/semantic-review.mjs";
+import { SHARED_WARDROBE_LAYOUT, resolveSharedWardrobeViews, validateLineageGraph } from "./shared-wardrobe.mjs";
 
 function fail(message) { throw new Error(message); }
 function assert(condition, message) { if (!condition) fail(message); }
@@ -324,7 +325,83 @@ async function resolveCharacterImages(projectRoot, record, views, directory) {
   return images;
 }
 
+async function validateSharedWardrobeRecord(projectRoot, record, profile, styleHash, inventoryStyleHash, selectedKeys) {
+  const id = record.character_id;
+  const directory = `assets/images/characters/${id}`;
+  const baseline = record.identity_baseline;
+  const nodes = record.generation_lineage?.nodes;
+  assert(profile && baseline && Array.isArray(nodes), `Character ${id} shared identity lineage is missing`);
+  const nodesById = new Map(nodes.map(node => [node.id, node]));
+  const cache = new Map();
+  async function loadAncestry(nodeId, visited = new Set()) {
+    if (visited.has(nodeId)) return;
+    visited.add(nodeId);
+    const node = nodesById.get(nodeId);
+    assert(node, `Lineage input node missing: ${nodeId}`);
+    const file = await requireFile(projectRoot, node.path, `Lineage ${nodeId}`, directory);
+    cache.set(node.path, await readFile(file));
+    for (const input of node.inputs || []) await loadAncestry(input.node_id, visited);
+  }
+  async function checkNode(image, nodeId, label) {
+    const node = nodesById.get(nodeId);
+    assert(node && node.path === image.path && node.sha256 === image.sha256, `${label} lineage binding differs from image`);
+    await loadAncestry(nodeId);
+    return validateLineageGraph(nodes, nodeId, {readBytes: file => cache.get(file)});
+  }
+  const approved = [], stale = [], errors = [];
+  const profileOutfits = new Map((profile.outfits || []).map(outfit => [outfit.outfit_id, outfit]));
+  const seen = new Set();
+  for (const group of record.outfits || []) {
+    assert(isWardrobeId(group.outfit_id) && !seen.has(group.outfit_id), `Character ${id} has duplicate or invalid outfit`);
+    seen.add(group.outfit_id);
+    const outfit = profileOutfits.get(group.outfit_id);
+    assert(outfit, `Character ${id} outfit ${group.outfit_id} is missing from the character bible`);
+    const variants = new Set();
+    for (const variant of group.variants || []) {
+      const key = `${id}/${group.outfit_id}/${variant.variant_id}/${variant.version}`;
+      assert(isWardrobeId(variant.variant_id) && Number.isInteger(variant.version) && variant.version > 0 && !variants.has(key), `Wardrobe ${key} has duplicate or invalid variant`);
+      variants.add(key);
+      if (selectedKeys && !selectedKeys.has(key)) continue;
+      assert(ANCHOR_STATUSES.includes(variant.status) && typeof variant.approved === 'boolean' && (variant.status === 'approved') === variant.approved, `Wardrobe ${key} has inconsistent approval`);
+      if (!isApproved(variant)) continue;
+      // Missing or duplicate roles are contract violations, not merely stale versions.
+      const views = resolveSharedWardrobeViews(record, variant);
+      try {
+        assert(baseline.status === 'approved' && profile.visual_identity?.approval === 'approved' && outfit.approval === 'approved', `Wardrobe ${key} requires approved identity and outfit`);
+        assert(variant.anchor_status === 'approved', `Wardrobe ${key} requires an approved garment anchor`);
+        assert(variant.anchor_semantic_review?.method === 'human' && variant.anchor_semantic_review?.approved === true && variant.anchor_semantic_review?.image_sha256 === variant.anchor_sha256, `Wardrobe ${key} requires image-specific garment review`);
+        requireImageProvenance(baseline, `Character ${id} identity baseline`);
+        requireImageProvenance(variant, `Wardrobe ${key} anchor`, 'anchor_');
+        assert(matchesPrompt(baseline.source_prompt, baseline.source_prompt_sha256) && matchesPrompt(variant.anchor_source_prompt, variant.anchor_source_prompt_sha256), `Wardrobe ${key} prompt hash mismatch`);
+        assert(variant.identity_sha256 === visualIdentityDigest(profile) && baseline.identity_sha256 === variant.identity_sha256 && variant.outfit_sha256 === outfitDigest(outfit) && variant.variant_sha256 === variantDigest(variant), `Wardrobe ${key} identity or outfit differs`);
+        assert(variant.identity_baseline_sha256 === baseline.sha256 && baseline.visual_style_sha256 === styleHash && styleHash === inventoryStyleHash && variant.visual_style_sha256 === styleHash && variant.anchor_visual_style_sha256 === styleHash, `Wardrobe ${key} baseline or style differs`);
+        assert(!hasStaleMarker(variant, variant.views || []), `Wardrobe ${key} is stale`);
+        await checkNode(baseline, baseline.lineage_node_id, `Wardrobe ${key} baseline`);
+        const anchorNode = nodesById.get(variant.anchor_lineage_node_id);
+        await checkNode({path:variant.anchor_path,sha256:variant.anchor_sha256}, variant.anchor_lineage_node_id, `Wardrobe ${key} anchor`);
+        assert(anchorNode.inputs?.length === 1 && anchorNode.inputs[0].role === 'edit_target' && anchorNode.inputs[0].node_id === baseline.lineage_node_id, `Wardrobe ${key} garment source differs`);
+        for (const view of views) {
+          requireImageProvenance(view, `Wardrobe ${key} ${view.role}`);
+          assert(view.status === 'approved' && view.approved === true && view.visual_style_sha256 === styleHash && matchesPrompt(view.source_prompt,view.source_prompt_sha256), `Wardrobe ${key} ${view.role} requires approved current image`);
+          assert(view.source_identity_baseline_sha256 === baseline.sha256, `Wardrobe ${key} ${view.role} identity source differs`);
+          const node = nodesById.get(view.lineage_node_id);
+          await checkNode(view, view.lineage_node_id, `Wardrobe ${key} ${view.role}`);
+          const portrait = view.role === 'portrait_front' || view.role === 'portrait_side';
+          assert(node.inputs?.[0]?.role === 'edit_target' && node.inputs[0].node_id === baseline.lineage_node_id && node.inputs.length === (portrait ? 1 : 2), `Wardrobe ${key} ${view.role} identity target differs`);
+          if (!portrait) assert(view.source_anchor_sha256 === variant.anchor_sha256 && node.inputs[1].role === 'garment_reference' && node.inputs[1].node_id === variant.anchor_lineage_node_id, `Wardrobe ${key} ${view.role} garment source differs`);
+        }
+        approved.push({character_id:id,outfit_id:group.outfit_id,variant_id:variant.variant_id,version:variant.version});
+      } catch (error) {
+        if (selectedKeys) throw error;
+        stale.push(key);errors.push({key,detail:String(error?.message || error)});
+      }
+    }
+  }
+  return {approved,stale,errors};
+}
+
 async function validateWardrobeRecord(projectRoot, record, profile, styleHash, inventoryStyleHash, selectedKeys) {
+  if (record.reference_layout === SHARED_WARDROBE_LAYOUT) return validateSharedWardrobeRecord(projectRoot, record, profile, styleHash, inventoryStyleHash, selectedKeys);
   const id = record.character_id;
   const directory = `assets/images/characters/${id}`;
   const baseline = record.identity_baseline;
