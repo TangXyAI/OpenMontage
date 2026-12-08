@@ -22,6 +22,15 @@ export async function wardrobeFreshness(character:Data|undefined,reference:Data,
   const result:Record<string,boolean>={};
   if(baseline.status==='approved') result.__baseline__=identity.approval!=='approved'||baseline.identity_sha256!==identityHash||
     (!!styleHash&&baseline.visual_style_sha256!==styleHash);
+  const shared=reference.reference_layout==='shared_identity_ghost_v1';
+  if(shared) {
+    for(const role of ['portrait_front','portrait_side']) {
+      const portrait=reference.shared_portraits?.[role];
+      if(portrait?.status==='approved') result[`__${role}__`]=identity.approval!=='approved'||baseline.status!=='approved'||
+        baseline.identity_sha256!==identityHash||portrait.approved!==true||portrait.source_identity_baseline_sha256!==baseline.sha256||
+        (!!styleHash&&(baseline.visual_style_sha256!==styleHash||portrait.visual_style_sha256!==styleHash))||portrait.stale===true;
+    }
+  }
   for(const group of Array.isArray(reference.outfits)?reference.outfits:[]) {
     const outfit=character.outfits.find((row:Data)=>row.outfit_id===group.outfit_id);
     if(!outfit||!Array.isArray(group.variants)) continue;
@@ -34,6 +43,15 @@ export async function wardrobeFreshness(character:Data|undefined,reference:Data,
         baseline.identity_sha256!==identityHash||variant.identity_sha256!==identityHash||variant.outfit_sha256!==outfitHash||
         variant.variant_sha256!==variantHash||variant.identity_baseline_sha256!==baseline.sha256||
         (!!styleHash&&(baseline.visual_style_sha256!==styleHash||variant.visual_style_sha256!==styleHash));
+      if(shared) {
+        const roles=['portrait_front','portrait_side'];
+        const portraits=roles.map(role=>reference.shared_portraits?.[role]);
+        const views=Array.isArray(variant.views)?variant.views:[];
+        const review=variant.anchor_semantic_review;
+        result[key]=result[key]||portraits.some((portrait,index)=>!portrait||portrait.status!=='approved'||portrait.approved!==true||result[`__${roles[index]}__`]===true)||
+          !review||review.approved!==true||review.image_sha256!==variant.anchor_sha256||
+          views.length!==3||views.some((view:Data)=>view.status!=='approved'||view.approved!==true||view.source_identity_baseline_sha256!==baseline.sha256||view.source_anchor_sha256!==variant.anchor_sha256||view.stale===true);
+      }
     }
   }
   return result;

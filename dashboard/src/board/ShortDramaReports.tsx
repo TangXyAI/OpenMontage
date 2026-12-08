@@ -379,6 +379,15 @@ function WardrobeReferenceCards({item,name,project,character,style}:{item:Data;n
       {['generated','approved','rejected'].includes(baseline.status)&&hasRecordedImagePath(baseline.path)&&<ReferenceViewPreview path={baseline.path} project={project} role={`${name}身份基准`} characterId={item.character_id}/>}
       {baseline.summary&&<p>{baseline.summary}</p>}{baseline.model&&<p>生成来源：{[baseline.source_tool,baseline.provider,baseline.model].filter(Boolean).join(' · ')}</p>}
     </div></article>
+    {item.reference_layout==='shared_identity_ghost_v1'&&<section className="shared-identity-portraits" aria-label={`${name}共用身份肖像`}>
+      <h5>共用身份肖像</h5><p>以下正脸和侧脸由各套服装共同引用。</p>
+      <div className="reference-views">{(['portrait_front','portrait_side'] as const).map(role=>{
+        const portrait=item.shared_portraits?.[role];
+        const label=role==='portrait_front'?'共用正脸':'共用侧脸';
+        const state=freshness[`__${role}__`]?'已过期':portrait?.status==='approved'&&portrait.approved===true?'已批准（来源待校验）':characterImageStatus(portrait?.status);
+        return <div key={role}><ReferenceViewPreview path={portrait?.path} project={project} role={label} characterId={item.character_id}/><small>{label} · {state}</small></div>;
+      })}</div>
+    </section>}
     {variants.length>0&&<div className="wardrobe-variants">
       <div className="wardrobe-tabs" role="tablist" aria-label={`${name}服装造型`}>
         {variants.map((variant,index)=><button key={variant.key} type="button" role="tab" id={`${tabId}-tab-${index}`} aria-controls={`${tabId}-panel-${index}`} aria-selected={index===activeIndex} tabIndex={index===activeIndex?0:-1} onClick={()=>setSelected(variant.key)} onKeyDown={event=>{
