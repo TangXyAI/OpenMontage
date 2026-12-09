@@ -421,6 +421,7 @@ stages:
       - ambientMotion and cameraTrigger are carried into each per-cut H3 prompt
       - The derived prompt is reviewed for background_dynamics and camera_action_sync
       - The derived prompt carries sizeDetail and the resolved lighting state
+      - The derived prompt resolves lighting from cut override, scene lightingDetail or scene state
       - RefMods are ordered, current, and scoped to the cut's approved assets
       - The reference validator checks source paths, digests, character profiles and visual style before H3 submission
       - Native audio contains only in-scene dialogue; TTS is limited to voiceover

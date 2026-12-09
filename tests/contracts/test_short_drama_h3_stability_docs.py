@@ -105,3 +105,13 @@ def test_h3_skills_require_lighting_and_same_scene_continuity():
     assert "`framing_and_camera`:" in review and "light's direction" in review
     assert "`background_dynamics`:" in review and "same scene" in review
     assert "`dialogue_and_audio`:" in review and "ambient bed stays continuous" in review
+
+
+def test_lighting_detail_is_documented():
+    staging = (REPO / "skills/pipelines/short-drama/staging-director.md").read_text(encoding="utf-8")
+    assets = (REPO / "skills/pipelines/short-drama/assets-director.md").read_text(encoding="utf-8")
+    assert "lightingDetail" in staging
+    assert "lightingDetail" in assets
+    manifest = load_pipeline("short-drama")
+    assets_stage = next(stage for stage in manifest["stages"] if stage["name"] == "assets")
+    assert "lightingDetail" in " ".join(assets_stage["review_focus"])
