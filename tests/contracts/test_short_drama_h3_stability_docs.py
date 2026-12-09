@@ -119,11 +119,16 @@ def test_lighting_detail_is_documented():
 
 def test_h3_skills_require_sound_baseline_and_size_detail():
     authoring = (REPO / "skills/creative/minimax-h3-prompt-authoring.md").read_text(encoding="utf-8").lower()
-    assert "soundbaseline" in authoring
-    assert "sizedetail" in authoring
+    sound_line = next(line for line in authoring.splitlines() if "soundbaseline" in line)
+    assert "overall_soundscape" in sound_line
+    size_line = next(line for line in authoring.splitlines() if "sizedetail" in line)
+    assert "framing" in size_line
     review = (REPO / "skills/creative/minimax-h3-prompt-review.md").read_text(encoding="utf-8").lower()
-    assert "soundbaseline" in review
-    assert "sizedetail" in review
+    framing_line = next(line for line in review.splitlines() if "`framing_and_camera`" in line)
+    assert "sizedetail" in framing_line
+    audio_line = next(line for line in review.splitlines() if "`dialogue_and_audio`" in line)
+    assert "soundbaseline" in audio_line
+    assert "overall_soundscape" in audio_line
     assets = (REPO / "skills/pipelines/short-drama/assets-director.md").read_text(encoding="utf-8")
     assert "overall_soundscape" in assets
     storyboard = (REPO / "skills/pipelines/short-drama/storyboard-director.md").read_text(encoding="utf-8")
