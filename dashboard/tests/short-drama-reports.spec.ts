@@ -1003,3 +1003,15 @@ test('分镜新字段在窄屏不横向溢出', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('分镜景别标签显示 sizeDetail', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, size: 'medium', sizeDetail: '中近景', camera: 'Static Shot', frame: '画面' }] }] }] };
+  await open(page, state('storyboard', 'short_drama_storyboard', board));
+  await expect(page.locator('.shot-tags')).toContainText('medium · 中近景');
+});
+
+test('只有 sizeDetail 时景别标签只显示细分', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, sizeDetail: '中近景', camera: 'Static Shot', frame: '画面' }] }] }] };
+  await open(page, state('storyboard', 'short_drama_storyboard', board));
+  await expect(page.locator('.shot-tags')).toContainText('中近景');
+});
