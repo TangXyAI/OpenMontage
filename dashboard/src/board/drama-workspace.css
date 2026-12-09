@@ -76,7 +76,9 @@
 @media(max-width:520px){.studio-navigation{grid-template-columns:repeat(4,minmax(0,1fr));padding:8px 12px}.studio-stage{min-height:52px;gap:3px}.studio-stage-title{font-size:11px}.studio-header-progress{padding-left:10px}.studio-header-progress .studio-progress{width:65px}}
 @media(prefers-reduced-motion:reduce){.studio-drawer{animation:none}}
 .brief-sources{margin:0 0 28px}.brief-sources .report-section-title h3{font-family:'Songti SC',STSong,serif;font-size:18px;font-weight:600;margin:6px 0 0}.brief-sources ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}.brief-sources li{display:flex;justify-content:space-between;gap:16px;align-items:center;border-bottom:1px solid var(--line);padding:14px 2px;font-size:13px;overflow-wrap:anywhere}.brief-sources li a{color:var(--accent);text-decoration:none}.brief-sources li a:hover{text-decoration:underline}.brief-sources li small{color:var(--muted);white-space:nowrap}
-.shot-ambient,.shot-camera-trigger{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;min-width:0;margin:0 0 10px;padding:10px 12px;border:1px dashed color-mix(in srgb,var(--line) 70%,var(--accent));border-radius:8px;background:color-mix(in srgb,var(--surface2) 70%,transparent);font-size:12px;overflow-wrap:anywhere}
-.shot-ambient b,.shot-camera-trigger b{flex:none;color:var(--muted);font-size:11px;letter-spacing:.04em}
-.shot-ambient p,.shot-camera-trigger p{flex:1 1 160px;min-width:0;margin:0;overflow-wrap:anywhere}
-.shot-ambient .warning,.shot-camera-trigger .warning{color:var(--warning);font-weight:600}
+.shot-ambient,.shot-camera-trigger,.shot-lighting{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;min-width:0;margin:0 0 10px;padding:10px 12px;border:1px dashed color-mix(in srgb,var(--line) 70%,var(--accent));border-radius:8px;background:color-mix(in srgb,var(--surface2) 70%,transparent);font-size:12px;overflow-wrap:anywhere}
+.shot-ambient b,.shot-camera-trigger b,.shot-lighting b{flex:none;color:var(--muted);font-size:11px;letter-spacing:.04em}
+.shot-ambient p,.shot-camera-trigger p,.shot-lighting p{flex:1 1 160px;min-width:0;margin:0;overflow-wrap:anywhere}
+.shot-ambient .warning,.shot-camera-trigger .warning,.shot-lighting .warning{color:var(--warning);font-weight:600}
+.lighting-source{flex:none;font-size:10px;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:4px;padding:2px 5px;letter-spacing:.03em;margin-right:6px}
+.shot-lighting p.scene-light{color:var(--muted)}

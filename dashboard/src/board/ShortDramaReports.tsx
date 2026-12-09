@@ -239,6 +239,41 @@ function CameraTrigger({ cut }: { cut: Data }) {
   return <div className="shot-camera-trigger" data-field="cameraTrigger"><b>运镜触发</b>{text ? <p>{text}</p> : <p className="warning">运镜未绑定触发动作</p>}</div>;
 }
 
+function resolveSceneLighting(context: Data, ep: unknown, sceneIndex: unknown): string {
+  const episodeNumber = Number(ep);
+  const sceneNumber = Number(sceneIndex);
+  if (!Number.isFinite(episodeNumber) || !Number.isFinite(sceneNumber)) return '';
+  const stagingScene = records(context.short_drama_staging?.scenes)
+    .find(scene => Number(scene.ep) === episodeNumber && Number(scene.scene) === sceneNumber);
+  const artScene = stagingScene
+    ? records(context.short_drama_art?.scenes).find(scene => scene.id === stagingScene.sceneId)
+    : null;
+  const artLighting = artScene?.lighting;
+  if (Array.isArray(artLighting)) {
+    const joined = artLighting.filter((item: unknown) => typeof item === 'string' && item.trim()).join('；');
+    if (joined) return joined;
+  } else if (typeof artLighting === 'string' && artLighting.trim()) {
+    return artLighting.trim();
+  }
+  if (typeof stagingScene?.lighting === 'string' && stagingScene.lighting.trim()) return stagingScene.lighting.trim();
+  const scriptEpisode = records(context.short_drama_script?.episodes).find(row => Number(row.ep) === episodeNumber);
+  const scriptScene = records(scriptEpisode?.scenes)[sceneNumber - 1];
+  return typeof scriptScene?.lighting === 'string' ? scriptScene.lighting.trim() : '';
+}
+
+function ShotLighting({ cut, sceneLighting }: { cut: Data; sceneLighting?: string }) {
+  const override = typeof cut.lighting === 'string' ? cut.lighting.trim() : '';
+  const scene = typeof sceneLighting === 'string' ? sceneLighting.trim() : '';
+  if (!override && !scene) {
+    return <div className="shot-lighting" data-field="lighting"><b>光照</b><p className="warning">未解析到光照</p></div>;
+  }
+  return <div className="shot-lighting" data-field="lighting">
+    <b>光照</b>
+    {override && <p><span className="lighting-source">切级覆盖</span>{override}</p>}
+    {scene && <p className={override ? 'scene-light' : undefined}><span className="lighting-source">场景光</span>{scene}</p>}
+  </div>;
+}
+
 function StoryboardReport({value,project,quality,context}:{value:Data;project:string;quality?:Data;context:Data}) {
   const episodes=records(value.episodes);
   const [selected,setSelected]=useState(0);
@@ -250,7 +285,7 @@ function StoryboardReport({value,project,quality,context}:{value:Data;project:st
       <div className="episode-selector" aria-label="选择剧集">{episodes.map((ep,i)=><Button key={ep.ep??JSON.stringify(ep)} variant={selected===i?'default':'ghost'} aria-pressed={selected===i} onClick={()=>setSelected(i)}>第 {ep.ep??i+1} 集</Button>)}</div>
       <StoryboardOverview value={{episodes:[episode]}}/>
       <div className="storyboard-rhythm" role="group" aria-label="分镜节奏带">{records(episode.segments).map((segment,index)=><div className="rhythm-segment" key={segment.id||JSON.stringify(segment)}>{keyed(records(segment.cuts)).map(({item:cut,key},cutIndex)=><button type="button" key={key} style={{flexGrow:typeof cut.seconds==='number'&&cut.seconds>0?cut.seconds:1}} onClick={()=>document.getElementById(`segment-${segment.id||index}`)?.scrollIntoView({block:'start'})} aria-label={`${segment.id||index+1} 镜头 ${cutIndex+1}，${cut.seconds??'未知'} 秒`}>{cut.seconds??'—'}s</button>)}</div>)}</div>
-      {records(episode.segments).map((segment,index)=><section id={`segment-${segment.id||index}`} className="shot-segment" key={segment.id||JSON.stringify(segment)}><div className="report-section-title"><div><span>SEQUENCE {String(index+1).padStart(2,'0')}</span><h4>{segment.id||`段落 ${index+1}`}</h4></div><small>{records(segment.cuts).length} 个镜头</small></div><AmbientMotion value={segment.ambientMotion}/><div className="shot-grid">{keyed(records(segment.cuts)).map(({item:cut,key},i)=><article className="shot-card" key={key}><div className="shot-card-head"><span>镜头 {String(i+1).padStart(2,'0')}</span><small>{cut.seconds!=null?`${cut.seconds} 秒`:''}</small></div><div className="shot-tags">{(cut.size||cut.sizeDetail)&&<span>{[cut.size,cut.sizeDetail].filter(Boolean).join(' · ')}</span>}{cut.camera&&<span>{cut.camera}</span>}{cut.lens&&<span>{cut.lens}</span>}</div><CameraTrigger cut={cut}/><ShotWardrobeBindings cut={cut} cast={records(context.short_drama_characters?.characters)}/>{(cut.frame||cut.description)&&<p>{cut.frame||cut.description}</p>}{typeof cut.frame==='string'&&<CopyText text={cut.frame} label="复制画面提示词"/>}{cut.shot&&<p className="shot-action"><span>镜头动作</span>{cut.shot}</p>}<ExpandableValue title="查看镜头细节" name="镜头" value={cut} project={project}/></article>)}</div>{typeof segment.h3Prompt==='string'&&<details><summary>H3 提示词</summary><pre>{segment.h3Prompt}</pre><CopyText text={segment.h3Prompt} label="复制 H3 提示词"/></details>}<ExpandableValue title="查看段落信息" name="段落" value={Object.fromEntries(Object.entries(segment).filter(([key])=>key!=='cuts'))} project={project} className="script-extra"/></section>)}
+      {records(episode.segments).map((segment,index)=>{const sceneLighting=resolveSceneLighting(context,episode.ep,segment.sceneIndex);return <section id={`segment-${segment.id||index}`} className="shot-segment" key={segment.id||JSON.stringify(segment)}><div className="report-section-title"><div><span>SEQUENCE {String(index+1).padStart(2,'0')}</span><h4>{segment.id||`段落 ${index+1}`}</h4></div><small>{records(segment.cuts).length} 个镜头</small></div><AmbientMotion value={segment.ambientMotion}/><div className="shot-grid">{keyed(records(segment.cuts)).map(({item:cut,key},i)=><article className="shot-card" key={key}><div className="shot-card-head"><span>镜头 {String(i+1).padStart(2,'0')}</span><small>{cut.seconds!=null?`${cut.seconds} 秒`:''}</small></div><div className="shot-tags">{(cut.size||cut.sizeDetail)&&<span>{[cut.size,cut.sizeDetail].filter(Boolean).join(' · ')}</span>}{cut.camera&&<span>{cut.camera}</span>}{cut.lens&&<span>{cut.lens}</span>}</div><ShotLighting cut={cut} sceneLighting={sceneLighting}/><CameraTrigger cut={cut}/><ShotWardrobeBindings cut={cut} cast={records(context.short_drama_characters?.characters)}/>{(cut.frame||cut.description)&&<p>{cut.frame||cut.description}</p>}{typeof cut.frame==='string'&&<CopyText text={cut.frame} label="复制画面提示词"/>}{cut.shot&&<p className="shot-action"><span>镜头动作</span>{cut.shot}</p>}<ExpandableValue title="查看镜头细节" name="镜头" value={cut} project={project}/></article>)}</div>{typeof segment.h3Prompt==='string'&&<details><summary>H3 提示词</summary><pre>{segment.h3Prompt}</pre><CopyText text={segment.h3Prompt} label="复制 H3 提示词"/></details>}<ExpandableValue title="查看段落信息" name="段落" value={Object.fromEntries(Object.entries(segment).filter(([key])=>key!=='cuts'))} project={project} className="script-extra"/></section>;})}
     </>}
     <StoryboardProduction board={value} script={context.short_drama_script}/>
   </article>;

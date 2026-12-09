@@ -1015,3 +1015,51 @@ test('只有 sizeDetail 时景别标签只显示细分', async ({ page }) => {
   await open(page, state('storyboard', 'short_drama_storyboard', board));
   await expect(page.locator('.shot-tags')).toContainText('中近景');
 });
+
+test('分镜镜头卡显示场景光', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面' }] }] }] };
+  const fixture = state('storyboard', 'short_drama_storyboard', board);
+  fixture.artifacts.short_drama_staging = { scenes: [{ ep: 1, scene: 1, sceneId: 'S01' }] };
+  fixture.artifacts.short_drama_art = { scenes: [{ id: 'S01', lighting: ['顶棚冷白顶灯', '左侧冰蓝屏光'] }] };
+  await open(page, fixture);
+  const lighting = page.locator('[data-field="lighting"]');
+  await expect(lighting).toContainText('场景光');
+  await expect(lighting).toContainText('顶棚冷白顶灯；左侧冰蓝屏光');
+});
+
+test('分镜镜头卡显示切级打光覆盖并保留场景光', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面', lighting: '高位暖橙侧光压暗半脸' }] }] }] };
+  const fixture = state('storyboard', 'short_drama_storyboard', board);
+  fixture.artifacts.short_drama_staging = { scenes: [{ ep: 1, scene: 1, sceneId: 'S01' }] };
+  fixture.artifacts.short_drama_art = { scenes: [{ id: 'S01', lighting: '顶棚冷白顶灯' }] };
+  await open(page, fixture);
+  const lighting = page.locator('[data-field="lighting"]');
+  await expect(lighting).toContainText('切级覆盖');
+  await expect(lighting).toContainText('高位暖橙侧光压暗半脸');
+  await expect(lighting).toContainText('场景光');
+  await expect(lighting).toContainText('顶棚冷白顶灯');
+});
+
+test('缺少场景光与切级打光时给出提示', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面' }] }] }] };
+  await open(page, state('storyboard', 'short_drama_storyboard', board));
+  await expect(page.locator('[data-field="lighting"] .warning')).toContainText('未解析到光照');
+});
+
+test('空白 cut.lighting 回退到场景光', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面', lighting: '   ' }] }] }] };
+  const fixture = state('storyboard', 'short_drama_storyboard', board);
+  fixture.artifacts.short_drama_staging = { scenes: [{ ep: 1, scene: 1, sceneId: 'S01' }] };
+  fixture.artifacts.short_drama_art = { scenes: [{ id: 'S01', lighting: ['顶棚冷白顶灯'] }] };
+  await open(page, fixture);
+  const lighting = page.locator('[data-field="lighting"]');
+  await expect(lighting).toContainText('场景光');
+  await expect(lighting).not.toContainText('切级覆盖');
+});
+
+test('打光卡片在窄屏不横向溢出', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '超长环境动态'.repeat(20), cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面', lighting: '超长打光描述'.repeat(20) }] }] }] };
+  await open(page, state('storyboard', 'short_drama_storyboard', board));
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
