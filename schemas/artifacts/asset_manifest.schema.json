@@ -26,7 +26,7 @@
             "type": "object",
             "required": ["version", "status", "operation", "prompt_sha256", "reference_labels", "reference_context_sha256", "reviewer", "static_findings", "checks", "findings"],
             "properties": {
-              "version": {"type": "string", "enum": ["1.0", "1.1"]},
+              "version": {"type": "string", "enum": ["1.0", "1.1", "1.2"]},
               "status": {"type": "string", "const": "pass"},
               "operation": {"type": "string"},
               "prompt_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
