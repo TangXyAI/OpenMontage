@@ -370,10 +370,14 @@ stages:
       - Segment/cut timing, dialogue, H3 structure, and references reconcile
       - Each segment declares a continuous ambientMotion drawn only from approved scene elements
       - Every non-static cut declares a cameraTrigger bound to an in-frame action
+      - Every segment resolves to an approved scene lighting state or declares cut lighting
+      - Medium and close cuts disambiguate with sizeDetail
+      - Same-scene segments reuse or justify their ambientBaseline and soundBaseline
     success_criteria:
       - Schema-valid short_drama_storyboard
       - Upstream storyboard quality gates pass
       - Every segment has ambientMotion and every moving cut has cameraTrigger validated by the storyboard gate
+      - sizeDetail, lighting and same-scene baseline checks pass in the storyboard validator
 
   - name: assets
     skill: pipelines/short-drama/assets-director
@@ -416,6 +420,7 @@ stages:
       - Every storyboard cut maps to one per-shot MP4 and exact reviewed prompt
       - ambientMotion and cameraTrigger are carried into each per-cut H3 prompt
       - The derived prompt is reviewed for background_dynamics and camera_action_sync
+      - The derived prompt carries sizeDetail and the resolved lighting state
       - RefMods are ordered, current, and scoped to the cut's approved assets
       - The reference validator checks source paths, digests, character profiles and visual style before H3 submission
       - Native audio contains only in-scene dialogue; TTS is limited to voiceover

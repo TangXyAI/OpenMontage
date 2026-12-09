@@ -76,3 +76,19 @@ def test_vocabulary_is_referenced_by_the_authoring_paths():
     ):
         text = (REPO / relative).read_text(encoding="utf-8")
         assert "shot-camera-vocabulary" in text
+
+
+def test_gap_closure_fields_are_documented():
+    storyboard = (REPO / "skills/pipelines/short-drama/storyboard-director.md").read_text(encoding="utf-8")
+    assert "sizeDetail" in storyboard
+    assert "ambientBaseline" in storyboard
+    staging = (REPO / "skills/pipelines/short-drama/staging-director.md").read_text(encoding="utf-8")
+    for token in ("ambientBaseline", "soundBaseline"):
+        assert token in staging
+    manifest = load_pipeline("short-drama")
+    focus = " ".join(
+        item for name in ("storyboard", "assets")
+        for item in next(stage for stage in manifest["stages"] if stage["name"] == name)["review_focus"]
+    )
+    assert "sizeDetail" in focus
+    assert "ambientBaseline" in focus
