@@ -245,20 +245,30 @@ function resolveSceneLighting(context: Data, ep: unknown, sceneIndex: unknown): 
   if (!Number.isFinite(episodeNumber) || !Number.isFinite(sceneNumber)) return '';
   const stagingScene = records(context.short_drama_staging?.scenes)
     .find(scene => Number(scene.ep) === episodeNumber && Number(scene.scene) === sceneNumber);
+  if (typeof stagingScene?.lighting === 'string' && stagingScene.lighting.trim()) return stagingScene.lighting.trim();
+  const scriptEpisode = records(context.short_drama_script?.episodes).find(row => Number(row.ep) === episodeNumber);
+  const scriptScene = records(scriptEpisode?.scenes)[sceneNumber - 1];
+  if (typeof scriptScene?.lighting === 'string' && scriptScene.lighting.trim()) return scriptScene.lighting.trim();
   const artScene = stagingScene
     ? records(context.short_drama_art?.scenes).find(scene => scene.id === stagingScene.sceneId)
     : null;
   const artLighting = artScene?.lighting;
   if (Array.isArray(artLighting)) {
-    const joined = artLighting.filter((item: unknown) => typeof item === 'string' && item.trim()).join('；');
-    if (joined) return joined;
+    const states = artLighting
+      .map((item: unknown) => {
+        if (typeof item === 'string') return item.trim();
+        if (item && typeof item === 'object') {
+          const state = (item as { state?: unknown }).state;
+          return typeof state === 'string' ? state.trim() : '';
+        }
+        return '';
+      })
+      .filter(state => state.length > 0);
+    if (states.length) return states.join('；');
   } else if (typeof artLighting === 'string' && artLighting.trim()) {
     return artLighting.trim();
   }
-  if (typeof stagingScene?.lighting === 'string' && stagingScene.lighting.trim()) return stagingScene.lighting.trim();
-  const scriptEpisode = records(context.short_drama_script?.episodes).find(row => Number(row.ep) === episodeNumber);
-  const scriptScene = records(scriptEpisode?.scenes)[sceneNumber - 1];
-  return typeof scriptScene?.lighting === 'string' ? scriptScene.lighting.trim() : '';
+  return '';
 }
 
 function ShotLighting({ cut, sceneLighting }: { cut: Data; sceneLighting?: string }) {

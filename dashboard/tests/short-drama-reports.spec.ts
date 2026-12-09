@@ -1063,3 +1063,23 @@ test('打光卡片在窄屏不横向溢出', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('staging 已选光照优先于 art 目录', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面' }] }] }] };
+  const fixture = state('storyboard', 'short_drama_storyboard', board);
+  fixture.artifacts.short_drama_staging = { scenes: [{ ep: 1, scene: 1, sceneId: 'S01', lighting: '浓雾清晨' }] };
+  fixture.artifacts.short_drama_art = { scenes: [{ id: 'S01', lighting: ['晨雾'] }] };
+  await open(page, fixture);
+  const lighting = page.locator('[data-field="lighting"]');
+  await expect(lighting).toContainText('浓雾清晨');
+  await expect(lighting).not.toContainText('晨雾');
+});
+
+test('没有已选光照时回退到 art 光照状态', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面' }] }] }] };
+  const fixture = state('storyboard', 'short_drama_storyboard', board);
+  fixture.artifacts.short_drama_staging = { scenes: [{ ep: 1, scene: 1, sceneId: 'S01' }] };
+  fixture.artifacts.short_drama_art = { scenes: [{ id: 'S01', lighting: [{ state: '晨雾', prompt: 'morning fog' }, { state: '雾散近岸', prompt: 'clearing fog' }] }] };
+  await open(page, fixture);
+  await expect(page.locator('[data-field="lighting"]')).toContainText('晨雾；雾散近岸');
+});
