@@ -33,6 +33,7 @@ Load this skill **before writing or revising** an H3 prompt. Treat the directive
 - Describe observable action in a clear sequence with a start state, movement and end state.
 - Use physically possible camera directions. When meaningful, specify movement type, amplitude and speed in natural prose; distinguish camera rotation from camera translation.
 - Tie every reference label to its intended role in the scene. Do not combine incompatible views, locations, wardrobes, times or prop states without explaining the transition.
+- When `cut.sizeDetail` is present, express it in the framing wording (for example medium close-up) and keep it consistent with `size`.
 - State the light's direction, quality and lit surfaces, matching the approved scene lighting or the cut's declared lighting override.
 - Across cuts in the same scene, keep the background motion and ambient sound anchored to the approved scene baselines; a deliberate change is stated, not implied.
 
@@ -42,6 +43,7 @@ Load this skill **before writing or revising** an H3 prompt. Treat the directive
 - Use stable speaker IDs across shots. For off-screen voiceover, use `says in an off-screen voiceover` and state that the visible character's lips remain closed. Use `<scenetrans>` for speech continuing across a cut and `<cutoff>` for speech truncated at the clip end.
 - Put every visible sign, label, subtitle, banner or other writing in English double quotes and preserve its original language and punctuation.
 - Put dialogue, singing and diegetic music in the shot description. `overall_soundscape` summarizes ambience, physical sounds and non-verbal human sounds; use `N/A` only for complete silence. `non_diegetic_music` describes audience-only score or uses `N/A` when there is no score.
+- Carry the approved scene `soundBaseline` into `overall_soundscape`, translated into English; state any deliberate change instead of implying it.
 - Describe desired visuals positively. Do not name unwanted objects or text in a negative list. A phrase such as `no subtitles` is not a reliable way to prevent burned-in captions; for caption-free visuals, draft a dialogue-free visual prompt and plan separately reviewed audio.
 
 ### References and ComfyUI local H3

@@ -422,6 +422,7 @@ stages:
       - The derived prompt is reviewed for background_dynamics and camera_action_sync
       - The derived prompt carries sizeDetail and the resolved lighting state
       - The derived prompt resolves lighting from cut override, scene lightingDetail or scene state
+      - The derived H3 prompt carries the approved soundBaseline in overall_soundscape
       - RefMods are ordered, current, and scoped to the cut's approved assets
       - The reference validator checks source paths, digests, character profiles and visual style before H3 submission
       - Native audio contains only in-scene dialogue; TTS is limited to voiceover
@@ -430,6 +431,7 @@ stages:
       - Schema-valid asset_manifest with one video asset per storyboard cut
       - All submitted H3 prompts have current h3_prompt_review evidence
       - H3 prompt reviews include background_dynamics and camera_action_sync evidence
+      - H3 prompt reviews confirm the approved soundBaseline in overall_soundscape
       - Project RefMod bindings match the selected workflow variant and approved catalog sources
       - No unapproved route/model substitution
     sub_stages:
