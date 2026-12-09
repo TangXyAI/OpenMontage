@@ -20,7 +20,7 @@ def storyboard(size_detail="中近景"):
     }]}]}
 
 
-def staging(ambient="窗外细雨持续飘落。"):
+def staging(ambient="窗外细雨持续飘落。", lighting_detail="浓白雾吞没栈桥远端。"):
     return {
         "source": "示例",
         "locations": [{
@@ -35,7 +35,8 @@ def staging(ambient="窗外细雨持续飘落。"):
         }],
         "scenes": [{"ep": 1, "scene": 1, "sceneId": "S01", "cast": [], "places": [],
                     "extras": 0, "extrasWhere": None,
-                    "ambientBaseline": ambient, "soundBaseline": "室内电流底噪。"}],
+                    "ambientBaseline": ambient, "soundBaseline": "室内电流底噪。",
+                    "lightingDetail": lighting_detail}],
     }
 
 
@@ -49,3 +50,9 @@ def test_staging_baselines_are_accepted_and_non_empty():
     validate_artifact("short_drama_staging", staging())
     with pytest.raises(jsonschema.ValidationError):
         validate_artifact("short_drama_staging", staging(""))
+
+
+def test_lighting_detail_is_accepted_and_non_empty():
+    validate_artifact("short_drama_staging", staging())
+    with pytest.raises(jsonschema.ValidationError):
+        validate_artifact("short_drama_staging", staging(lighting_detail=""))
