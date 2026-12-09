@@ -8,6 +8,7 @@ import { renderHtml } from "../../../short-drama/upstream/novel-staging/scripts/
 import { EARLY_PACK_DIGESTS, hasEarlyProvenance, IMAGE_PROVENANCE, isSha256 } from "./character-reference-provenance.mjs";
 import { semanticVerdict } from "../../../short-drama/upstream/semantic-review.mjs";
 import { SHARED_WARDROBE_LAYOUT, resolveSharedWardrobeViews, validateLineageGraph, checkProposedEditDepth } from "./shared-wardrobe.mjs";
+import { validateStoryboardH3Stability } from "./storyboard-h3-stability.mjs";
 
 function fail(message) { throw new Error(message); }
 function assert(condition, message) { if (!condition) fail(message); }
@@ -992,12 +993,25 @@ async function main(argv) {
     process.stdout.write(JSON.stringify(result) + "\n");
     return;
   }
+  if (command === "storyboard") {
+    const storyboard = await readJson(requireOption(options, "storyboard"));
+    const checkpointPath = options["storyboard-checkpoint"];
+    if (checkpointPath) {
+      const checkpoint = await readJson(checkpointPath);
+      assert(checkpoint.status === "completed" && checkpoint.human_approved === true, "An approved storyboard checkpoint is required.");
+      const approved = checkpoint.artifacts?.short_drama_storyboard;
+      assert(approved && typeof approved === "object", "Storyboard checkpoint lacks short_drama_storyboard.");
+      assert(canonicalJson(approved) === canonicalJson(storyboard), "Storyboard differs from the approved checkpoint artifact.");
+    }
+    process.stdout.write(JSON.stringify(validateStoryboardH3Stability(storyboard)) + "\n");
+    return;
+  }
   if (command === "render") {
     const result = await validateRenderReport({ projectRoot, editDecisions: await readJson(requireOption(options, "edit-decisions")), renderReport: await readJson(requireOption(options, "render-report")), finalReview: await readJson(requireOption(options, "final-review")) });
     process.stdout.write(JSON.stringify(result) + "\n");
     return;
   }
-  fail("Usage: validate-short-drama-artifacts.mjs <wardrobe-generation|wardrobe-shot|reference-assets|staging|render-staging|edit|render> --project-root <path> ...");
+  fail("Usage: validate-short-drama-artifacts.mjs <wardrobe-generation|wardrobe-shot|reference-assets|staging|render-staging|storyboard|edit|render> --project-root <path> ...");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
