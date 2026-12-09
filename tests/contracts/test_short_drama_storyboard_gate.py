@@ -165,3 +165,61 @@ def test_unapproved_staging_checkpoint_fails(tmp_path):
     result = run(tmp_path, write(tmp_path, board()))
     assert result.returncode == 2
     assert "approved" in result.stderr.lower()
+
+
+SENTINEL = "无（固定机位静物特写）"
+
+
+def two_segment_board(first="窗外细雨持续飘落。", second="室内灯带轻微闪烁。", notes=(None, None)):
+    segments = []
+    for index, (ambient, note) in enumerate(zip((first, second), notes), start=1):
+        segment = {"id": f"E01-0{index}", "sceneIndex": 1, "blocking": "站立",
+                   "h3Prompt": "提示词", "ambientMotion": ambient,
+                   "cuts": [{"beats": [1, 1], "seconds": 3, "camera": "Static Shot"}]}
+        if note:
+            segment["note"] = note
+        segments.append(segment)
+    return {"source": "示例", "episodes": [{"ep": 1, "segments": segments}]}
+
+
+def test_ambient_baseline_must_be_contained(tmp_path):
+    write_checkpoint_for(tmp_path, "staging", "short_drama_staging", staging(ambient="大屏线框持续旋转。"))
+    write_checkpoint_for(tmp_path, "art", "short_drama_art", art())
+    result = run(tmp_path, write(tmp_path, board(ambient="窗外细雨持续飘落。")))
+    assert result.returncode == 2
+    assert "ambientBaseline" in result.stderr
+
+
+def test_static_detail_sentinel_exempts_ambient_baseline(tmp_path):
+    write_checkpoint_for(tmp_path, "staging", "short_drama_staging", staging(ambient="大屏线框持续旋转。"))
+    write_checkpoint_for(tmp_path, "art", "short_drama_art", art())
+    storyboard = board(ambient=SENTINEL)
+    storyboard["episodes"][0]["segments"][0]["note"] = "固定机位静物特写"
+    result = run(tmp_path, write(tmp_path, storyboard))
+    assert result.returncode == 0, result.stderr
+
+
+def test_same_scene_ambient_drift_warns_without_note(tmp_path):
+    write_checkpoint_for(tmp_path, "staging", "short_drama_staging", staging())
+    write_checkpoint_for(tmp_path, "art", "short_drama_art", art())
+    result = run(tmp_path, write(tmp_path, two_segment_board()))
+    assert result.returncode == 0, result.stderr
+    assert any("ambientMotion" in w for w in json.loads(result.stdout)["warnings"])
+
+
+def test_same_scene_ambient_drift_with_notes_is_silent(tmp_path):
+    write_checkpoint_for(tmp_path, "staging", "short_drama_staging", staging())
+    write_checkpoint_for(tmp_path, "art", "short_drama_art", art())
+    result = run(tmp_path, write(tmp_path, two_segment_board(notes=("雨势变小。", "切到室内。"))))
+    assert result.returncode == 0, result.stderr
+    assert not any("ambientMotion" in w for w in json.loads(result.stdout)["warnings"])
+
+
+def test_sound_baseline_must_be_contained(tmp_path):
+    write_checkpoint_for(tmp_path, "staging", "short_drama_staging", staging(sound="室内电流底噪。"))
+    write_checkpoint_for(tmp_path, "art", "short_drama_art", art())
+    storyboard = board()
+    storyboard["episodes"][0]["segments"][0]["soundscape"] = "走廊脚步声。"
+    result = run(tmp_path, write(tmp_path, storyboard))
+    assert result.returncode == 2
+    assert "soundBaseline" in result.stderr

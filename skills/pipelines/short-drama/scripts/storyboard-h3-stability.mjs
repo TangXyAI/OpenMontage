@@ -10,6 +10,7 @@ const SIZE_DETAIL = {
   'extreme-close': ['极近特写'],
 };
 const SIZE_DETAIL_VALUES = new Set(Object.values(SIZE_DETAIL).flat());
+const SENTINEL = '无（固定机位静物特写）';
 const nonEmpty = value => typeof value === 'string' && value.trim().length > 0;
 
 function assert(condition, message) {
@@ -84,6 +85,42 @@ export function validateStoryboardH3Stability(storyboard, { art = null, staging 
         const hasSceneLighting = Array.isArray(artScene.lighting) && artScene.lighting.length > 0;
         assert(hasSceneLighting || everyCutDeclaresLighting,
           `Scene ${key} has no approved lighting state and not every cut declares lighting.`);
+      }
+
+      const baseline = scene.ambientBaseline;
+      const regular = segments.filter(segment => segment.ambientMotion !== SENTINEL);
+      if (baseline) {
+        for (const segment of regular) {
+          assert(norm(segment.ambientMotion).includes(norm(baseline)),
+            `Segment ${segment.id} ambientMotion does not contain the approved ambientBaseline.`);
+        }
+        for (const segment of segments) {
+          if (segment.ambientMotion === SENTINEL && !nonEmpty(segment.note)) {
+            warnings.push(`Segment ${segment.id} is a static detail insert in a scene with ambientBaseline but has no note.`);
+          }
+        }
+      } else if (regular.length > 1) {
+        const reference = norm(regular[0].ambientMotion);
+        for (const segment of regular.slice(1)) {
+          if (norm(segment.ambientMotion) !== reference && !nonEmpty(segment.note)) {
+            warnings.push(`Segment ${segment.id} ambientMotion differs from other segments in scene ${key}; reuse a baseline or add note.`);
+          }
+        }
+      }
+      const soundBaseline = scene.soundBaseline;
+      const withSound = segments.filter(segment => nonEmpty(segment.soundscape));
+      if (soundBaseline) {
+        for (const segment of withSound) {
+          assert(norm(segment.soundscape).includes(norm(soundBaseline)),
+            `Segment ${segment.id} soundscape does not contain the approved soundBaseline.`);
+        }
+      } else if (withSound.length > 1) {
+        const reference = norm(withSound[0].soundscape);
+        for (const segment of withSound.slice(1)) {
+          if (norm(segment.soundscape) !== reference && !nonEmpty(segment.note)) {
+            warnings.push(`Segment ${segment.id} soundscape differs from other segments in scene ${key}; reuse a baseline or add note.`);
+          }
+        }
       }
     }
   }
