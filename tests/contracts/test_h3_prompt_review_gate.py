@@ -135,3 +135,25 @@ def test_review_version_is_1_2():
     from lib.h3_prompt_review import REVIEW_VERSION
     assert REVIEW_VERSION == "1.2"
 
+
+def test_validate_rejects_stale_version_and_missing_check():
+    from lib.h3_prompt_review import validate_h3_prompt_review
+
+    prompt = """integrated_multimodal_description: [Shot 1] A car stops outside a dark mansion.
+overall_soundscape: Low engine rumble and rain.
+non_diegetic_music: N/A
+"""
+    report = build_h3_prompt_review(prompt, "text_to_video", _base_checks(), reference_labels=[])
+    assert report["status"] == "pass"
+
+    stale = {**report, "version": "1.1"}
+    stale_errors = validate_h3_prompt_review(prompt, "text_to_video", stale, expected_reference_labels=[])
+    assert any("version" in error for error in stale_errors), stale_errors
+
+    missing = {
+        **report,
+        "checks": {name: value for name, value in report["checks"].items() if name != "camera_action_sync"},
+    }
+    missing_errors = validate_h3_prompt_review(prompt, "text_to_video", missing, expected_reference_labels=[])
+    assert any("camera_action_sync" in error for error in missing_errors), missing_errors
+

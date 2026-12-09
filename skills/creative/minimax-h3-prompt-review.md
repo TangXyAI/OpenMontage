@@ -71,7 +71,7 @@ The helper does not invent semantic evidence; replace the placeholder evidence w
 
 `h3_prompt_review` carries `version`, `status`, `operation`, `prompt_sha256`, ordered `reference_labels`, `reference_context_sha256`, `generation_context_sha256`, `duration_seconds`, `shot_policy`, `reviewer`, `static_findings`, `checks`, and `findings`. The fingerprints bind the review to source images/RefMods and the exact timing/frame geometry. The required semantic check keys are:
 
-`mode_and_duration`, `subject_and_identity`, `references_and_labels`, `scene_geometry`, `action_and_state`, `framing_and_camera`, `dialogue_and_audio`, `visible_text_and_overlays`, `constraints_and_contradictions`.
+`mode_and_duration`, `subject_and_identity`, `references_and_labels`, `scene_geometry`, `action_and_state`, `framing_and_camera`, `background_dynamics`, `camera_action_sync`, `dialogue_and_audio`, `visible_text_and_overlays`, `constraints_and_contradictions`.
 
 ## Project evidence and prevention rules
 

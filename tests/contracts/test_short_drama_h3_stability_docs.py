@@ -39,6 +39,13 @@ def test_h3_skills_carry_the_new_rules():
     assert "camera_action_sync" in review
 
 
+def test_review_skill_enumerates_every_required_check():
+    review = (REPO / "skills/creative/minimax-h3-prompt-review.md").read_text(encoding="utf-8")
+    line = next(item for item in review.splitlines() if "`mode_and_duration`" in item)
+    for name in ("background_dynamics", "camera_action_sync"):
+        assert f"`{name}`" in line
+
+
 def test_vocabulary_maps_fields_to_terms_and_links():
     text = (REPO / "skills/creative/shot-camera-vocabulary.md").read_text(encoding="utf-8")
     for token in ("ambientMotion", "cameraTrigger", "焦距", "景别", "构图", "光线", "运镜",
