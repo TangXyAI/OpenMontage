@@ -102,5 +102,6 @@ def test_h3_skills_require_lighting_and_same_scene_continuity():
     assert "lighting" in authoring
     assert "same scene" in authoring or "adjacent segments" in authoring
     review = (REPO / "skills/creative/minimax-h3-prompt-review.md").read_text(encoding="utf-8").lower()
-    assert "lighting" in review
-    assert "same scene" in review or "adjacent segments" in review
+    assert "`framing_and_camera`:" in review and "light's direction" in review
+    assert "`background_dynamics`:" in review and "same scene" in review
+    assert "`dialogue_and_audio`:" in review and "ambient bed stays continuous" in review
