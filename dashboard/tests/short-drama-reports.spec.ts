@@ -980,3 +980,24 @@ test('共享身份与透明人服装展示并隔离过期状态', async ({page})
   await expect(page.locator('.character-detail .shared-identity-portraits').getByText(/共用正脸 · 已过期/)).toBeVisible();
   await expect(page.locator('.character-detail').getByRole('tabpanel').getByText('锚点：已过期',{exact:true})).toBeVisible();
 });
+
+test('分镜展示环境动态与运镜触发', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', ambientMotion: '大屏线框持续缓慢旋转', cuts: [{ seconds: 3, camera: 'Push In', cameraTrigger: '她抬眼时镜头短促前推', frame: '画面' }] }] }] };
+  await open(page, state('storyboard', 'short_drama_storyboard', board));
+  await expect(page.locator('[data-field="ambientMotion"]')).toContainText('大屏线框持续缓慢旋转');
+  await expect(page.locator('[data-field="cameraTrigger"]')).toContainText('她抬眼时镜头短促前推');
+});
+
+test('缺失环境动态与运镜触发时给出提示', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', cuts: [{ seconds: 3, camera: 'Push In', frame: '画面' }] }] }] };
+  await open(page, state('storyboard', 'short_drama_storyboard', board));
+  await expect(page.locator('[data-field="ambientMotion"]')).toContainText('未填写');
+  await expect(page.locator('[data-field="cameraTrigger"]')).toContainText('运镜未绑定触发动作');
+});
+
+test('分镜新字段在窄屏不横向溢出', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', ambientMotion: '超长环境动态'.repeat(20), cuts: [{ seconds: 3, camera: 'Push In', cameraTrigger: '超长触发动作'.repeat(20), frame: '画面' }] }] }] };
+  await open(page, state('storyboard', 'short_drama_storyboard', board));
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
