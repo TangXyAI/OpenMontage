@@ -120,3 +120,48 @@ def test_size_detail_consistent_with_size_passes(tmp_path):
            "size": "medium", "sizeDetail": "中近景"}
     result = run(tmp_path, write(tmp_path, board(cut=cut)))
     assert result.returncode == 0, result.stderr
+
+
+def write_checkpoint_for(tmp_path, stage, artifact_name, artifact):
+    value = {"stage": stage, "status": "completed", "human_approved": True,
+             "artifacts": {artifact_name: artifact}}
+    return write(tmp_path, value, f"checkpoint_{stage}.json")
+
+
+def art(lighting=("冷白顶灯",)):
+    return {"scenes": [{"id": "S01", "name": "简报室", "primary": True, "summary": "室内",
+                        "anchors": ["长桌"], "lighting": list(lighting),
+                        "image": {}, "usage": {}}]}
+
+
+def staging(ambient=None, sound=None):
+    scene = {"ep": 1, "scene": 1, "sceneId": "S01", "cast": [], "places": [],
+             "extras": 0, "extrasWhere": None}
+    if ambient is not None:
+        scene["ambientBaseline"] = ambient
+    if sound is not None:
+        scene["soundBaseline"] = sound
+    return {"scenes": [scene]}
+
+
+def test_missing_art_or_staging_checkpoint_is_skipped(tmp_path):
+    result = run(tmp_path, write(tmp_path, board()))
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["skipped"]
+
+
+def test_scene_without_lighting_and_without_cut_override_fails(tmp_path):
+    write_checkpoint_for(tmp_path, "staging", "short_drama_staging", staging())
+    write_checkpoint_for(tmp_path, "art", "short_drama_art", art(lighting=()))
+    result = run(tmp_path, write(tmp_path, board()))
+    assert result.returncode == 2
+    assert "lighting" in result.stderr
+
+
+def test_unapproved_staging_checkpoint_fails(tmp_path):
+    value = {"stage": "staging", "status": "completed", "human_approved": False,
+             "artifacts": {"short_drama_staging": staging()}}
+    write(tmp_path, value, "checkpoint_staging.json")
+    result = run(tmp_path, write(tmp_path, board()))
+    assert result.returncode == 2
+    assert "approved" in result.stderr.lower()

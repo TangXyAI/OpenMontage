@@ -20,10 +20,11 @@ function assert(condition, message) {
  * Validate the short-drama storyboard's H3 stability fields.
  * Throws on missing ambientMotion / cameraTrigger; returns counters and warnings.
  */
-export function validateStoryboardH3Stability(storyboard) {
+export function validateStoryboardH3Stability(storyboard, { art = null, staging = null } = {}) {
   assert(Array.isArray(storyboard?.episodes) && storyboard.episodes.length > 0, 'Storyboard has no episodes.');
 
   const warnings = [];
+  const skipped = [];
   let segmentCount = 0;
   let cutCount = 0;
 
@@ -57,10 +58,41 @@ export function validateStoryboardH3Stability(storyboard) {
     }
   }
 
+  const norm = value => String(value || '').trim().replace(/\s+/g, ' ');
+  const sceneSegments = new Map();
+  for (const episode of storyboard.episodes) {
+    for (const segment of episode.segments || []) {
+      const key = `${episode.ep}:${segment.sceneIndex}`;
+      if (!sceneSegments.has(key)) sceneSegments.set(key, []);
+      sceneSegments.get(key).push(segment);
+    }
+  }
+  if (!staging) {
+    skipped.push('lighting/continuity: approved staging checkpoint missing');
+  } else {
+    const stagingScenes = new Map((staging.scenes || []).map(scene => [`${scene.ep}:${scene.scene}`, scene]));
+    const artScenes = new Map(((art && art.scenes) || []).map(scene => [scene.id, scene]));
+    if (!art) skipped.push('lighting: approved art checkpoint missing');
+    for (const [key, segments] of sceneSegments) {
+      const scene = stagingScenes.get(key);
+      assert(scene, `Scene ${key} is missing from the approved staging artifact.`);
+      if (art) {
+        const artScene = artScenes.get(scene.sceneId);
+        assert(artScene, `Scene ${key} (${scene.sceneId}) is missing from the approved art artifact.`);
+        const cuts = segments.flatMap(segment => segment.cuts || []);
+        const everyCutDeclaresLighting = cuts.length > 0 && cuts.every(cut => nonEmpty(cut.lighting));
+        const hasSceneLighting = Array.isArray(artScene.lighting) && artScene.lighting.length > 0;
+        assert(hasSceneLighting || everyCutDeclaresLighting,
+          `Scene ${key} has no approved lighting state and not every cut declares lighting.`);
+      }
+    }
+  }
+
   return {
     episode_count: storyboard.episodes.length,
     segment_count: segmentCount,
     cut_count: cutCount,
     warnings,
+    skipped,
   };
 }

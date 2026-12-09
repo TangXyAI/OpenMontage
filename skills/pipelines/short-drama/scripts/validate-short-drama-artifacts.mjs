@@ -268,6 +268,17 @@ async function currentApprovedArtifact(projectRoot, stage, artifactName) {
   return { checkpoint, artifact };
 }
 
+async function approvedArtifactIfPresent(projectRoot, stage, artifactName) {
+  const checkpointPath = path.resolve(projectRoot, `checkpoint_${stage}.json`);
+  try {
+    await stat(checkpointPath);
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+  return (await currentApprovedArtifact(projectRoot, stage, artifactName)).artifact;
+}
+
 function episodeId(ep) { return `E${String(ep).padStart(2, "0")}`; }
 function shotInventory(storyboard) {
   assert(Array.isArray(storyboard.episodes) && storyboard.episodes.length > 0, "Storyboard has no episodes.");
@@ -1011,7 +1022,10 @@ async function main(argv) {
       assert(canonicalJson(current) === canonicalJson(suppliedArtifact), "Supplied checkpoint differs from the project's current approved storyboard.");
       assert(canonicalJson(current) === canonicalJson(storyboard), "Storyboard differs from the approved checkpoint artifact.");
     }
-    process.stdout.write(JSON.stringify(validateStoryboardH3Stability(storyboard)) + "\n");
+    process.stdout.write(JSON.stringify(validateStoryboardH3Stability(storyboard, {
+      staging: await approvedArtifactIfPresent(projectRoot, "staging", "short_drama_staging"),
+      art: await approvedArtifactIfPresent(projectRoot, "art", "short_drama_art"),
+    })) + "\n");
     return;
   }
   if (command === "render") {
