@@ -103,8 +103,8 @@ def test_late_wardrobe_reopens_reference_gate_without_replacing_storyboard(tmp_p
     rect={"name":"门","alt":"门","box":[0,0,1,1],"plan":[0,0,1,1],"on":True}
     staging={"source":"故事","locations":[{"sceneId":"S01","name":"房间","readFrom":"picture","referenceImagePath":"assets/scene.png","referenceImageSha256":"a"*64,"items":[rect]*4}],"scenes":[]}
     write_checkpoint(tmp_path,"wardrobe","staging","completed",{"short_drama_staging":staging},pipeline_type="short-drama",human_approved=True)
-    cut={"beats":[1,1],"seconds":3,"size":"中景","camera":"固定","characters":["C01"],"frame":"人物","shot":"行走","lens":"","cameraPosition":"","composition":"","eyeline":"","focus":"","stability":"stable"}
-    board={"source":"故事","episodes":[{"ep":1,"segments":[{"id":"E01-01","sceneIndex":1,"cuts":[cut],"h3Prompt":"画面","blocking":"站立"}]}]}
+    cut={"beats":[1,1],"seconds":3,"size":"中景","camera":"Static Shot","characters":["C01"],"frame":"人物","shot":"行走","lens":"","cameraPosition":"","composition":"","eyeline":"","focus":"","stability":"stable"}
+    board={"source":"故事","episodes":[{"ep":1,"segments":[{"id":"E01-01","sceneIndex":1,"ambientMotion":"窗外细雨持续飘落。","cuts":[cut],"h3Prompt":"画面","blocking":"站立"}]}]}
     write_checkpoint(tmp_path,"wardrobe","storyboard","completed",{"short_drama_storyboard":board},pipeline_type="short-drama",human_approved=True)
     before=(project/"checkpoint_storyboard.json").read_bytes()
     updated=inventory(); updated["character_references"][0]["outfits"].append({"outfit_id":"formal","variants":[]})
@@ -195,3 +195,48 @@ def test_shared_portrait_keys_must_match_roles():
     portraits['portrait_front'],portraits['portrait_side']=portraits['portrait_side'],portraits['portrait_front']
     with pytest.raises(jsonschema.ValidationError):
         validate_artifact('short_drama_reference_assets', data)
+
+
+def _storyboard_for_schema():
+    return {
+        "source": "故事",
+        "episodes": [{
+            "ep": 1,
+            "segments": [{
+                "id": "E01-01", "sceneIndex": 1, "blocking": "两人对坐",
+                "ambientMotion": "窗外细雨持续飘落，顶灯轻微闪烁。",
+                "h3Prompt": "integrated_multimodal_description: [Shot 1] A room.",
+                "cuts": [{
+                    "beats": [1, 1], "seconds": 3, "size": "中景", "camera": "Static Shot",
+                    "characters": ["C01"], "frame": "画面", "shot": "行走",
+                    "lens": "50mm 标准，中浅景深", "cameraPosition": "平视正面",
+                    "composition": "三分法", "eyeline": "对方面部", "focus": "锁定人物",
+                    "stability": "stable",
+                }],
+            }],
+        }],
+    }
+
+
+def test_storyboard_schema_requires_ambient_motion():
+    board = _storyboard_for_schema()
+    validate_artifact("short_drama_storyboard", board)
+    del board["episodes"][0]["segments"][0]["ambientMotion"]
+    with pytest.raises(jsonschema.ValidationError, match="ambientMotion"):
+        validate_artifact("short_drama_storyboard", board)
+
+
+def test_storyboard_schema_requires_camera_trigger_only_for_moving_camera():
+    board = _storyboard_for_schema()
+    cut = board["episodes"][0]["segments"][0]["cuts"][0]
+    cut["camera"] = "Push In"
+    with pytest.raises(jsonschema.ValidationError, match="cameraTrigger"):
+        validate_artifact("short_drama_storyboard", board)
+    cut["cameraTrigger"] = "她抬眼时镜头短促前推，落在面部中近景。"
+    validate_artifact("short_drama_storyboard", board)
+
+
+def test_storyboard_schema_accepts_chinese_static_camera():
+    board = _storyboard_for_schema()
+    board["episodes"][0]["segments"][0]["cuts"][0]["camera"] = "固定"
+    validate_artifact("short_drama_storyboard", board)
