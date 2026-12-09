@@ -98,3 +98,25 @@ def test_checkpoint_with_wrong_stage_fails(tmp_path):
     result = run(tmp_path, write(tmp_path, current), "--storyboard-checkpoint", str(supplied))
     assert result.returncode == 2
     assert "stage" in result.stderr
+
+
+def test_size_detail_conflicting_with_size_fails(tmp_path):
+    cut = {"beats": [1, 1], "seconds": 3, "camera": "Static Shot",
+           "size": "medium", "sizeDetail": "特写"}
+    result = run(tmp_path, write(tmp_path, board(cut=cut)))
+    assert result.returncode == 2
+    assert "sizeDetail" in result.stderr
+
+
+def test_medium_without_size_detail_warns(tmp_path):
+    cut = {"beats": [1, 1], "seconds": 3, "camera": "Static Shot", "size": "medium"}
+    result = run(tmp_path, write(tmp_path, board(cut=cut)))
+    assert result.returncode == 0, result.stderr
+    assert any("sizeDetail" in w for w in json.loads(result.stdout)["warnings"])
+
+
+def test_size_detail_consistent_with_size_passes(tmp_path):
+    cut = {"beats": [1, 1], "seconds": 3, "camera": "Static Shot",
+           "size": "medium", "sizeDetail": "中近景"}
+    result = run(tmp_path, write(tmp_path, board(cut=cut)))
+    assert result.returncode == 0, result.stderr
