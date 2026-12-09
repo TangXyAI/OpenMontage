@@ -1,0 +1,46 @@
+from pathlib import Path
+
+from lib.pipeline_loader import load_pipeline
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def stage(name):
+    manifest = load_pipeline("short-drama")
+    return next(item for item in manifest["stages"] if item["name"] == name)
+
+
+def test_manifest_review_focus_names_both_fields():
+    for name in ("storyboard", "assets"):
+        focus = " ".join(stage(name)["review_focus"])
+        assert "ambientMotion" in focus
+        assert "cameraTrigger" in focus
+    assets = " ".join(stage("assets")["success_criteria"])
+    assert "background_dynamics" in assets
+    assert "camera_action_sync" in assets
+
+
+def test_directors_gate_the_new_fields():
+    storyboard = (REPO / "skills/pipelines/short-drama/storyboard-director.md").read_text(encoding="utf-8")
+    assert "ambientMotion" in storyboard and "cameraTrigger" in storyboard
+    assert "validate-short-drama-artifacts.mjs storyboard" in storyboard
+    assets = (REPO / "skills/pipelines/short-drama/assets-director.md").read_text(encoding="utf-8")
+    assert "validate-short-drama-artifacts.mjs storyboard" in assets
+    assert "--storyboard-checkpoint" in assets
+    assert "ambientMotion" in assets
+
+
+def test_h3_skills_carry_the_new_rules():
+    authoring = (REPO / "skills/creative/minimax-h3-prompt-authoring.md").read_text(encoding="utf-8")
+    assert "continuous background motion" in authoring
+    assert "triggered by" in authoring
+    review = (REPO / "skills/creative/minimax-h3-prompt-review.md").read_text(encoding="utf-8")
+    assert "background_dynamics" in review
+    assert "camera_action_sync" in review
+
+
+def test_vocabulary_maps_fields_to_terms_and_links():
+    text = (REPO / "skills/creative/shot-camera-vocabulary.md").read_text(encoding="utf-8")
+    for token in ("ambientMotion", "cameraTrigger", "焦距", "景别", "构图", "光线", "运镜",
+                  "Cinematique", "Melies", "vvsvs.pro/cinematique", "melies.co/cinematic-techniques"):
+        assert token in text

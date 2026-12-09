@@ -17,6 +17,8 @@ Every H3 video prompt must be reviewed against the source brief, shot spec, exac
    - scene geometry and camera viewpoint agree with the location map and all references;
    - action has an observable start, sequence, and end state;
    - camera movement is mechanically possible; when meaningful, specify motion type, amplitude and speed in natural prose;
+   - `background_dynamics`: the prompt names continuous, visible background motion from the approved scene; `not_applicable` only for a genuinely static detail shot with a stated reason;
+   - `camera_action_sync`: every moving camera is triggered by an in-frame action, uses exactly one movement, and states its settle point; `not_applicable` only when the shot has no camera movement;
    - every speaker keeps a stable `(S1)` ID across shots; the ID, action and delivery stay outside `<d>`, while the tag contains the language and exact user-provided words and punctuation;
    - voiceover uses `says in an off-screen voiceover` and confirms closed lips; dialogue continuing over a cut uses `<scenetrans>`, while truncated speech uses `<cutoff>`;
    - dialogue, singing and diegetic music stay in the shot description; `overall_soundscape` holds ambient, physical and non-verbal sounds, while `non_diegetic_music` holds audience-only score;

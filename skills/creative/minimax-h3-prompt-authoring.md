@@ -28,6 +28,8 @@ Load this skill **before writing or revising** an H3 prompt. Treat the directive
 ### Visual direction and movement
 
 - Establish the overall scene, initial composition, subjects, wardrobe, environment, lighting and important props before the action develops.
+- Open every shot with the segment's continuous background motion (`ambientMotion`) in present continuous tense before the action develops; only describe elements present in the approved scene.
+- For a non-static camera, state that the single camera movement is triggered by an in-frame action (`cameraTrigger`), name exactly one movement, and state where it settles; never stack movements.
 - Describe observable action in a clear sequence with a start state, movement and end state.
 - Use physically possible camera directions. When meaningful, specify movement type, amplitude and speed in natural prose; distinguish camera rotation from camera translation.
 - Tie every reference label to its intended role in the scene. Do not combine incompatible views, locations, wardrobes, times or prop states without explaining the transition.

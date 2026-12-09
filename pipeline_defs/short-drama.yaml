@@ -368,9 +368,12 @@ stages:
       - Every script beat is assigned once to an ordered cut
       - Approved staging blocking appears in each scene's first segment
       - Segment/cut timing, dialogue, H3 structure, and references reconcile
+      - Each segment declares a continuous ambientMotion drawn only from approved scene elements
+      - Every non-static cut declares a cameraTrigger bound to an in-frame action
     success_criteria:
       - Schema-valid short_drama_storyboard
       - Upstream storyboard quality gates pass
+      - Every segment has ambientMotion and every moving cut has cameraTrigger validated by the storyboard gate
 
   - name: assets
     skill: pipelines/short-drama/assets-director
@@ -411,6 +414,8 @@ stages:
       - The selected Singularity V2 route, workflow hash, checkpoint, and embedded LoRA match the approved proposal
       - If identity_refmod was approved, comfyui_refmod and the project source catalog are ready; otherwise only the approved native Ref2VA image path is used
       - Every storyboard cut maps to one per-shot MP4 and exact reviewed prompt
+      - ambientMotion and cameraTrigger are carried into each per-cut H3 prompt
+      - The derived prompt is reviewed for background_dynamics and camera_action_sync
       - RefMods are ordered, current, and scoped to the cut's approved assets
       - The reference validator checks source paths, digests, character profiles and visual style before H3 submission
       - Native audio contains only in-scene dialogue; TTS is limited to voiceover
@@ -418,6 +423,7 @@ stages:
     success_criteria:
       - Schema-valid asset_manifest with one video asset per storyboard cut
       - All submitted H3 prompts have current h3_prompt_review evidence
+      - H3 prompt reviews include background_dynamics and camera_action_sync evidence
       - Project RefMod bindings match the selected workflow variant and approved catalog sources
       - No unapproved route/model substitution
     sub_stages:
