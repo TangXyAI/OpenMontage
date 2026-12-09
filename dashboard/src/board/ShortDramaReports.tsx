@@ -239,48 +239,69 @@ function CameraTrigger({ cut }: { cut: Data }) {
   return <div className="shot-camera-trigger" data-field="cameraTrigger"><b>运镜触发</b>{text ? <p>{text}</p> : <p className="warning">运镜未绑定触发动作</p>}</div>;
 }
 
-function resolveSceneLighting(context: Data, ep: unknown, sceneIndex: unknown): string {
+type SceneLighting = { state: string; detail: string; prompt: string };
+
+function resolveSceneLighting(context: Data, ep: unknown, sceneIndex: unknown): SceneLighting {
+  const empty = { state: '', detail: '', prompt: '' };
   const episodeNumber = Number(ep);
   const sceneNumber = Number(sceneIndex);
-  if (!Number.isFinite(episodeNumber) || !Number.isFinite(sceneNumber)) return '';
+  if (!Number.isFinite(episodeNumber) || !Number.isFinite(sceneNumber)) return empty;
   const stagingScene = records(context.short_drama_staging?.scenes)
     .find(scene => Number(scene.ep) === episodeNumber && Number(scene.scene) === sceneNumber);
-  if (typeof stagingScene?.lighting === 'string' && stagingScene.lighting.trim()) return stagingScene.lighting.trim();
-  const scriptEpisode = records(context.short_drama_script?.episodes).find(row => Number(row.ep) === episodeNumber);
-  const scriptScene = records(scriptEpisode?.scenes)[sceneNumber - 1];
-  if (typeof scriptScene?.lighting === 'string' && scriptScene.lighting.trim()) return scriptScene.lighting.trim();
+  const detail = typeof stagingScene?.lightingDetail === 'string' ? stagingScene.lightingDetail.trim() : '';
+  let state = typeof stagingScene?.lighting === 'string' ? stagingScene.lighting.trim() : '';
+  if (!state) {
+    const scriptEpisode = records(context.short_drama_script?.episodes).find(row => Number(row.ep) === episodeNumber);
+    const scriptScene = records(scriptEpisode?.scenes)[sceneNumber - 1];
+    state = typeof scriptScene?.lighting === 'string' ? scriptScene.lighting.trim() : '';
+  }
   const artScene = stagingScene
     ? records(context.short_drama_art?.scenes).find(scene => scene.id === stagingScene.sceneId)
     : null;
-  const artLighting = artScene?.lighting;
-  if (Array.isArray(artLighting)) {
-    const states = artLighting
-      .map((item: unknown) => {
-        if (typeof item === 'string') return item.trim();
-        if (item && typeof item === 'object') {
-          const state = (item as { state?: unknown }).state;
-          return typeof state === 'string' ? state.trim() : '';
-        }
-        return '';
-      })
-      .filter(state => state.length > 0);
-    if (states.length) return states.join('；');
-  } else if (typeof artLighting === 'string' && artLighting.trim()) {
-    return artLighting.trim();
+  const rawArtLighting = artScene?.lighting;
+  const artEntries = Array.isArray(rawArtLighting) ? rawArtLighting : [];
+  const stateOf = (item: unknown): string => {
+    if (typeof item === 'string') return item.trim();
+    if (item && typeof item === 'object') {
+      const value = (item as { state?: unknown }).state;
+      return typeof value === 'string' ? value.trim() : '';
+    }
+    return '';
+  };
+  if (!state) {
+    if (typeof rawArtLighting === 'string' && rawArtLighting.trim()) state = rawArtLighting.trim();
+    else state = artEntries.map(stateOf).filter(Boolean).join('；');
   }
-  return '';
+  const promptOf = (item: unknown): string => {
+    if (item && typeof item === 'object') {
+      const value = (item as { prompt?: unknown }).prompt;
+      return typeof value === 'string' ? value.trim() : '';
+    }
+    return '';
+  };
+  let prompt = '';
+  if (state) {
+    const match = artEntries.find(item => stateOf(item) === state);
+    if (match) prompt = promptOf(match);
+  }
+  if (!prompt && artEntries.length === 1) prompt = promptOf(artEntries[0]);
+  return { state, detail, prompt };
 }
 
-function ShotLighting({ cut, sceneLighting }: { cut: Data; sceneLighting?: string }) {
+function ShotLighting({ cut, sceneLighting }: { cut: Data; sceneLighting: SceneLighting }) {
   const override = typeof cut.lighting === 'string' ? cut.lighting.trim() : '';
-  const scene = typeof sceneLighting === 'string' ? sceneLighting.trim() : '';
-  if (!override && !scene) {
+  const state = sceneLighting.state.trim();
+  const detail = sceneLighting.detail.trim();
+  const prompt = sceneLighting.prompt.trim();
+  if (!override && !state && !detail) {
     return <div className="shot-lighting" data-field="lighting"><b>光照</b><p className="warning">未解析到光照</p></div>;
   }
   return <div className="shot-lighting" data-field="lighting">
     <b>光照</b>
     {override && <p><span className="lighting-source">切级覆盖</span>{override}</p>}
-    {scene && <p className={override ? 'scene-light' : undefined}><span className="lighting-source">场景光</span>{scene}</p>}
+    {state && <p className={override ? 'scene-light' : undefined}><span className="lighting-source">场景光</span>{state}</p>}
+    {detail && <p className="lighting-detail"><span className="lighting-source">光线</span>{detail}</p>}
+    {!detail && prompt && <details className="lighting-art"><summary>查看美术光照描述</summary><p>{prompt}</p></details>}
   </div>;
 }
 

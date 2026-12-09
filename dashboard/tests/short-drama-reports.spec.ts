@@ -1083,3 +1083,58 @@ test('没有已选光照时回退到 art 光照状态', async ({ page }) => {
   await open(page, fixture);
   await expect(page.locator('[data-field="lighting"]')).toContainText('晨雾；雾散近岸');
 });
+
+test('分镜镜头卡显示中文光照细节', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面' }] }] }] };
+  const fixture = state('storyboard', 'short_drama_storyboard', board);
+  fixture.artifacts.short_drama_staging = { scenes: [{ ep: 1, scene: 1, sceneId: 'S01', lighting: '浓雾清晨', lightingDetail: '浓白雾吞没栈桥远端，平光无影，湿木板反光。' }] };
+  fixture.artifacts.short_drama_art = { scenes: [{ id: 'S01', lighting: [{ state: '浓雾清晨', prompt: 'thick white fog' }] }] };
+  await open(page, fixture);
+  const lighting = page.locator('[data-field="lighting"]');
+  await expect(lighting).toContainText('光线');
+  await expect(lighting).toContainText('浓白雾吞没栈桥远端，平光无影，湿木板反光。');
+  await expect(lighting).not.toContainText('查看美术光照描述');
+});
+
+test('没有中文细节时展开 art 英文光照描述', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面' }] }] }] };
+  const fixture = state('storyboard', 'short_drama_storyboard', board);
+  fixture.artifacts.short_drama_staging = { scenes: [{ ep: 1, scene: 1, sceneId: 'S01', lighting: '浓雾清晨' }] };
+  fixture.artifacts.short_drama_art = { scenes: [{ id: 'S01', lighting: [{ state: '浓雾清晨', prompt: 'thick white fog, flat shadowless light' }] }] };
+  await open(page, fixture);
+  const lighting = page.locator('[data-field="lighting"]');
+  await expect(lighting.getByText('查看美术光照描述')).toBeVisible();
+  await expect(lighting).toContainText('thick white fog, flat shadowless light');
+});
+
+test('切级覆盖仍优先且场景细节同时显示', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面', lighting: '高位暖橙侧光压暗半脸' }] }] }] };
+  const fixture = state('storyboard', 'short_drama_storyboard', board);
+  fixture.artifacts.short_drama_staging = { scenes: [{ ep: 1, scene: 1, sceneId: 'S01', lighting: '浓雾清晨', lightingDetail: '浓白雾吞没栈桥远端。' }] };
+  await open(page, fixture);
+  const lighting = page.locator('[data-field="lighting"]');
+  await expect(lighting).toContainText('切级覆盖');
+  await expect(lighting).toContainText('高位暖橙侧光压暗半脸');
+  await expect(lighting).toContainText('浓白雾吞没栈桥远端。');
+});
+
+test('空白细节且没有 art prompt 时只显示状态名', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面' }] }] }] };
+  const fixture = state('storyboard', 'short_drama_storyboard', board);
+  fixture.artifacts.short_drama_staging = { scenes: [{ ep: 1, scene: 1, sceneId: 'S01', lighting: '浓雾清晨', lightingDetail: '   ' }] };
+  await open(page, fixture);
+  const lighting = page.locator('[data-field="lighting"]');
+  await expect(lighting).toContainText('浓雾清晨');
+  await expect(lighting.getByText('查看美术光照描述')).toHaveCount(0);
+});
+
+test('多条 art 光照无匹配时不展开描述', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面' }] }] }] };
+  const fixture = state('storyboard', 'short_drama_storyboard', board);
+  fixture.artifacts.short_drama_staging = { scenes: [{ ep: 1, scene: 1, sceneId: 'S01', lighting: '浓雾清晨' }] };
+  fixture.artifacts.short_drama_art = { scenes: [{ id: 'S01', lighting: [{ state: '晨雾', prompt: 'morning fog' }, { state: '雾散近岸', prompt: 'clearing fog' }] }] };
+  await open(page, fixture);
+  const lighting = page.locator('[data-field="lighting"]');
+  await expect(lighting).toContainText('浓雾清晨');
+  await expect(lighting.getByText('查看美术光照描述')).toHaveCount(0);
+});

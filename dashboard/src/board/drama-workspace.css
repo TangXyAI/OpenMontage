@@ -82,3 +82,6 @@
 .shot-ambient .warning,.shot-camera-trigger .warning,.shot-lighting .warning{color:var(--warning);font-weight:600}
 .lighting-source{flex:none;font-size:10px;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:4px;padding:2px 5px;letter-spacing:.03em;margin-right:6px}
 .shot-lighting p.scene-light{color:var(--muted)}
+.shot-lighting .lighting-detail{color:var(--text)}
+.shot-lighting .lighting-art summary{font-size:11px;color:var(--muted);cursor:pointer;margin-top:6px}
+.shot-lighting .lighting-art p{color:var(--muted);margin:6px 0 0;font-size:11.5px;line-height:1.7}
