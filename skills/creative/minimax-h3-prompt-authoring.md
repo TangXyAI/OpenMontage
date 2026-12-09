@@ -5,7 +5,7 @@ description: "Load before drafting any MiniMax H3 prompt; supplies the generatio
 
 # MiniMax H3 Prompt Authoring Rules
 
-Load this skill **before writing or revising** an H3 prompt. Treat the directive below as instructions to the prompt-writing agent, not as text to paste into the video's final prompt. The final H3 prompt should contain only the scene, shot, dialogue, sound, reference and alignment content required by its operation.
+Load this skill **before writing or revising** an H3 prompt. Treat the directive below as instructions to the prompt-writing agent, not as text to paste into the video's final prompt. The final H3 prompt should contain only the scene, shot, dialogue, sound, reference and alignment content required by its operation. For lens, framing, composition, lighting and camera vocabulary, use `creative/shot-camera-vocabulary.md` as the offline lookup; it also marks which style terms belong only to the art/style layer.
 
 ## Drafting Directive
 

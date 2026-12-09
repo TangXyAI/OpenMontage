@@ -58,3 +58,21 @@ def test_vocabulary_maps_fields_to_terms_and_links():
     for token in ("ambientMotion", "cameraTrigger", "焦距", "景别", "构图", "光线", "运镜",
                   "Cinematique", "Melies", "vvsvs.pro/cinematique", "melies.co/cinematic-techniques"):
         assert token in text
+
+
+def test_vocabulary_is_offline_comprehensive():
+    text = (REPO / "skills/creative/shot-camera-vocabulary.md").read_text(encoding="utf-8")
+    rows = [line for line in text.splitlines() if line.startswith("| ") and not line.startswith("| ---")]
+    assert len(rows) >= 120
+    for token in ("焦段", "光圈", "景别", "机位", "构图", "光线", "运镜", "风格", "反查"):
+        assert token in text
+
+
+def test_vocabulary_is_referenced_by_the_authoring_paths():
+    for relative in (
+        "skills/creative/minimax-h3-prompt-authoring.md",
+        "skills/pipelines/short-drama/storyboard-director.md",
+        "skills/pipelines/short-drama/assets-director.md",
+    ):
+        text = (REPO / relative).read_text(encoding="utf-8")
+        assert "shot-camera-vocabulary" in text
