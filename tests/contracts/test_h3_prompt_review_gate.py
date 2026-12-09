@@ -103,3 +103,35 @@ non_diegetic_music: N/A
     assert not result.success
     assert "MINIMAX_API_KEY not set" in result.error
 
+
+def _base_checks():
+    return {
+        name: {"status": "pass", "evidence": f"Reviewed {name} against the approved shot specification."}
+        for name in REQUIRED_CHECKS
+    }
+
+
+def test_review_requires_background_dynamics_evidence():
+    prompt = """integrated_multimodal_description: [Shot 1] A car stops outside a dark mansion.
+overall_soundscape: Low engine rumble and rain.
+non_diegetic_music: N/A
+"""
+    checks = {name: value for name, value in _base_checks().items() if name != "background_dynamics"}
+    report = build_h3_prompt_review(prompt, "text_to_video", checks, reference_labels=[])
+    assert report["status"] == "revise"
+
+
+def test_review_requires_camera_action_sync_evidence():
+    prompt = """integrated_multimodal_description: [Shot 1] A car stops outside a dark mansion.
+overall_soundscape: Low engine rumble and rain.
+non_diegetic_music: N/A
+"""
+    checks = {name: value for name, value in _base_checks().items() if name != "camera_action_sync"}
+    report = build_h3_prompt_review(prompt, "text_to_video", checks, reference_labels=[])
+    assert report["status"] == "revise"
+
+
+def test_review_version_is_1_2():
+    from lib.h3_prompt_review import REVIEW_VERSION
+    assert REVIEW_VERSION == "1.2"
+
