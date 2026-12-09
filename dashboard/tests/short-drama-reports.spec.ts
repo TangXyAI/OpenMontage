@@ -992,7 +992,9 @@ test('缺失环境动态与运镜触发时给出提示', async ({ page }) => {
   const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', cuts: [{ seconds: 3, camera: 'Push In', frame: '画面' }] }] }] };
   await open(page, state('storyboard', 'short_drama_storyboard', board));
   await expect(page.locator('[data-field="ambientMotion"]')).toContainText('未填写');
+  await expect(page.locator('[data-field="ambientMotion"] .warning')).toContainText('未填写');
   await expect(page.locator('[data-field="cameraTrigger"]')).toContainText('运镜未绑定触发动作');
+  await expect(page.locator('[data-field="cameraTrigger"] .warning')).toContainText('运镜未绑定触发动作');
 });
 
 test('分镜新字段在窄屏不横向溢出', async ({ page }) => {

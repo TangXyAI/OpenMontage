@@ -998,10 +998,18 @@ async function main(argv) {
     const checkpointPath = options["storyboard-checkpoint"];
     if (checkpointPath) {
       const checkpoint = await readJson(checkpointPath);
-      assert(checkpoint.status === "completed" && checkpoint.human_approved === true, "An approved storyboard checkpoint is required.");
-      const approved = checkpoint.artifacts?.short_drama_storyboard;
-      assert(approved && typeof approved === "object", "Storyboard checkpoint lacks short_drama_storyboard.");
-      assert(canonicalJson(approved) === canonicalJson(storyboard), "Storyboard differs from the approved checkpoint artifact.");
+      assert(checkpoint.stage === "storyboard", "Storyboard checkpoint stage must be storyboard.");
+      const supplied = checkpoint.artifacts?.short_drama_storyboard;
+      assert(
+        supplied && (typeof supplied === "object" || typeof supplied === "string"),
+        "Storyboard checkpoint lacks short_drama_storyboard.",
+      );
+      const suppliedArtifact = typeof supplied === "string"
+        ? JSON.parse(await readFile(projectFile(projectRoot, supplied, "Storyboard artifact"), "utf8"))
+        : supplied;
+      const { artifact: current } = await currentApprovedArtifact(projectRoot, "storyboard", "short_drama_storyboard");
+      assert(canonicalJson(current) === canonicalJson(suppliedArtifact), "Supplied checkpoint differs from the project's current approved storyboard.");
+      assert(canonicalJson(current) === canonicalJson(storyboard), "Storyboard differs from the approved checkpoint artifact.");
     }
     process.stdout.write(JSON.stringify(validateStoryboardH3Stability(storyboard)) + "\n");
     return;

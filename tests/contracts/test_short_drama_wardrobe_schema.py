@@ -240,3 +240,17 @@ def test_storyboard_schema_accepts_chinese_static_camera():
     board = _storyboard_for_schema()
     board["episodes"][0]["segments"][0]["cuts"][0]["camera"] = "固定"
     validate_artifact("short_drama_storyboard", board)
+
+
+def test_storyboard_schema_rejects_whitespace_only_fields():
+    board = _storyboard_for_schema()
+    board["episodes"][0]["segments"][0]["ambientMotion"] = "   "
+    with pytest.raises(jsonschema.ValidationError, match="ambientMotion"):
+        validate_artifact("short_drama_storyboard", board)
+
+    board = _storyboard_for_schema()
+    cut = board["episodes"][0]["segments"][0]["cuts"][0]
+    cut["camera"] = "Push In"
+    cut["cameraTrigger"] = "   "
+    with pytest.raises(jsonschema.ValidationError, match="cameraTrigger"):
+        validate_artifact("short_drama_storyboard", board)

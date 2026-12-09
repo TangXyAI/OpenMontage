@@ -46,6 +46,13 @@ def test_review_skill_enumerates_every_required_check():
         assert f"`{name}`" in line
 
 
+def test_static_detail_exemption_is_documented():
+    for relative in ("skills/pipelines/short-drama/storyboard-director.md",
+                     "skills/creative/shot-camera-vocabulary.md"):
+        text = (REPO / relative).read_text(encoding="utf-8")
+        assert "无（固定机位静物特写）" in text
+
+
 def test_vocabulary_maps_fields_to_terms_and_links():
     text = (REPO / "skills/creative/shot-camera-vocabulary.md").read_text(encoding="utf-8")
     for token in ("ambientMotion", "cameraTrigger", "焦距", "景别", "构图", "光线", "运镜",

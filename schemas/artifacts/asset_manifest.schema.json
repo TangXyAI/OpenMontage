@@ -41,6 +41,16 @@
               "findings": {"type": "array"}
             },
             "additionalProperties": true,
+            "allOf": [
+              {
+                "if": { "required": ["version"], "properties": { "version": { "const": "1.2" } } },
+                "then": {
+                  "properties": {
+                    "checks": { "required": ["background_dynamics", "camera_action_sync"] }
+                  }
+                }
+              }
+            ],
             "description": "Prompt review report tied to this exact selected H3 prompt."
           },
           "seed": { "type": "integer", "description": "Seed if applicable" },

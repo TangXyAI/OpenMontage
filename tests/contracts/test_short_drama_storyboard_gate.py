@@ -24,6 +24,12 @@ def write(tmp_path, value, name="storyboard.json"):
     return path
 
 
+def write_checkpoint(tmp_path, artifact, name="checkpoint_storyboard.json", stage="storyboard"):
+    value = {"stage": stage, "status": "completed", "human_approved": True,
+             "artifacts": {"short_drama_storyboard": artifact}}
+    return write(tmp_path, value, name)
+
+
 def run(tmp_path, storyboard_path, *extra):
     return subprocess.run(
         ["node", str(VALIDATOR), "storyboard", "--project-root", str(tmp_path), "--storyboard", str(storyboard_path), *extra],
@@ -52,16 +58,43 @@ def test_moving_cut_missing_trigger_fails(tmp_path):
 def test_approved_checkpoint_mismatch_fails(tmp_path):
     current = board()
     approved = board(ambient="门外风声持续呼啸。")
-    checkpoint = {"status": "completed", "human_approved": True,
-                  "artifacts": {"short_drama_storyboard": approved}}
-    result = run(tmp_path, write(tmp_path, current), "--storyboard-checkpoint", str(write(tmp_path, checkpoint, "checkpoint.json")))
+    write_checkpoint(tmp_path, approved)
+    supplied = write_checkpoint(tmp_path, approved, "supplied.json")
+    result = run(tmp_path, write(tmp_path, current), "--storyboard-checkpoint", str(supplied))
     assert result.returncode == 2
     assert "differs" in result.stderr
 
 
 def test_matching_approved_checkpoint_passes(tmp_path):
     current = board()
-    checkpoint = {"status": "completed", "human_approved": True,
-                  "artifacts": {"short_drama_storyboard": current}}
-    result = run(tmp_path, write(tmp_path, current), "--storyboard-checkpoint", str(write(tmp_path, checkpoint, "checkpoint.json")))
+    write_checkpoint(tmp_path, current)
+    supplied = write_checkpoint(tmp_path, current, "supplied.json")
+    result = run(tmp_path, write(tmp_path, current), "--storyboard-checkpoint", str(supplied))
     assert result.returncode == 0, result.stderr
+
+
+def test_supplied_checkpoint_must_match_project_checkpoint(tmp_path):
+    project_artifact = board(ambient="门外风声持续呼啸。")
+    supplied_artifact = board(ambient="河面雾气缓慢流动。")
+    write_checkpoint(tmp_path, project_artifact)
+    supplied = write_checkpoint(tmp_path, supplied_artifact, "supplied.json")
+    result = run(tmp_path, write(tmp_path, supplied_artifact), "--storyboard-checkpoint", str(supplied))
+    assert result.returncode == 2
+    assert "current approved" in result.stderr
+
+
+def test_checkpoint_artifact_as_relative_path_is_resolved(tmp_path):
+    current = board()
+    write_checkpoint(tmp_path, "storyboard.json")
+    supplied = write_checkpoint(tmp_path, "storyboard.json", "supplied.json")
+    result = run(tmp_path, write(tmp_path, current), "--storyboard-checkpoint", str(supplied))
+    assert result.returncode == 0, result.stderr
+
+
+def test_checkpoint_with_wrong_stage_fails(tmp_path):
+    current = board()
+    write_checkpoint(tmp_path, current)
+    supplied = write_checkpoint(tmp_path, current, "supplied.json", stage="assets")
+    result = run(tmp_path, write(tmp_path, current), "--storyboard-checkpoint", str(supplied))
+    assert result.returncode == 2
+    assert "stage" in result.stderr

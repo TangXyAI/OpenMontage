@@ -79,3 +79,4 @@
 .shot-ambient,.shot-camera-trigger{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;min-width:0;margin:0 0 10px;padding:10px 12px;border:1px dashed color-mix(in srgb,var(--line) 70%,var(--accent));border-radius:8px;background:color-mix(in srgb,var(--surface2) 70%,transparent);font-size:12px;overflow-wrap:anywhere}
 .shot-ambient b,.shot-camera-trigger b{flex:none;color:var(--muted);font-size:11px;letter-spacing:.04em}
 .shot-ambient p,.shot-camera-trigger p{flex:1 1 160px;min-width:0;margin:0;overflow-wrap:anywhere}
+.shot-ambient .warning,.shot-camera-trigger .warning{color:var(--warning);font-weight:600}

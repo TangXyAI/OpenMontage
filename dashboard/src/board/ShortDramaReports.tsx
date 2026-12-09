@@ -8,6 +8,7 @@ import { Staging } from './Staging';
 import { OutlineReport } from './OutlineReport';
 import { semanticVerdict } from '../../../skills/short-drama/upstream/semantic-review.mjs';
 import { hasEarlyProvenance, isSha256 } from '../../../skills/pipelines/short-drama/scripts/character-reference-provenance.mjs';
+import { STATIC_CAMERAS } from '../../../skills/pipelines/short-drama/scripts/storyboard-h3-stability.mjs';
 import { wardrobeFreshness } from './wardrobe-freshness';
 
 type Data = Record<string, any>;
@@ -228,14 +229,14 @@ function StoryboardProduction({board,script}:{board:Data;script:Data|undefined})
 
 function AmbientMotion({ value }: { value: unknown }) {
   const text = typeof value === 'string' ? value.trim() : '';
-  return <div className="shot-ambient" data-field="ambientMotion"><b>环境动态</b>{text ? <><p>{text}</p><CopyText text={text} label="复制环境动态" /></> : <p className="muted">未填写</p>}</div>;
+  return <div className="shot-ambient" data-field="ambientMotion"><b>环境动态</b>{text ? <><p>{text}</p><CopyText text={text} label="复制环境动态" /></> : <p className="warning">未填写</p>}</div>;
 }
 
 function CameraTrigger({ cut }: { cut: Data }) {
   const text = typeof cut.cameraTrigger === 'string' ? cut.cameraTrigger.trim() : '';
-  const moving = typeof cut.camera === 'string' && cut.camera !== '' && !['Static Shot', 'static shot', '固定', '静止'].includes(cut.camera);
+  const moving = typeof cut.camera === 'string' && cut.camera !== '' && !STATIC_CAMERAS.includes(cut.camera);
   if (!text && !moving) return null;
-  return <div className="shot-camera-trigger" data-field="cameraTrigger"><b>运镜触发</b>{text ? <p>{text}</p> : <p className="muted">运镜未绑定触发动作</p>}</div>;
+  return <div className="shot-camera-trigger" data-field="cameraTrigger"><b>运镜触发</b>{text ? <p>{text}</p> : <p className="warning">运镜未绑定触发动作</p>}</div>;
 }
 
 function StoryboardReport({value,project,quality,context}:{value:Data;project:string;quality?:Data;context:Data}) {
