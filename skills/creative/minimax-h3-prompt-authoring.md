@@ -33,6 +33,8 @@ Load this skill **before writing or revising** an H3 prompt. Treat the directive
 - Describe observable action in a clear sequence with a start state, movement and end state.
 - Use physically possible camera directions. When meaningful, specify movement type, amplitude and speed in natural prose; distinguish camera rotation from camera translation.
 - Tie every reference label to its intended role in the scene. Do not combine incompatible views, locations, wardrobes, times or prop states without explaining the transition.
+- State the light's direction, quality and lit surfaces, matching the approved scene lighting or the cut's declared lighting override.
+- Across cuts in the same scene, keep the background motion and ambient sound anchored to the approved scene baselines; a deliberate change is stated, not implied.
 
 ### Dialogue, screen text and sound
 

@@ -92,3 +92,15 @@ def test_gap_closure_fields_are_documented():
     )
     assert "sizeDetail" in focus
     assert "ambientBaseline" in focus
+
+
+def test_h3_skills_require_lighting_and_same_scene_continuity():
+    vocabulary = (REPO / "skills/creative/shot-camera-vocabulary.md").read_text(encoding="utf-8")
+    for token in ("sizeDetail", "中全景", "中近景", "近景"):
+        assert token in vocabulary
+    authoring = (REPO / "skills/creative/minimax-h3-prompt-authoring.md").read_text(encoding="utf-8").lower()
+    assert "lighting" in authoring
+    assert "same scene" in authoring or "adjacent segments" in authoring
+    review = (REPO / "skills/creative/minimax-h3-prompt-review.md").read_text(encoding="utf-8").lower()
+    assert "lighting" in review
+    assert "same scene" in review or "adjacent segments" in review

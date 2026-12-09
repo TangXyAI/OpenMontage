@@ -118,6 +118,20 @@ H3 的镜头正文仍遵守 `shot-writing.md` 与 `minimax-h3-prompt-authoring.m
 
 ---
 
+### 5 档 `size` ↔ 8 档 `sizeDetail`
+
+| `size` | 可选 `sizeDetail` |
+| --- | --- |
+| `extreme-wide` | `超远景` |
+| `wide` | `远景`、`全景` |
+| `medium` | `中全景`、`中景`、`中近景` |
+| `close` | `近景`、`特写` |
+| `extreme-close` | `极近特写` |
+
+中景/近景类镜头用 `sizeDetail` 消歧；`cameraPosition` 不再承担景别粒度。`lighting` 是场景光的可选覆盖，默认由 art 场景光决定。
+
+---
+
 ## 三、机位与角度（`cameraPosition`）
 
 ### 垂直角度
@@ -385,3 +399,6 @@ H3 的镜头正文仍遵守 `shot-writing.md` 与 `minimax-h3-prompt-authoring.m
 - [ ] 画外人物没有写名字，也没有写"某某不入画"。
 - [ ] 风格词只出现在 art/style 层，没有混进 H3 镜头正文。
 - [ ] 一处信息只写一遍：`size` 不重复景别，`cameraPosition` 不重复构图。
+- [ ] 中景/近景类镜头有 `sizeDetail`，且与 `size` 一致。
+- [ ] 打光可从场景光或 `cut.lighting` 解析，并已写进 H3 正文。
+- [ ] 同场多段复用了 staging 的 `ambientBaseline` / `soundBaseline`；偏离有 note。
