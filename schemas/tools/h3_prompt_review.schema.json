@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "status", "operation", "prompt_sha256", "reference_labels", "reference_context_sha256", "generation_context_sha256", "duration_seconds", "shot_policy", "reviewer", "static_findings", "checks", "findings"],
   "properties": {
-    "version": {"type": "string", "const": "1.2"},
+    "version": {"type": "string", "const": "1.3"},
     "status": {"type": "string", "enum": ["pass", "revise"]},
     "operation": {"type": "string", "enum": ["text_to_video", "image_to_video", "first_last_frame_to_video", "reference_to_video", "video_to_video", "video_to_video_reference", "video_to_video_edit", "video_edit"]},
     "prompt_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
@@ -18,12 +18,13 @@
     "static_findings": {"type": "array", "items": {"type": "string"}},
     "checks": {
       "type": "object",
-      "required": ["mode_and_duration", "subject_and_identity", "references_and_labels", "scene_geometry", "action_and_state", "framing_and_camera", "background_dynamics", "camera_action_sync", "dialogue_and_audio", "visible_text_and_overlays", "constraints_and_contradictions"],
+      "required": ["mode_and_duration", "subject_and_identity", "references_and_labels", "scene_geometry", "scene_view_binding", "action_and_state", "framing_and_camera", "background_dynamics", "camera_action_sync", "dialogue_and_audio", "visible_text_and_overlays", "constraints_and_contradictions"],
       "properties": {
         "mode_and_duration": {"$ref": "#/$defs/check"},
         "subject_and_identity": {"$ref": "#/$defs/check"},
         "references_and_labels": {"$ref": "#/$defs/check"},
         "scene_geometry": {"$ref": "#/$defs/check"},
+        "scene_view_binding": {"$ref": "#/$defs/check"},
         "action_and_state": {"$ref": "#/$defs/check"},
         "framing_and_camera": {"$ref": "#/$defs/check"},
         "background_dynamics": {"$ref": "#/$defs/check"},

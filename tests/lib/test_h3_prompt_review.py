@@ -1,5 +1,6 @@
 from lib.h3_prompt_review import (
     REQUIRED_CHECKS,
+    REVIEW_VERSION,
     build_h3_prompt_review,
     static_prompt_findings,
     validate_h3_prompt_review,
@@ -38,6 +39,23 @@ def passed_checks():
         name: {"status": "pass", "evidence": f"Reviewed {name.replace('_', ' ')} against shot spec and references."}
         for name in REQUIRED_CHECKS
     }
+
+
+def test_scene_view_binding_is_required():
+    assert REVIEW_VERSION == "1.3"
+    assert "scene_view_binding" in REQUIRED_CHECKS
+
+
+def test_previous_review_version_is_rejected():
+    prompt = ref2va_prompt()
+    report = build_h3_prompt_review(
+        prompt, "reference_to_video", passed_checks(), reference_labels=["<Picture 1>"]
+    )
+    stale = {**report, "version": "1.2"}
+    errors = validate_h3_prompt_review(
+        prompt, "reference_to_video", stale, expected_reference_labels=["<Picture 1>"]
+    )
+    assert any("version" in error for error in errors), errors
 
 
 def test_ref2va_valid_review_is_bound_to_exact_prompt_and_references():

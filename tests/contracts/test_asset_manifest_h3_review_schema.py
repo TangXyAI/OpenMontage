@@ -32,14 +32,19 @@ def full_checks():
     return {
         **LEGACY_CHECKS,
         **{name: {"status": "pass", "evidence": "Reviewed against the approved shot specification."}
-           for name in ("background_dynamics", "camera_action_sync")},
+           for name in ("background_dynamics", "camera_action_sync", "scene_view_binding")},
     }
 
 
-def test_v12_report_requires_both_new_checks():
-    jsonschema.validate(report("1.2", full_checks()), H3_REVIEW)
+def test_v13_report_requires_all_new_checks():
+    jsonschema.validate(report("1.3", full_checks()), H3_REVIEW)
     with pytest.raises(jsonschema.ValidationError, match="background_dynamics"):
-        jsonschema.validate(report("1.2", LEGACY_CHECKS), H3_REVIEW)
+        jsonschema.validate(report("1.3", LEGACY_CHECKS), H3_REVIEW)
+    without_scene_view = {
+        name: value for name, value in full_checks().items() if name != "scene_view_binding"
+    }
+    with pytest.raises(jsonschema.ValidationError, match="scene_view_binding"):
+        jsonschema.validate(report("1.3", without_scene_view), H3_REVIEW)
 
 
 def test_legacy_v11_report_remains_accepted():

@@ -15,6 +15,7 @@ Every H3 video prompt must be reviewed against the source brief, shot spec, exac
 4. Review the prompt semantics against the shot spec:
    - subject identity and wardrobe are anchored to the approved asset;
    - scene geometry and camera viewpoint agree with the location map and all references;
+   - `scene_view_binding`: when a short-drama cut binds two location images, the prompt names both roles in order — the establishing view (anchor) first, then the shot's camera view (view) — and names the view when only one location image is bound. Reference labels stay ordered anchor, view, then character labels and match the labels the generation call actually binds. The prompt describes only walls, doors and props visible in those views and does not import space from another camera position. The evidence matches the cut's `locationViewId`, the approved scene geometry and the approved reference hashes. Use `not_applicable` only for a non-short-drama H3 pipeline, with the reason stated;
    - action has an observable start, sequence, and end state;
    - `framing_and_camera`: camera movement is mechanically possible; when meaningful, specify motion type, amplitude and speed in natural prose. The prompt also states the light's direction, quality, colour temperature and lit surfaces, consistent with the approved scene lighting or the cut's declared lighting override; when `cut.sizeDetail` is present, the framing wording expresses it;
    - `background_dynamics`: the prompt names continuous, visible background motion from the approved scene, consistent with adjacent segments in the same scene; a deliberate change is stated. `not_applicable` only for a genuinely static detail shot with a stated reason;
@@ -71,7 +72,7 @@ The helper does not invent semantic evidence; replace the placeholder evidence w
 
 `h3_prompt_review` carries `version`, `status`, `operation`, `prompt_sha256`, ordered `reference_labels`, `reference_context_sha256`, `generation_context_sha256`, `duration_seconds`, `shot_policy`, `reviewer`, `static_findings`, `checks`, and `findings`. The fingerprints bind the review to source images/RefMods and the exact timing/frame geometry. The required semantic check keys are:
 
-`mode_and_duration`, `subject_and_identity`, `references_and_labels`, `scene_geometry`, `action_and_state`, `framing_and_camera`, `background_dynamics`, `camera_action_sync`, `dialogue_and_audio`, `visible_text_and_overlays`, `constraints_and_contradictions`.
+`mode_and_duration`, `subject_and_identity`, `references_and_labels`, `scene_geometry`, `scene_view_binding`, `action_and_state`, `framing_and_camera`, `background_dynamics`, `camera_action_sync`, `dialogue_and_audio`, `visible_text_and_overlays`, `constraints_and_contradictions`.
 
 ## Project evidence and prevention rules
 

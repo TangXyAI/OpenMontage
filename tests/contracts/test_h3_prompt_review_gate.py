@@ -131,9 +131,9 @@ non_diegetic_music: N/A
     assert report["status"] == "revise"
 
 
-def test_review_version_is_1_2():
+def test_review_version_is_1_3():
     from lib.h3_prompt_review import REVIEW_VERSION
-    assert REVIEW_VERSION == "1.2"
+    assert REVIEW_VERSION == "1.3"
 
 
 def test_validate_rejects_stale_version_and_missing_check():
@@ -146,7 +146,7 @@ non_diegetic_music: N/A
     report = build_h3_prompt_review(prompt, "text_to_video", _base_checks(), reference_labels=[])
     assert report["status"] == "pass"
 
-    stale = {**report, "version": "1.1"}
+    stale = {**report, "version": "1.2"}
     stale_errors = validate_h3_prompt_review(prompt, "text_to_video", stale, expected_reference_labels=[])
     assert any("version" in error for error in stale_errors), stale_errors
 

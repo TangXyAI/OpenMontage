@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 
-REVIEW_VERSION = "1.2"
+REVIEW_VERSION = "1.3"
 REF2VA_SECTIONS = (
     "subject_definitions",
     "summary",
@@ -32,6 +32,7 @@ REQUIRED_CHECKS = (
     "subject_and_identity",
     "references_and_labels",
     "scene_geometry",
+    "scene_view_binding",
     "action_and_state",
     "framing_and_camera",
     "background_dynamics",
