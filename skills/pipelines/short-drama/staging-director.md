@@ -1,8 +1,12 @@
-# Staging Director — Short Drama Pipeline
+# Staging Phase — `visual_design` Internal Reference
+
+> **Internal phase.** This file documents the image-grounding phase inside the
+> single `visual_design` stage. It is not an independent stage, has no sub-stage
+> gate, and writes no separate checkpoint.
 
 ## Purpose
 
-Plan every scene's opening positions from the approved screenplay and the actual approved location image. Never infer scene geometry from a prompt.
+Plan every scene's opening positions from the approved screenplay and the actual approved location image, inside `visual_design`. Never infer scene geometry from a prompt.
 
 ## Inputs and Output
 
@@ -21,7 +25,7 @@ Plan every scene's opening positions from the approved screenplay and the actual
 8. Run the vendored staging validator with screenplay, art bible and outline inputs. Then run `validate-short-drama-artifacts.mjs staging` with the project root, approved reference artifact and staging JSON. Any hash, path, or one-to-one join mismatch blocks the stage.
 9. Render the interactive Chinese staging report with `validate-short-drama-artifacts.mjs render-staging`. This wrapper passes the exact approved image paths to the vendored `renderHtml` function, so supplied PNG/JPG/WebP files appear in the report under their actual names and extensions.
 10. Produce the exact opening blocking sentence for every scene with the vendored blocking command. Store each sentence in `short_drama_staging` for automatic insertion into the first storyboard segment/cut.
-11. Request human approval and end the turn at the staging gate.
+11. Record the grounded blocking and its reviewed image hashes in the current `visual_design` checkpoint metadata. This is not a sub-stage gate: continue the demand loop or proceed to the final stage gate.
 
 ## Review
 

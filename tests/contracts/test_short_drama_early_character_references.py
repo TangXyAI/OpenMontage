@@ -127,7 +127,7 @@ def test_boundary_instructions_call_reference_validator_with_current_inputs(name
         assert f"--{flag} " in command
     assert "`stale_character_ids`" in instructions
     if name == "reference-assets-director":
-        assert "before completing `reference_assets`" in instructions
+        assert "before completing the `visual_design` stage" in instructions
     else:
         assert "before each H3 submission" in instructions
         assert instructions.index(command) < instructions.index("Call `comfyui_video` directly")

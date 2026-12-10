@@ -187,19 +187,32 @@ async function validateSharedGenerationRequest({ projectRoot, profile, baseline,
   return {valid:true,plan_sha256:planRef.sha256,output_path:item.output_path,edit_depth:editDepth};
 }
 
-export async function validateWardrobeGenerationRequest({ projectRoot, profile, baseline, variant, checkpoint, item }) {
-  const planRef = checkpoint?.metadata?.review_artifacts?.wardrobe_image_batch_plan;
-  const approval = checkpoint?.metadata?.wardrobe_image_batch_approval;
-  assert(approval?.user_approved === true && isSha256(planRef?.sha256) && approval.plan_sha256 === planRef.sha256, "An explicitly approved wardrobe plan is required.");
-  const currentCheckpoint = JSON.parse(await readFile(await requireFile(projectRoot, "checkpoint_reference_assets.json", "Current reference-assets checkpoint"), "utf8"));
-  assert(checkpoint?.stage === "reference_assets" && canonicalJson(currentCheckpoint) === canonicalJson(checkpoint), "Wardrobe plan checkpoint differs from the current reference-assets checkpoint.");
-  const characterCheckpoint = JSON.parse(await readFile(await requireFile(projectRoot, "checkpoint_characters.json", "Current characters checkpoint"), "utf8"));
-  assert(characterCheckpoint.stage === "characters" && characterCheckpoint.status === "completed" && characterCheckpoint.human_approved === true, "An approved characters checkpoint is required.");
-  if (currentCheckpoint.project_id || characterCheckpoint.project_id) assert(currentCheckpoint.project_id === characterCheckpoint.project_id, "Characters and reference checkpoints belong to different projects.");
-  let bible = characterCheckpoint.artifacts?.short_drama_characters;
+async function approvedCharacterBible({ projectRoot, profile, characterCheckpoint, visualDesignCheckpoint }) {
+  const checkpoint = visualDesignCheckpoint ?? characterCheckpoint;
+  if (!checkpoint) return null;
+  if (visualDesignCheckpoint) {
+    assert(checkpoint.stage === "visual_design", "Wardrobe visual-design checkpoint stage must be visual_design.");
+    assert(checkpoint.artifacts?.short_drama_characters !== undefined && checkpoint.artifacts?.short_drama_reference_assets !== undefined,
+      "Wardrobe visual-design checkpoint must include the character bible and reference inventory.");
+  } else {
+    assert(checkpoint.stage === "characters" && checkpoint.status === "completed" && checkpoint.human_approved === true, "An approved characters checkpoint is required.");
+  }
+  let bible = checkpoint.artifacts?.short_drama_characters;
   if (typeof bible === "string") bible = JSON.parse(await readFile(await requireFile(projectRoot, bible, "Approved character bible"), "utf8"));
   const approvedProfiles = (bible?.characters || []).filter(row => row.id === profile?.id);
   assert(approvedProfiles.length === 1 && canonicalJson(approvedProfiles[0]) === canonicalJson(profile), "Approved character profile differs from the current request.");
+  return bible;
+}
+
+export async function validateWardrobeGenerationRequest({ projectRoot, profile, baseline, variant, checkpoint, item, characterCheckpoint, visualDesignCheckpoint }) {
+  const planRef = checkpoint?.metadata?.review_artifacts?.wardrobe_image_batch_plan;
+  const approval = checkpoint?.metadata?.wardrobe_image_batch_approval;
+  assert(approval?.user_approved === true && isSha256(planRef?.sha256) && approval.plan_sha256 === planRef.sha256, "An explicitly approved wardrobe plan is required.");
+  assert(["reference_assets", "visual_design"].includes(checkpoint?.stage), "Wardrobe plan checkpoint must be a reference-assets or visual-design checkpoint.");
+  if (checkpoint.project_id && (visualDesignCheckpoint?.project_id || characterCheckpoint?.project_id)) {
+    assert((visualDesignCheckpoint ?? characterCheckpoint).project_id === checkpoint.project_id, "Wardrobe checkpoint and character approval belong to different projects.");
+  }
+  await approvedCharacterBible({ projectRoot, profile, characterCheckpoint, visualDesignCheckpoint });
   const planFile = await requireFile(projectRoot, planRef.path, "Approved wardrobe plan");
   await verifyReferenceHash(planFile, planRef.sha256, "Approved wardrobe plan");
   const plan = JSON.parse(await readFile(planFile, "utf8"));
@@ -210,7 +223,7 @@ export async function validateWardrobeGenerationRequest({ projectRoot, profile, 
   const approvedStyle = currentCharacterStyle(proposalCheckpoint.artifact, decisionLog);
   assert(approvedStyle && sha256(canonicalJson(approvedStyle)) === plan.visual_style_sha256, "Wardrobe style differs from the approved proposal.");
   assert(Array.isArray(plan.items) && plan.items.filter(row => canonicalJson(row) === canonicalJson(item)).length === 1, "Wardrobe request must exactly match one approved plan item.");
-  let sharedInventory = currentCheckpoint.artifacts?.short_drama_reference_assets;
+  let sharedInventory = checkpoint.artifacts?.short_drama_reference_assets;
   if (typeof sharedInventory === "string") sharedInventory = JSON.parse(await readFile(await requireFile(projectRoot, sharedInventory, "Current wardrobe inventory"), "utf8"));
   const sharedRecords = (sharedInventory?.character_references || []).filter(row => row.character_id === item.character_id);
   if (sharedRecords.length === 1 && sharedRecords[0].reference_layout === SHARED_WARDROBE_LAYOUT) {
@@ -224,7 +237,7 @@ export async function validateWardrobeGenerationRequest({ projectRoot, profile, 
   const outfits = (profile.outfits || []).filter(outfit => outfit.outfit_id === item.outfit_id);
   assert(outfits.length === 1 && outfits[0].approval === "approved" && item.outfit_sha256 === outfitDigest(outfits[0]), "Wardrobe requires the approved current outfit.");
   assert(variant && variant.variant_id === item.variant_id && variant.version === item.version && item.variant_sha256 === variantDigest(variant), "Wardrobe requires the current variant visual specification.");
-  let inventory = currentCheckpoint.artifacts?.short_drama_reference_assets;
+  let inventory = checkpoint.artifacts?.short_drama_reference_assets;
   if (typeof inventory === "string") inventory = JSON.parse(await readFile(await requireFile(projectRoot, inventory, "Current wardrobe inventory"), "utf8"));
   assert(inventory && typeof inventory === "object", "Current reference checkpoint lacks a wardrobe inventory.");
   const recorded = resolveWardrobePack(inventory, item.character_id, item.outfit_id, item.variant_id, item.version);
@@ -275,6 +288,11 @@ async function currentApprovedCheckpoint(projectRoot, stage) {
   const checkpoint = JSON.parse(await readFile(await requireFile(projectRoot, `checkpoint_${stage}.json`, `Current ${stage} checkpoint`), "utf8"));
   assert(checkpoint.stage === stage && checkpoint.status === "completed" && checkpoint.human_approved === true, `An approved ${stage} checkpoint is required.`);
   return checkpoint;
+}
+
+async function checkpointArtifact(projectRoot, value, label) {
+  if (typeof value !== "string") return value;
+  return JSON.parse(await readFile(await requireFile(projectRoot, value, label), "utf8"));
 }
 
 async function approvedArtifactIfPresent(projectRoot, stage, artifactName) {
@@ -1226,9 +1244,37 @@ async function main(argv) {
   const { command, options } = parseArgs(argv);
   const projectRoot = requireOption(options, "project-root");
   if (command === "wardrobe-generation") {
-    const [characters, referenceAssets, checkpoint, item] = await Promise.all(
-      ["characters", "reference-assets", "checkpoint", "request"].map(name => readJson(requireOption(options, name))),
-    );
+    const item = await readJson(requireOption(options, "request"));
+    const designPath = options["visual-design-checkpoint"];
+    let characters;
+    let referenceAssets;
+    let checkpoint;
+    let visualDesignCheckpoint;
+    if (designPath) {
+      // The single visual_design stage keeps all five design artifacts in one
+      // checkpoint. Bind any explicitly supplied input to that checkpoint so
+      // the generation request can never drift from the approved stage.
+      visualDesignCheckpoint = await readJson(designPath);
+      assert(visualDesignCheckpoint.stage === "visual_design", "Wardrobe visual-design checkpoint stage must be visual_design.");
+      const artifacts = visualDesignCheckpoint.artifacts || {};
+      assert(artifacts.short_drama_characters !== undefined && artifacts.short_drama_reference_assets !== undefined,
+        "Visual-design checkpoint lacks the character bible or reference inventory.");
+      characters = await checkpointArtifact(projectRoot, artifacts.short_drama_characters, "Character bible");
+      referenceAssets = await checkpointArtifact(projectRoot, artifacts.short_drama_reference_assets, "Reference inventory");
+      checkpoint = visualDesignCheckpoint;
+      for (const [name, expected] of [
+        ["characters", characters],
+        ["reference-assets", referenceAssets],
+        ["checkpoint", checkpoint],
+      ]) {
+        if (options[name] === undefined) continue;
+        assert(canonicalJson(await readJson(options[name])) === canonicalJson(expected), `--${name} differs from the visual-design checkpoint.`);
+      }
+    } else {
+      [characters, referenceAssets, checkpoint] = await Promise.all(
+        ["characters", "reference-assets", "checkpoint"].map(name => readJson(requireOption(options, name))),
+      );
+    }
     const profiles = (characters.characters || []).filter(profile => profile.id === item.character_id);
     assert(profiles.length === 1, `Character ${item.character_id} is missing or ambiguous.`);
     const records = (referenceAssets.character_references || []).filter(row => row.character_id === item.character_id);
@@ -1237,7 +1283,7 @@ async function main(argv) {
     const { baseline, variant } = identityStage
       ? { baseline: records[0].identity_baseline, variant: undefined }
       : resolveWardrobePack(referenceAssets, item.character_id, item.outfit_id, item.variant_id, item.version);
-    const result = await validateWardrobeGenerationRequest({ projectRoot, profile: profiles[0], baseline, variant, checkpoint, item });
+    const result = await validateWardrobeGenerationRequest({ projectRoot, profile: profiles[0], baseline, variant, checkpoint, item, visualDesignCheckpoint });
     process.stdout.write(JSON.stringify(result) + "\n");
     return;
   }
