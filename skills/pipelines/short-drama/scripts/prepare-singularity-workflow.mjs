@@ -39,6 +39,9 @@ const NATIVE_BINDINGS = {
   seed: [{ node: "233", input: "seed" }],
   "reference_images.location": [{ node: "214", input: "image" }],
 };
+const SECOND_LOCATION_LOADER_BASE = "214b";
+const SECOND_LOCATION_SCALE_BASE = "226b";
+const LOCATION_INPUTS = ["ref_images.ref_image_0", "ref_images.ref_image_1"];
 const PROJECT_REFMOD_BINDINGS = {
   prompt: [{ node: "11", input: "prompt" }],
   num_frames: [{ node: "11", input: "length" }],
@@ -106,6 +109,71 @@ function expectOnlyConsumer(workflow, sourceId, nodeId, inputName) {
   }
 }
 
+function requireLocationChain(workflow, inputName) {
+  const scaleConnection = connectionFrom(workflow["11"]?.inputs?.[inputName]);
+  if (!scaleConnection) {
+    fail("Singularity V2 Ref2VA input " + inputName + " must be connected to an ImageScaleToTotalPixels loader chain.");
+  }
+  const scaleId = scaleConnection[0];
+  const scale = requireNode(workflow, scaleId, "ImageScaleToTotalPixels");
+  const loaderConnection = connectionFrom(scale.inputs.image);
+  if (!loaderConnection) {
+    fail("Singularity V2 scale node " + scaleId + " for " + inputName + " has no LoadImage source.");
+  }
+  const loaderId = loaderConnection[0];
+  requireNode(workflow, loaderId, "LoadImage");
+  expectOnlyConsumer(workflow, loaderId, scaleId, "image");
+  expectOnlyConsumer(workflow, scaleId, "11", inputName);
+  return { loaderId, scaleId };
+}
+
+function uniqueNodeId(workflow, base) {
+  if (!Object.hasOwn(workflow, base)) return base;
+  const stem = base.slice(0, -1);
+  let code = base.charCodeAt(base.length - 1) + 1;
+  let candidate = stem + String.fromCharCode(code);
+  while (Object.hasOwn(workflow, candidate)) {
+    code += 1;
+    candidate = stem + String.fromCharCode(code);
+  }
+  return candidate;
+}
+
+export function injectSecondLocationChain(workflow) {
+  if (!workflow || Array.isArray(workflow) || typeof workflow !== "object") {
+    fail("Singularity V2 workflow must be an API-format graph object.");
+  }
+  const injected = structuredClone(workflow);
+  const ref2va = requireNode(injected, ...NODE_TYPES.ref2va);
+  const first = requireLocationChain(injected, "ref_images.ref_image_0");
+  if (!Object.hasOwn(ref2va.inputs, "ref_images.ref_image_1")) {
+    fail("Singularity V2 Ref2VA node 11 has no ref_images.ref_image_1 input key; regenerate the API graph with the second reference slot.");
+  }
+  const secondValue = ref2va.inputs["ref_images.ref_image_1"];
+  let second;
+  if (secondValue === null || secondValue === "") {
+    const loaderId = uniqueNodeId(injected, SECOND_LOCATION_LOADER_BASE);
+    const scaleId = uniqueNodeId(injected, SECOND_LOCATION_SCALE_BASE);
+    const scaleInputs = structuredClone(injected[first.scaleId].inputs);
+    scaleInputs.image = [loaderId, 0];
+    injected[loaderId] = { class_type: "LoadImage", inputs: { image: "" } };
+    injected[scaleId] = { class_type: "ImageScaleToTotalPixels", inputs: scaleInputs };
+    ref2va.inputs["ref_images.ref_image_1"] = [scaleId, 0];
+    second = requireLocationChain(injected, "ref_images.ref_image_1");
+  } else if (Array.isArray(secondValue)) {
+    second = requireLocationChain(injected, "ref_images.ref_image_1");
+  } else {
+    fail("Singularity V2 ref_images.ref_image_1 must be a connection or an empty slot; found a scalar value.");
+  }
+  return {
+    workflow: injected,
+    bindings: {
+      "reference_images.location": [{ node: first.loaderId, input: "image" }],
+      "reference_images.location_view": [{ node: second.loaderId, input: "image" }],
+    },
+  };
+}
+
 function requireSafeDestination(projectRoot, outputPath, sourcePath) {
   const relative = path.relative(projectRoot, outputPath);
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
@@ -171,8 +239,15 @@ function validateSourceGraph(workflow) {
   requireConnection(workflow, "226", "image", "214", 0);
   expectOnlyConsumer(workflow, "214", "226", "image");
   expectOnlyConsumer(workflow, "226", "11", "ref_images.ref_image_0");
+  if (!Object.hasOwn(ref2va.inputs, "ref_images.ref_image_1")) {
+    fail("Singularity V2 source graph is missing the ref_images.ref_image_1 input key.");
+  }
+  requireLocationChain(workflow, "ref_images.ref_image_1");
   const imageInputs = Object.keys(ref2va.inputs).filter((name) => name.startsWith("ref_images."));
-  if (imageInputs.length !== 1) fail("Singularity V2 source graph must bind exactly one location image input.");
+  const expectedImageInputs = new Set(LOCATION_INPUTS);
+  if (imageInputs.length !== 2 || imageInputs.some((name) => !expectedImageInputs.has(name))) {
+    fail("Singularity V2 source graph must bind exactly two location image inputs (ref_image_0 and ref_image_1), each uniquely consumed.");
+  }
 
   requireConnection(workflow, "121", "model", "30", 0);
   requireConnection(workflow, "148", "model", "121", 0);
@@ -199,9 +274,14 @@ function validateSourceGraph(workflow) {
 function projectRefmodVariant(nativeWorkflow) {
   const workflow = structuredClone(nativeWorkflow);
   const ref2va = workflow["11"];
-  delete ref2va.inputs["ref_images.ref_image_0"];
-  delete workflow["226"];
-  delete workflow["214"];
+  for (const inputName of LOCATION_INPUTS) {
+    const scaleId = connectionFrom(ref2va.inputs[inputName])?.[0];
+    delete ref2va.inputs[inputName];
+    if (!scaleId) continue;
+    const loaderId = connectionFrom(workflow[scaleId]?.inputs?.image)?.[0];
+    delete workflow[scaleId];
+    if (loaderId) delete workflow[loaderId];
+  }
   return workflow;
 }
 
@@ -226,10 +306,13 @@ export async function prepareSingularityWorkflow({
   const sourcePath = path.resolve(sourceWorkflowPath);
   const sourceBytes = await readFile(sourcePath);
   const sourceText = sourceBytes.toString("utf8").replace(/^\uFEFF/, "");
-  const workflow = JSON.parse(sourceText);
-  if (!workflow || Array.isArray(workflow) || typeof workflow !== "object" || "nodes" in workflow || "links" in workflow) {
+  const sourceWorkflow = JSON.parse(sourceText);
+  if (!sourceWorkflow || Array.isArray(sourceWorkflow) || typeof sourceWorkflow !== "object" || "nodes" in sourceWorkflow || "links" in sourceWorkflow) {
     fail("Selected workflow is not a ComfyUI API-format graph.");
   }
+  const injected = injectSecondLocationChain(sourceWorkflow);
+  const workflow = injected.workflow;
+  const nativeBindings = { ...NATIVE_BINDINGS, ...injected.bindings };
   const parts = validateSourceGraph(workflow);
   const { ref2va, resolution, unet, sceneImage, lora, sampler, output } = parts;
 
@@ -309,9 +392,9 @@ export async function prepareSingularityWorkflow({
   return {
     workflow_path: nativeOutputPath,
     output_node: String(variantRoute.output_node || "243"),
-    workflow_bindings: NATIVE_BINDINGS,
+    workflow_bindings: nativeBindings,
     workflow_variants: {
-      native_ref2va: { workflow_path: nativeOutputPath, output_node: "243", workflow_bindings: NATIVE_BINDINGS },
+      native_ref2va: { workflow_path: nativeOutputPath, output_node: "243", workflow_bindings: nativeBindings },
       project_refmod: { workflow_path: refmodOutputPath, output_node: "243", workflow_bindings: PROJECT_REFMOD_BINDINGS },
     },
     workflow_model: "MiniMax-H3 Singularity V2 Ref2VA (local)",
