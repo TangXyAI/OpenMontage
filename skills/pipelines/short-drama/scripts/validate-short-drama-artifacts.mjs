@@ -8,7 +8,9 @@ import { renderHtml } from "../../../short-drama/upstream/novel-staging/scripts/
 import { EARLY_PACK_DIGESTS, hasEarlyProvenance, IMAGE_PROVENANCE, isSha256 } from "./character-reference-provenance.mjs";
 import { semanticVerdict } from "../../../short-drama/upstream/semantic-review.mjs";
 import { SHARED_WARDROBE_LAYOUT, resolveSharedWardrobeViews, validateLineageGraph, checkProposedEditDepth } from "./shared-wardrobe.mjs";
-import { validateStoryboardH3Stability } from "./storyboard-h3-stability.mjs";
+import { validateStoryboardH3Stability, validateStoryboardSceneViews } from "./storyboard-h3-stability.mjs";
+
+export { validateStoryboardSceneViews } from "./storyboard-h3-stability.mjs";
 
 function fail(message) { throw new Error(message); }
 function assert(condition, message) { if (!condition) fail(message); }
@@ -277,6 +279,24 @@ async function approvedArtifactIfPresent(projectRoot, stage, artifactName) {
     throw error;
   }
   return (await currentApprovedArtifact(projectRoot, stage, artifactName)).artifact;
+}
+
+// Approved staging is authoritative; the approved script fills any gap so a
+// storyboard can be checked even before its location anchors land.
+function storyboardSceneMap({ staging, script } = {}) {
+  const sceneMap = {};
+  for (const scene of staging?.scenes || []) {
+    if (Number.isInteger(scene?.ep) && Number.isInteger(scene?.scene) && typeof scene?.sceneId === "string" && scene.sceneId) {
+      sceneMap[`${scene.ep}:${scene.scene}`] = scene.sceneId;
+    }
+  }
+  for (const episode of script?.episodes || []) {
+    (episode?.scenes || []).forEach((scene, index) => {
+      const key = `${episode?.ep}:${index + 1}`;
+      if (typeof scene?.sceneId === "string" && scene.sceneId && sceneMap[key] === undefined) sceneMap[key] = scene.sceneId;
+    });
+  }
+  return sceneMap;
 }
 
 function episodeId(ep) { return `E${String(ep).padStart(2, "0")}`; }
@@ -1110,10 +1130,27 @@ async function main(argv) {
       assert(canonicalJson(current) === canonicalJson(suppliedArtifact), "Supplied checkpoint differs from the project's current approved storyboard.");
       assert(canonicalJson(current) === canonicalJson(storyboard), "Storyboard differs from the approved checkpoint artifact.");
     }
-    process.stdout.write(JSON.stringify(validateStoryboardH3Stability(storyboard, {
-      staging: await approvedArtifactIfPresent(projectRoot, "staging", "short_drama_staging"),
-      art: await approvedArtifactIfPresent(projectRoot, "art", "short_drama_art"),
-    })) + "\n");
+    const [staging, art, script, referenceAssets] = await Promise.all([
+      approvedArtifactIfPresent(projectRoot, "staging", "short_drama_staging"),
+      approvedArtifactIfPresent(projectRoot, "art", "short_drama_art"),
+      approvedArtifactIfPresent(projectRoot, "drama_script", "short_drama_script"),
+      approvedArtifactIfPresent(projectRoot, "reference_assets", "short_drama_reference_assets"),
+    ]);
+    const stability = validateStoryboardH3Stability(storyboard, { staging, art });
+    const sceneViews = validateStoryboardSceneViews(storyboard, {
+      referenceAssets: referenceAssets ?? { scene_images: [] },
+      sceneMap: storyboardSceneMap({ staging, script }),
+    });
+    process.stdout.write(JSON.stringify({
+      ...stability,
+      warnings: [...stability.warnings, ...sceneViews.warnings.map(warning => warning.detail)],
+      scene_views: sceneViews,
+      status: sceneViews.status,
+    }) + "\n");
+    if (sceneViews.status === "fail") {
+      for (const finding of sceneViews.findings) process.stderr.write(`${finding.code}: ${finding.detail}\n`);
+      process.exitCode = 2;
+    }
     return;
   }
   if (command === "render") {

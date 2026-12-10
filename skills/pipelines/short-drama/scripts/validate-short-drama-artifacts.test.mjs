@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { validateReferenceAssets, validateShotOutline } from "./validate-short-drama-artifacts.mjs";
+import { validateReferenceAssets, validateShotOutline, validateStoryboardSceneViews } from "./validate-short-drama-artifacts.mjs";
 import * as wardrobe from "./validate-short-drama-artifacts.mjs";
 import { semanticSource } from "../../../short-drama/upstream/semantic-review.mjs";
 
@@ -1150,4 +1150,173 @@ test("shot-outline command validates artifact files and fails the gate", async (
   shotOutline.episodes[0].segments[0].beatRange = ["B01", "B01"];
   await writeFile(path.join(projectRoot, "shot-outline.json"), JSON.stringify(shotOutline));
   await assert.rejects(run(process.execPath, args), error => error.code === 2);
+});
+
+function locationView(overrides = {}) {
+  return {
+    view_id: "S01-V1",
+    scene_id: "S01",
+    role: "establishing",
+    source: "reference_assets",
+    facing: "南",
+    visible_elements: ["门"],
+    ...overrides,
+  };
+}
+
+function viewStoryboard({ views = [locationView()], cuts = [{ locationViewId: "S01-V1" }], segment = {} } = {}) {
+  return {
+    locationViews: views,
+    episodes: [{ ep: 1, segments: [{ id: "E01-01", sceneIndex: 1, narrativeSegmentId: "E01-NS01", cuts, ...segment }] }],
+  };
+}
+
+const VIEW_CONTEXT = { referenceAssets: { scene_images: [] }, sceneMap: { "1:1": "S01" } };
+
+test("storyboard rejects a cut that references an unregistered view", async () => {
+  const storyboard = {
+    locationViews: [
+      { view_id: "S01-V1", scene_id: "S01", role: "establishing", source: "reference_assets", facing: "南", visible_elements: ["门"] },
+    ],
+    episodes: [{ ep: 1, segments: [{ id: "E01-01", sceneIndex: 1, narrativeSegmentId: "E01-NS01", cuts: [{ locationViewId: "S01-V9" }] }] }],
+  };
+  const result = validateStoryboardSceneViews(storyboard, { referenceAssets: { scene_images: [] }, sceneMap: { "1:1": "S01" } });
+  assert.equal(result.status, "fail");
+  assert.ok(result.findings.some(f => f.code === "unknown_view"));
+});
+
+test("legacy storyboard without view fields passes with a warning", async () => {
+  const storyboard = { episodes: [{ ep: 1, segments: [{ id: "E01-01", sceneIndex: 1, cuts: [{ shot: "x" }] }] }] };
+  const result = validateStoryboardSceneViews(storyboard, { referenceAssets: { scene_images: [] }, sceneMap: { "1:1": "S01" } });
+  assert.equal(result.status, "pass");
+  assert.ok(result.warnings.some(w => w.code === "legacy_implicit_anchor"));
+});
+
+test("storyboard view registry rejects duplicate or malformed view ids", () => {
+  const duplicate = viewStoryboard({ views: [locationView(), locationView()] });
+  const duplicateResult = validateStoryboardSceneViews(duplicate, VIEW_CONTEXT);
+  assert.ok(duplicateResult.findings.some(f => f.code === "duplicate_view"));
+
+  const malformed = viewStoryboard({
+    views: [locationView({ view_id: "S1-V1" })],
+    cuts: [{ locationViewId: "S1-V1" }],
+  });
+  const malformedResult = validateStoryboardSceneViews(malformed, VIEW_CONTEXT);
+  assert.ok(malformedResult.findings.some(f => f.code === "view_id"));
+});
+
+test("storyboard requires a view on every cut and a narrative segment id", () => {
+  const storyboard = viewStoryboard({ cuts: [{ shot: "x" }], segment: { narrativeSegmentId: undefined } });
+  const result = validateStoryboardSceneViews(storyboard, VIEW_CONTEXT);
+  assert.equal(result.status, "fail");
+  assert.ok(result.findings.some(f => f.code === "missing_view"));
+  assert.ok(result.findings.some(f => f.code === "narrative_segment"));
+});
+
+test("storyboard rejects registered views that no cut references", () => {
+  const storyboard = viewStoryboard({
+    views: [locationView(), locationView({ view_id: "S01-V2", role: "reverse_180", source: "derived", derived_from: "S01-V1" })],
+  });
+  const result = validateStoryboardSceneViews(storyboard, VIEW_CONTEXT);
+  assert.equal(result.status, "fail");
+  assert.ok(result.findings.some(f => f.code === "orphan_view" && f.detail.includes("S01-V2")));
+});
+
+test("storyboard rejects a view from a different scene than the segment", () => {
+  const storyboard = viewStoryboard({ segment: { sceneIndex: 2 } });
+  const result = validateStoryboardSceneViews(storyboard, { ...VIEW_CONTEXT, sceneMap: { "1:2": "S02" } });
+  assert.equal(result.status, "fail");
+  assert.ok(result.findings.some(f => f.code === "scene_mismatch"));
+});
+
+test("storyboard validates derived views, roles, facing and visible elements", () => {
+  const storyboard = viewStoryboard({
+    views: [
+      locationView(),
+      locationView({ view_id: "S01-V2", role: "not_a_role", source: "derived", derived_from: "S02-V1", facing: " ", visible_elements: [] }),
+    ],
+    cuts: [{ locationViewId: "S01-V1" }, { locationViewId: "S01-V2" }],
+  });
+  const result = validateStoryboardSceneViews(storyboard, VIEW_CONTEXT);
+  assert.equal(result.status, "fail");
+  for (const code of ["view_role", "derived_from", "view_facing", "view_elements"]) {
+    assert.ok(result.findings.some(f => f.code === code), code);
+  }
+});
+
+test("storyboard rejects a view whose scene is outside the approved scene map", () => {
+  const storyboard = viewStoryboard({
+    views: [locationView({ view_id: "S09-V1", scene_id: "S09" })],
+    cuts: [{ locationViewId: "S09-V1" }],
+  });
+  const result = validateStoryboardSceneViews(storyboard, VIEW_CONTEXT);
+  assert.ok(result.findings.some(f => f.code === "unknown_scene"));
+  assert.ok(result.findings.some(f => f.code === "missing_anchor"));
+});
+
+test("storyboard fails a new-style storyboard without a usable scene map", () => {
+  const storyboard = viewStoryboard();
+  assert.ok(validateStoryboardSceneViews(storyboard, { referenceAssets: { scene_images: [] } }).findings.some(f => f.code === "missing_scene_map"));
+  assert.ok(validateStoryboardSceneViews(storyboard, { referenceAssets: { scene_images: [] }, sceneMap: {} }).findings.some(f => f.code === "missing_scene_map"));
+});
+
+test("approved reference assets supply an implicit anchor view", () => {
+  const storyboard = viewStoryboard({
+    views: [locationView({ view_id: "S01-V2", role: "reverse_180", source: "derived", derived_from: "S01-V1" })],
+    cuts: [{ locationViewId: "S01-V1" }, { locationViewId: "S01-V2" }],
+  });
+  const result = validateStoryboardSceneViews(storyboard, {
+    referenceAssets: { scene_images: [{ scene_id: "S01", view_id: "S01-V1", role: "establishing", status: "approved", approved: true }] },
+    sceneMap: { "1:1": "S01" },
+  });
+  assert.equal(result.status, "pass");
+  assert.ok(!result.findings.some(f => f.code === "unknown_view" || f.code === "missing_anchor"));
+});
+
+test("storyboard command merges scene-view findings and keeps H3 stability results", async (t) => {
+  const projectRoot = await mkdtemp(path.join(os.tmpdir(), "short-drama-views-"));
+  t.after(() => rm(projectRoot, { recursive: true, force: true }));
+  const cut = { beats: [1, 1], seconds: 3, camera: "Static Shot", locationViewId: "S01-V9" };
+  const storyboard = {
+    source: "示例",
+    locationViews: [locationView()],
+    episodes: [{ ep: 1, segments: [{
+      id: "E01-01", sceneIndex: 1, narrativeSegmentId: "E01-NS01", blocking: "站立",
+      h3Prompt: "提示词", ambientMotion: "微风", cuts: [cut],
+    }] }],
+  };
+  await writeFile(path.join(projectRoot, "storyboard.json"), JSON.stringify(storyboard));
+  await writeFile(path.join(projectRoot, "checkpoint_staging.json"), JSON.stringify({
+    stage: "staging", status: "completed", human_approved: true,
+    artifacts: { short_drama_staging: { scenes: [{ ep: 1, scene: 1, sceneId: "S01" }] } },
+  }));
+  const args = [validateScript, "storyboard", "--project-root", projectRoot, "--storyboard", path.join(projectRoot, "storyboard.json")];
+  const error = await run(process.execPath, args).then(() => null, (failure) => failure);
+  assert.equal(error?.code, 2);
+  const output = JSON.parse(error.stdout);
+  assert.equal(output.segment_count, 1);
+  assert.equal(output.scene_views.status, "fail");
+  assert.ok(output.scene_views.findings.some(f => f.code === "unknown_view"));
+});
+
+test("vendored storyboard validator ignores locationViews without dropping them", async () => {
+  const { validateStoryboard } = await import("../../../short-drama/upstream/novel-storyboard/scripts/novel-storyboard.mjs");
+  const storyboard = {
+    source: "示例",
+    locationViews: [locationView()],
+    episodes: [{ ep: 1, segments: [{
+      id: "E01-01", sceneIndex: 1, narrativeSegmentId: "E01-NS01", blocking: "站立",
+      h3Prompt: "提示词", ambientMotion: "微风",
+      cuts: [{
+        beats: [1, 1], seconds: 3, size: "medium", camera: "Static Shot",
+        characters: [], frame: "画面", shot: "镜头", lens: "24mm", cameraPosition: "正面",
+        composition: "居中", eyeline: "前方", focus: "浅景深", stability: "stable",
+        locationViewId: "S01-V1",
+      }],
+    }] }],
+  };
+  const copy = structuredClone(storyboard);
+  const problems = validateStoryboard(copy, {});
+  assert.ok(!problems.some(p => /\blocationViews\b/.test(p)));
+  assert.deepEqual(copy.locationViews, storyboard.locationViews);
 });

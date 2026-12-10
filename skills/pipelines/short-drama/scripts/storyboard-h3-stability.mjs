@@ -13,8 +13,149 @@ const SIZE_DETAIL_VALUES = new Set(Object.values(SIZE_DETAIL).flat());
 const SENTINEL = '无（固定机位静物特写）';
 const nonEmpty = value => typeof value === 'string' && value.trim().length > 0;
 
+const VIEW_ROLES = new Set(['establishing', 'reverse_180', 'axis', 'main_wall', 'high_angle_40', 'connection']);
+const VIEW_SOURCES = new Set(['reference_assets', 'derived']);
+const VIEW_ID_PATTERN = /^S\d{2}-V\d+$/;
+const SCENE_ID_PATTERN = /^S\d{2}$/;
+const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object ?? {}, key);
+
 function assert(condition, message) {
   if (!condition) throw new Error(message);
+}
+
+/**
+ * Anchor views implied by approved reference-asset rows. A scene whose only
+ * storyboard entry is the establishing image still has a usable `Sxx-V1`
+ * anchor when reference-assets registers and approves one.
+ */
+function implicitAnchorViews(referenceAssets) {
+  const anchors = new Map();
+  for (const row of referenceAssets?.scene_images || []) {
+    const sceneId = row?.scene_id;
+    if (!nonEmpty(sceneId) || !SCENE_ID_PATTERN.test(sceneId) || row?.approved !== true) continue;
+    if (row.status !== undefined && row.status !== 'approved') continue;
+    if (row.view_id !== undefined && row.view_id !== null && row.view_id !== '' && row.view_id !== `${sceneId}-V1`) continue;
+    anchors.set(`${sceneId}-V1`, {
+      view_id: `${sceneId}-V1`, scene_id: sceneId, role: 'establishing', source: 'reference_assets', implicit: true,
+    });
+  }
+  return anchors;
+}
+
+/**
+ * Validate the storyboard's location-view registry and per-cut bindings.
+ * Legacy storyboards with no view fields pass with an `legacy_implicit_anchor`
+ * warning; new-style storyboards are held to the full view contract.
+ */
+export function validateStoryboardSceneViews(storyboard, { referenceAssets = null, sceneMap = null } = {}) {
+  const findings = [];
+  const warnings = [];
+  const report = (code, detail) => findings.push({ code, detail });
+
+  const episodes = Array.isArray(storyboard?.episodes) ? storyboard.episodes : [];
+  if (!episodes.length) {
+    report('structure', 'Storyboard has no episodes.');
+    return { status: 'fail', findings, warnings };
+  }
+
+  const viewFields = hasOwn(storyboard, 'locationViews') || episodes.some(episode => (episode?.segments || []).some(segment =>
+    hasOwn(segment, 'narrativeSegmentId') || (segment?.cuts || []).some(cut =>
+      hasOwn(cut, 'locationViewId') || hasOwn(cut, 'outfit_context'))));
+  if (!viewFields) {
+    warnings.push({ code: 'legacy_implicit_anchor', detail: 'Storyboard has no view fields; the establishing image is the implicit anchor.' });
+    return { status: 'pass', findings, warnings };
+  }
+
+  const usableSceneMap = sceneMap && typeof sceneMap === 'object' && !Array.isArray(sceneMap) && Object.keys(sceneMap).length > 0;
+  if (!usableSceneMap) {
+    report('missing_scene_map', 'New-style storyboard requires a non-empty sceneMap built from approved staging/script.');
+  }
+  const knownScenes = new Set(Object.values(usableSceneMap ? sceneMap : {}).filter(nonEmpty));
+
+  const explicitViews = new Map();
+  if (!Array.isArray(storyboard.locationViews)) {
+    report('location_views', 'Storyboard view fields are present but locationViews is not an array.');
+  }
+  for (const [index, view] of (Array.isArray(storyboard.locationViews) ? storyboard.locationViews : []).entries()) {
+    const label = `locationViews[${index}]`;
+    if (!view || typeof view !== 'object' || Array.isArray(view)) {
+      report('location_view', `${label} must be an object.`);
+      continue;
+    }
+    if (!nonEmpty(view.view_id) || !VIEW_ID_PATTERN.test(view.view_id)) {
+      report('view_id', `${label} has an invalid view_id「${view.view_id}」; expected Sxx-Vn.`);
+    } else if (explicitViews.has(view.view_id)) {
+      report('duplicate_view', `View ${view.view_id} is registered more than once.`);
+    } else {
+      explicitViews.set(view.view_id, view);
+    }
+    if (!nonEmpty(view.scene_id) || !SCENE_ID_PATTERN.test(view.scene_id)) {
+      report('view_scene', `${label} has an invalid scene_id「${view.scene_id}」; expected Sxx.`);
+    } else if (knownScenes.size && !knownScenes.has(view.scene_id)) {
+      report('unknown_scene', `View ${view.view_id ?? label} belongs to scene ${view.scene_id}, which is not in the approved sceneMap.`);
+    }
+    if (!VIEW_ROLES.has(view.role)) report('view_role', `${label} role「${view.role}」is not a supported camera role.`);
+    if (!VIEW_SOURCES.has(view.source)) report('view_source', `${label} source「${view.source}」must be reference_assets or derived.`);
+    if (!nonEmpty(view.facing)) report('view_facing', `${label} requires a non-empty facing.`);
+    if (!Array.isArray(view.visible_elements) || !view.visible_elements.length || !view.visible_elements.every(nonEmpty)) {
+      report('view_elements', `${label} requires a non-empty visible_elements list.`);
+    }
+  }
+
+  const viewsById = new Map([...implicitAnchorViews(referenceAssets), ...explicitViews]);
+  for (const [id, view] of explicitViews) {
+    if (view.source !== 'derived') continue;
+    const expected = `${view.scene_id}-V1`;
+    const target = nonEmpty(view.derived_from) ? viewsById.get(view.derived_from) : null;
+    if (!target || view.derived_from !== expected || target.scene_id !== view.scene_id) {
+      report('derived_from', `Derived view ${id} must reference same-scene anchor ${expected}.`);
+    }
+  }
+
+  const referenced = new Set();
+  const usedScenes = new Set();
+  for (const episode of episodes) {
+    for (const segment of Array.isArray(episode?.segments) ? episode.segments : []) {
+      const label = segment?.id || `episode ${episode?.ep}`;
+      if (!nonEmpty(segment?.narrativeSegmentId)) report('narrative_segment', `${label} is missing narrativeSegmentId.`);
+      const key = `${episode?.ep}:${segment?.sceneIndex}`;
+      const sceneId = usableSceneMap && nonEmpty(sceneMap[key]) ? sceneMap[key] : null;
+      if (usableSceneMap && !sceneId) report('missing_scene_map', `Segment ${label} cannot be resolved from sceneMap (${key}).`);
+      if (sceneId) usedScenes.add(sceneId);
+      for (const [index, cut] of (Array.isArray(segment?.cuts) ? segment.cuts : []).entries()) {
+        const where = `${label} cut ${index + 1}`;
+        if (!nonEmpty(cut?.locationViewId)) {
+          report('missing_view', `${where} is missing locationViewId.`);
+          continue;
+        }
+        const view = viewsById.get(cut.locationViewId);
+        if (!view) {
+          report('unknown_view', `${where} references unregistered view ${cut.locationViewId}.`);
+          continue;
+        }
+        referenced.add(cut.locationViewId);
+        if (sceneId && view.scene_id !== sceneId) {
+          report('scene_mismatch', `${where} uses view ${cut.locationViewId} from scene ${view.scene_id}, but the segment resolves to ${sceneId}.`);
+        }
+      }
+    }
+  }
+
+  for (const id of explicitViews.keys()) {
+    if (!referenced.has(id)) report('orphan_view', `View ${id} is registered but no cut references it.`);
+  }
+
+  const scenesNeedingAnchors = new Set(usedScenes);
+  for (const view of explicitViews.values()) {
+    if (nonEmpty(view.scene_id) && SCENE_ID_PATTERN.test(view.scene_id)) scenesNeedingAnchors.add(view.scene_id);
+  }
+  for (const sceneId of scenesNeedingAnchors) {
+    if (!viewsById.has(`${sceneId}-V1`)) {
+      report('missing_anchor', `Scene ${sceneId} has no Sxx-V1 anchor view or approved implicit anchor.`);
+    }
+  }
+
+  return { status: findings.length ? 'fail' : 'pass', findings, warnings };
 }
 
 /**
