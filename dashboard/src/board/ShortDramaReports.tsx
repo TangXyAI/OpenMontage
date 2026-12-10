@@ -293,7 +293,7 @@ function ShotLighting({ cut, sceneLighting }: { cut: Data; sceneLighting: SceneL
   const state = sceneLighting.state.trim();
   const detail = sceneLighting.detail.trim();
   const prompt = sceneLighting.prompt.trim();
-  if (!override && !state && !detail) {
+  if (!override && !state && !detail && !prompt) {
     return <div className="shot-lighting" data-field="lighting"><b>光照</b><p className="warning">未解析到光照</p></div>;
   }
   return <div className="shot-lighting" data-field="lighting">

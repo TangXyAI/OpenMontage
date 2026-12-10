@@ -1103,8 +1103,12 @@ test('没有中文细节时展开 art 英文光照描述', async ({ page }) => {
   fixture.artifacts.short_drama_art = { scenes: [{ id: 'S01', lighting: [{ state: '浓雾清晨', prompt: 'thick white fog, flat shadowless light' }] }] };
   await open(page, fixture);
   const lighting = page.locator('[data-field="lighting"]');
-  await expect(lighting.getByText('查看美术光照描述')).toBeVisible();
-  await expect(lighting).toContainText('thick white fog, flat shadowless light');
+  const summary = lighting.getByText('查看美术光照描述');
+  const prompt = lighting.getByText('thick white fog, flat shadowless light', { exact: true });
+  await expect(summary).toBeVisible();
+  await expect(prompt).toBeHidden();
+  await summary.click();
+  await expect(prompt).toBeVisible();
 });
 
 test('切级覆盖仍优先且场景细节同时显示', async ({ page }) => {
@@ -1137,4 +1141,28 @@ test('多条 art 光照无匹配时不展开描述', async ({ page }) => {
   const lighting = page.locator('[data-field="lighting"]');
   await expect(lighting).toContainText('浓雾清晨');
   await expect(lighting.getByText('查看美术光照描述')).toHaveCount(0);
+});
+
+test('只有 art prompt 没有状态时仍可展开描述', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面' }] }] }] };
+  const fixture = state('storyboard', 'short_drama_storyboard', board);
+  fixture.artifacts.short_drama_staging = { scenes: [{ ep: 1, scene: 1, sceneId: 'S01' }] };
+  fixture.artifacts.short_drama_art = { scenes: [{ id: 'S01', lighting: [{ prompt: 'only an art prompt' }] }] };
+  await open(page, fixture);
+  const lighting = page.locator('[data-field="lighting"]');
+  await expect(lighting.getByText('查看美术光照描述')).toBeVisible();
+  await expect(lighting).not.toContainText('未解析到光照');
+});
+
+test('单条 art 光照 state 不匹配时仍使用该条 prompt', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面' }] }] }] };
+  const fixture = state('storyboard', 'short_drama_storyboard', board);
+  fixture.artifacts.short_drama_staging = { scenes: [{ ep: 1, scene: 1, sceneId: 'S01', lighting: '浓雾清晨' }] };
+  fixture.artifacts.short_drama_art = { scenes: [{ id: 'S01', lighting: [{ state: '晨雾', prompt: 'only entry prompt' }] }] };
+  await open(page, fixture);
+  const lighting = page.locator('[data-field="lighting"]');
+  const summary = lighting.getByText('查看美术光照描述');
+  await expect(summary).toBeVisible();
+  await summary.click();
+  await expect(lighting.getByText('only entry prompt', { exact: true })).toBeVisible();
 });

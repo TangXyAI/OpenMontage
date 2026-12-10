@@ -56,3 +56,9 @@ def test_lighting_detail_is_accepted_and_non_empty():
     validate_artifact("short_drama_staging", staging())
     with pytest.raises(jsonschema.ValidationError):
         validate_artifact("short_drama_staging", staging(lighting_detail=""))
+
+
+def test_legacy_staging_without_lighting_detail_is_valid():
+    data = staging()
+    del data["scenes"][0]["lightingDetail"]
+    validate_artifact("short_drama_staging", data)
