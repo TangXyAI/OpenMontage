@@ -932,6 +932,84 @@ export async function validateRenderReport({ projectRoot, editDecisions, renderR
   return { episode_count: expectedEpisodes.length, status: expectedStatus };
 }
 
+const BEAT_ID_PATTERN = /^B[0-9]{2}$/;
+function beatNumber(id) { return typeof id === "string" && BEAT_ID_PATTERN.test(id) ? Number(id.slice(1)) : Number.NaN; }
+
+export function validateShotOutline(shotOutline, { script, outline, storyboard } = {}) {
+  const findings = [];
+  const report = (code, detail) => findings.push({ code, detail });
+  const episodes = Array.isArray(shotOutline?.episodes) ? shotOutline.episodes : null;
+  if (!episodes?.length) {
+    report("structure", "Shot outline has no episodes.");
+    return { status: "fail", findings };
+  }
+  const sceneIds = new Set((outline?.scenes || []).map((scene) => scene.id));
+  const characterIds = new Set((outline?.characters || []).map((row) => row.id));
+  const propIds = new Set((outline?.props || []).map((row) => row.id));
+  const beatsByEpisode = new Map();
+  for (const beat of outline?.beats || []) {
+    if (!beatsByEpisode.has(beat.episode)) beatsByEpisode.set(beat.episode, new Set());
+    beatsByEpisode.get(beat.episode).add(beat.id);
+  }
+  const segmentIds = new Set();
+  const seenEpisodes = new Set();
+  for (const episode of episodes) {
+    const ep = episode?.ep;
+    const label = `Episode ${ep}`;
+    if (seenEpisodes.has(ep)) report("duplicate_episode", `${label} appears more than once.`);
+    seenEpisodes.add(ep);
+    const expected = beatsByEpisode.get(ep) || new Set();
+    const covered = new Set();
+    let previousEnd = -1;
+    for (const segment of Array.isArray(episode?.segments) ? episode.segments : []) {
+      const where = `${label} segment ${segment?.id ?? "?"}`;
+      if (typeof segment?.id !== "string" || segmentIds.has(segment.id)) report("duplicate_segment", `${where} has a missing or duplicate id.`);
+      else segmentIds.add(segment.id);
+      if (!sceneIds.has(segment?.sceneId)) report("scene_missing", `${where} references unknown scene ${segment?.sceneId}.`);
+      for (const id of segment?.characters || []) if (!characterIds.has(id)) report("character_missing", `${where} references unknown character ${id}.`);
+      for (const id of segment?.props || []) if (!propIds.has(id)) report("prop_missing", `${where} references unknown prop ${id}.`);
+      if (!(Number.isFinite(segment?.approxSeconds) && segment.approxSeconds > 0)) report("approx_seconds", `${where} requires a positive approxSeconds.`);
+      const scene = (script?.episodes || []).find((row) => row.ep === ep)?.scenes?.find((row) => row.sceneId === segment?.sceneId);
+      for (const ref of segment?.dialogueRefs || []) {
+        if (scene && (!Number.isInteger(ref) || ref < 0 || ref >= (scene.flow || []).length)) report("dialogue_ref", `${where} dialogueRef ${ref} is outside the scene flow.`);
+      }
+      const range = segment?.beatRange;
+      const start = beatNumber(range?.[0]);
+      const end = beatNumber(range?.[1]);
+      if (!(Array.isArray(range) && range.length === 2 && Number.isFinite(start) && Number.isFinite(end))) {
+        report("beat_range", `${where} has an invalid beatRange.`);
+        continue;
+      }
+      if (start > end) {
+        report("beat_range", `${where} beatRange is reversed.`);
+        continue;
+      }
+      if (start <= previousEnd) report("beat_overlap", `${where} beatRange overlaps or is out of order.`);
+      previousEnd = end;
+      for (let number = start; number <= end; number += 1) {
+        const beatId = `B${String(number).padStart(2, "0")}`;
+        if (!expected.has(beatId)) report("beat_coverage", `${where} beat ${beatId} is not part of episode ${ep}.`);
+        else if (covered.has(beatId)) report("beat_overlap", `${where} repeats beat ${beatId}.`);
+        else covered.add(beatId);
+      }
+    }
+    for (const beatId of expected) if (!covered.has(beatId)) report("beat_coverage", `${label} does not cover beat ${beatId}.`);
+  }
+  for (const ep of beatsByEpisode.keys()) if (!seenEpisodes.has(ep)) report("beat_coverage", `Episode ${ep} is missing from the shot outline.`);
+  if (storyboard) {
+    const referenced = new Set();
+    for (const episode of storyboard?.episodes || []) {
+      for (const segment of episode?.segments || []) {
+        const id = segment?.narrativeSegmentId;
+        referenced.add(id);
+        if (!segmentIds.has(id)) report("storyboard_unknown_segment", `Storyboard references unknown narrative segment ${id}.`);
+      }
+    }
+    for (const id of segmentIds) if (!referenced.has(id)) report("storyboard_coverage", `Narrative segment ${id} is never used by the storyboard.`);
+  }
+  return { status: findings.length ? "fail" : "pass", findings };
+}
+
 function parseArgs(argv) {
   const [command, ...rest] = argv;
   const options = {};
@@ -1004,6 +1082,16 @@ async function main(argv) {
     process.stdout.write(JSON.stringify(result) + "\n");
     return;
   }
+  if (command === "shot-outline") {
+    const [shotOutline, script, outline] = await Promise.all(
+      ["shot-outline", "script", "outline"].map((name) => readJson(requireOption(options, name))),
+    );
+    const storyboard = options.storyboard ? await readJson(options.storyboard) : undefined;
+    const result = validateShotOutline(shotOutline, { script, outline, storyboard });
+    process.stdout.write(JSON.stringify(result) + "\n");
+    if (result.status === "fail") process.exitCode = 2;
+    return;
+  }
   if (command === "storyboard") {
     const storyboard = await readJson(requireOption(options, "storyboard"));
     const checkpointPath = options["storyboard-checkpoint"];
@@ -1033,7 +1121,7 @@ async function main(argv) {
     process.stdout.write(JSON.stringify(result) + "\n");
     return;
   }
-  fail("Usage: validate-short-drama-artifacts.mjs <wardrobe-generation|wardrobe-shot|reference-assets|staging|render-staging|storyboard|edit|render> --project-root <path> ...");
+  fail("Usage: validate-short-drama-artifacts.mjs <wardrobe-generation|wardrobe-shot|reference-assets|staging|render-staging|shot-outline|storyboard|edit|render> --project-root <path> ...");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

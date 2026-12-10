@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { validateReferenceAssets } from "./validate-short-drama-artifacts.mjs";
+import { validateReferenceAssets, validateShotOutline } from "./validate-short-drama-artifacts.mjs";
 import * as wardrobe from "./validate-short-drama-artifacts.mjs";
 import { semanticSource } from "../../../short-drama/upstream/semantic-review.mjs";
 
@@ -1048,4 +1048,106 @@ test('shared wardrobe reports corrupt identity even before any outfit variant ex
   const result=await validateReferenceAssets(input);
   assert.deepEqual(result.stale_wardrobe_keys,['C01/__identity__']);
   assert.match(result.invalid_wardrobe_packs[0].detail,/hash/i);
+});
+
+function shotOutlineFixture({ beatRange = ["B01", "B02"], outlineBeats = ["B01", "B02"] } = {}) {
+  const shotOutline = { episodes: [{ ep: 1, segments: [
+    { id: "E01-NS01", sceneId: "S01", beatRange, characters: ["C01"], props: ["P01"], summary: "a", approxSeconds: 4, dialogueRefs: [1] },
+  ] }] };
+  const script = { episodes: [{ ep: 1, scenes: [{ sceneId: "S01", flow: [{ action: "a" }, { speaker: "C01", line: "x" }] }] }] };
+  const outline = { beats: outlineBeats.map(id => ({ id, episode: 1 })), characters: [{ id: "C01" }], scenes: [{ id: "S01" }], props: [{ id: "P01" }] };
+  return { shotOutline, script, outline };
+}
+
+test("shot outline covers every beat once and every segment maps to a cut", async () => {
+  const shotOutline = { episodes: [{ ep: 1, segments: [
+    { id: "E01-NS01", sceneId: "S01", beatRange: ["B01", "B02"], characters: ["C01"], props: [], summary: "a", approxSeconds: 4, dialogueRefs: [] },
+  ] }] };
+  const script = { episodes: [{ ep: 1, scenes: [{ sceneId: "S01", flow: [{ action: "a" }, { speaker: "C01", line: "x" }] }] }] };
+  const outline = { beats: [{ id: "B01", episode: 1 }, { id: "B02", episode: 1 }], characters: [{ id: "C01" }], scenes: [{ id: "S01" }], props: [] };
+  const storyboard = { episodes: [{ ep: 1, segments: [{ narrativeSegmentId: "E01-NS01", cuts: [] }] }] };
+  const result = validateShotOutline(shotOutline, { script, outline, storyboard });
+  assert.equal(result.status, "pass");
+});
+
+test("shot outline rejects a dropped beat", async () => {
+  const shotOutline = { episodes: [{ ep: 1, segments: [
+    { id: "E01-NS01", sceneId: "S01", beatRange: ["B01", "B01"], characters: [], props: [], summary: "a", approxSeconds: 3, dialogueRefs: [] },
+  ] }] };
+  const script = { episodes: [{ ep: 1, scenes: [{ sceneId: "S01", flow: [] }] }] };
+  const outline = { beats: [{ id: "B01", episode: 1 }, { id: "B02", episode: 1 }], characters: [], scenes: [{ id: "S01" }], props: [] };
+  const result = validateShotOutline(shotOutline, { script, outline });
+  assert.equal(result.status, "fail");
+  assert.ok(result.findings.some(f => f.code === "beat_coverage"));
+});
+
+test("shot outline rejects reversed, overlapping and out-of-order beat ranges", () => {
+  const { script, outline } = shotOutlineFixture({ outlineBeats: ["B01", "B02", "B03"] });
+  const build = ranges => ({ episodes: [{ ep: 1, segments: ranges.map((beatRange, index) => ({
+    id: `E01-NS0${index + 1}`, sceneId: "S01", beatRange, characters: [], props: [], summary: "a", approxSeconds: 1, dialogueRefs: [],
+  })) }] });
+  const reversed = validateShotOutline(build([["B02", "B01"]]), { script, outline });
+  assert.ok(reversed.findings.some(f => f.code === "beat_range"));
+  const overlapping = validateShotOutline(build([["B01", "B02"], ["B02", "B03"]]), { script, outline });
+  assert.ok(overlapping.findings.some(f => f.code === "beat_overlap"));
+  const outOfOrder = validateShotOutline(build([["B02", "B03"], ["B01", "B01"]]), { script, outline });
+  assert.ok(outOfOrder.findings.some(f => f.code === "beat_overlap"));
+});
+
+test("shot outline rejects unknown scene, character, prop and dialogue references", () => {
+  const { shotOutline, script, outline } = shotOutlineFixture();
+  shotOutline.episodes[0].segments[0].characters = ["C99"];
+  shotOutline.episodes[0].segments[0].props = ["P99"];
+  shotOutline.episodes[0].segments[0].dialogueRefs = [5];
+  const result = validateShotOutline(shotOutline, { script, outline });
+  assert.equal(result.status, "fail");
+  for (const code of ["character_missing", "prop_missing", "dialogue_ref"]) {
+    assert.ok(result.findings.some(f => f.code === code), code);
+  }
+  const unknownScene = structuredClone(shotOutline);
+  unknownScene.episodes[0].segments[0].sceneId = "S99";
+  assert.ok(validateShotOutline(unknownScene, { script, outline }).findings.some(f => f.code === "scene_missing"));
+});
+
+test("shot outline rejects duplicate segment ids, empty episodes and non-positive durations", () => {
+  const { shotOutline, script, outline } = shotOutlineFixture();
+  shotOutline.episodes[0].segments.push({ ...shotOutline.episodes[0].segments[0], approxSeconds: 0 });
+  const duplicate = validateShotOutline(shotOutline, { script, outline });
+  assert.ok(duplicate.findings.some(f => f.code === "duplicate_segment"));
+  assert.ok(duplicate.findings.some(f => f.code === "approx_seconds"));
+  const empty = validateShotOutline({ episodes: [] }, { script, outline });
+  assert.equal(empty.status, "fail");
+  assert.ok(empty.findings.some(f => f.code === "structure"));
+});
+
+test("shot outline rejects unknown or unused storyboard narrative segments", () => {
+  const { script, outline } = shotOutlineFixture({ outlineBeats: ["B01", "B02"] });
+  const shotOutline = { episodes: [{ ep: 1, segments: [
+    { id: "E01-NS01", sceneId: "S01", beatRange: ["B01", "B01"], characters: [], props: [], summary: "a", approxSeconds: 2, dialogueRefs: [] },
+    { id: "E01-NS02", sceneId: "S01", beatRange: ["B02", "B02"], characters: [], props: [], summary: "b", approxSeconds: 2, dialogueRefs: [] },
+  ] }] };
+  const storyboard = { episodes: [{ ep: 1, segments: [
+    { narrativeSegmentId: "E01-NS01", cuts: [] },
+    { narrativeSegmentId: "E01-NS09", cuts: [] },
+  ] }] };
+  const result = validateShotOutline(shotOutline, { script, outline, storyboard });
+  assert.equal(result.status, "fail");
+  assert.ok(result.findings.some(f => f.code === "storyboard_unknown_segment"));
+  assert.ok(result.findings.some(f => f.code === "storyboard_coverage"));
+});
+
+test("shot-outline command validates artifact files and fails the gate", async (t) => {
+  const projectRoot = await mkdtemp(path.join(os.tmpdir(), "short-drama-outline-"));
+  t.after(() => rm(projectRoot, { recursive: true, force: true }));
+  const { shotOutline, script, outline } = shotOutlineFixture();
+  const storyboard = { episodes: [{ ep: 1, segments: [{ narrativeSegmentId: "E01-NS01", cuts: [] }] }] };
+  const files = { "shot-outline": shotOutline, script, outline, storyboard };
+  for (const [name, value] of Object.entries(files)) await writeFile(path.join(projectRoot, `${name}.json`), JSON.stringify(value));
+  const args = [validateScript, "shot-outline", "--project-root", projectRoot];
+  for (const name of Object.keys(files)) args.push(`--${name}`, path.join(projectRoot, `${name}.json`));
+  const { stdout } = await run(process.execPath, args);
+  assert.equal(JSON.parse(stdout).status, "pass");
+  shotOutline.episodes[0].segments[0].beatRange = ["B01", "B01"];
+  await writeFile(path.join(projectRoot, "shot-outline.json"), JSON.stringify(shotOutline));
+  await assert.rejects(run(process.execPath, args), error => error.code === 2);
 });
