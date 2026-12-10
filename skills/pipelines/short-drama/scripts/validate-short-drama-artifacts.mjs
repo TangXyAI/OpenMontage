@@ -352,15 +352,58 @@ function isApproved(record) {
   return record.status === "approved" && record.approved === true;
 }
 
-function approvedScenesById(references) {
-  const approvedByScene = new Map();
-  for (const record of references) {
-    if (!isApproved(record)) continue;
-    const list = approvedByScene.get(record.scene_id) || [];
+// Anchor rows are establishing views or legacy single-row locations without a
+// view id. Derived view rows (for example role=reverse_180) never qualify,
+// even when they omit view_id.
+function isAnchorRecord(record) {
+  if (record.role !== undefined) return record.role === "establishing";
+  if (record.view_id !== undefined) return record.view_id === `${record.scene_id}-V1`;
+  return true;
+}
+
+export function approvedAnchorsById(sceneImages) {
+  const anchorsByScene = new Map();
+  for (const record of sceneImages || []) {
+    if (!isApproved(record) || !isAnchorRecord(record)) continue;
+    const list = anchorsByScene.get(record.scene_id) || [];
     list.push(record);
-    approvedByScene.set(record.scene_id, list);
+    anchorsByScene.set(record.scene_id, list);
   }
-  return approvedByScene;
+  return anchorsByScene;
+}
+
+function approvedSceneViews(sceneImages) {
+  return (sceneImages || []).filter((record) => isApproved(record) && !isAnchorRecord(record));
+}
+
+function sceneViewSummary(record) {
+  const summary = { scene_id: record.scene_id };
+  if (record.view_id !== undefined) summary.view_id = record.view_id;
+  if (record.role !== undefined) summary.role = record.role;
+  summary.path = record.path;
+  summary.sha256 = record.sha256;
+  return summary;
+}
+
+function inventoryByName(entries, label, report) {
+  const inventory = new Map();
+  if (!Array.isArray(entries)) {
+    report("inventory_invalid", `${label} must be an array.`);
+    return inventory;
+  }
+  for (const entry of entries) {
+    const name = typeof entry?.name === "string" ? entry.name.trim() : "";
+    if (!name) {
+      report("inventory_invalid", `${label} has an entry without a name.`);
+      continue;
+    }
+    if (inventory.has(name)) {
+      report("inventory_invalid", `${label} repeats ${name}.`);
+      continue;
+    }
+    inventory.set(name, entry);
+  }
+  return inventory;
 }
 
 function currentCharacterStyle(proposal, decisionLog) {
@@ -651,21 +694,110 @@ async function validateWardrobeRecord(projectRoot, record, profile, styleHash, i
   return { approved, stale, errors };
 }
 
-export async function validateReferenceAssets({ projectRoot, referenceAssets, art, characters, proposal, decisionLog, wardrobeScope }) {
+export async function validateReferenceAssets({ projectRoot, referenceAssets, art, characters, proposal, decisionLog, wardrobeScope, storyboard }) {
   assert(Array.isArray(art.scenes) && art.scenes.length > 0, "Art has no scene inventory.");
   assert(Array.isArray(referenceAssets.scene_images), "Reference assets have no scene image inventory.");
-  const approvedByScene = approvedScenesById(referenceAssets.scene_images);
+  const anchorsByScene = approvedAnchorsById(referenceAssets.scene_images);
+  const views = approvedSceneViews(referenceAssets.scene_images);
+  const sceneViews = {
+    anchors: [...anchorsByScene.values()].flatMap((records) => records.map(sceneViewSummary)),
+    views: views.map(sceneViewSummary),
+    findings: [],
+  };
+  const report = (code, detail) => sceneViews.findings.push({ code, detail });
+  const approvedAnchors = [...anchorsByScene.values()].flat();
   const sceneIds = new Set();
   for (const { id } of art.scenes) {
     assert(typeof id === "string" && !sceneIds.has(id), `Art has a duplicate or invalid scene ${id}.`);
     sceneIds.add(id);
-    const approved = approvedByScene.get(id) || [];
-    assert(approved.length === 1, `Scene ${id} must have exactly one approved image; found ${approved.length}.`);
-    const label = `Approved location image ${id}`;
-    const file = await requireFile(projectRoot, approved[0].path, label);
-    await verifyReferenceHash(file, approved[0].sha256, label);
   }
-  for (const id of approvedByScene.keys()) assert(sceneIds.has(id), `Approved image ${id} is not represented in art.`);
+  const unknownScenes = new Set();
+  for (const record of referenceAssets.scene_images) {
+    if (isApproved(record) && !sceneIds.has(record.scene_id)) unknownScenes.add(record.scene_id);
+  }
+  for (const sceneId of unknownScenes) report("unknown_scene", `Approved scene row ${sceneId} is not represented in art.`);
+  for (const id of sceneIds) {
+    const anchors = anchorsByScene.get(id) || [];
+    const sceneViewRows = views.filter((view) => view.scene_id === id);
+    if (anchors.length !== 1) {
+      report(anchors.length > 1 ? "duplicate_anchor" : "missing_anchor",
+        `Scene ${id} must have exactly one approved anchor; found ${anchors.length}.`);
+    }
+    for (const anchor of anchors) {
+      const label = `Approved location image ${id}`;
+      const file = await requireFile(projectRoot, anchor.path, label);
+      await verifyReferenceHash(file, anchor.sha256, label);
+      if (anchor.view_id !== undefined && anchor.view_id !== `${id}-V1`) {
+        report("anchor_view_id", `Anchor for scene ${id} must use view_id ${id}-V1; found ${anchor.view_id}.`);
+      }
+      if (anchor.anchor_inventory === undefined && (anchor.view_id !== undefined || anchor.role !== undefined || sceneViewRows.length > 0)) {
+        report("inventory_missing", `Anchor for scene ${id} requires anchor_inventory.`);
+      }
+    }
+    if (anchors.length !== 1) continue;
+    const anchor = anchors[0];
+    const anchorInventory = anchor.anchor_inventory === undefined
+      ? new Map()
+      : inventoryByName(anchor.anchor_inventory, `Scene ${id} anchor_inventory`, report);
+    const anchorViewId = anchor.view_id ?? `${id}-V1`;
+    for (const view of sceneViewRows) {
+      const viewId = view.view_id ?? `${id}-?`;
+      const label = `View ${viewId}`;
+      if (typeof view.view_id !== "string" || !/^S[0-9]{2}-V[0-9]+$/.test(view.view_id) ||
+        !view.view_id.startsWith(`${id}-`) || view.view_id === `${id}-V1`) {
+        report("view_id", `${label} requires a scene-matching view_id such as ${id}-V2.`);
+      }
+      const file = await requireFile(projectRoot, view.path, `Approved scene view ${viewId}`);
+      await verifyReferenceHash(file, view.sha256, `Approved scene view ${viewId}`);
+      const derived = view.derived_from;
+      if (!derived || typeof derived !== "object" || !samePath(derived.path, anchor.path) || derived.sha256 !== anchor.sha256 ||
+        (derived.view_id !== undefined && derived.view_id !== anchorViewId)) {
+        report("derived_from", `${label} must derive from the current approved anchor ${anchorViewId}.`);
+      }
+      if (view.edit_depth !== 1) report("edit_depth", `${label} must declare edit_depth 1.`);
+      if (view.generation_mode !== "edit") report("generation_mode", `${label} must use generation_mode edit.`);
+      if (view.visible_inventory === undefined) {
+        report("inventory_missing", `${label} requires visible_inventory.`);
+      } else {
+        const visible = inventoryByName(view.visible_inventory, `${label} visible_inventory`, report);
+        for (const [name, entry] of visible) {
+          const anchorEntry = anchorInventory.get(name);
+          if (!anchorEntry) {
+            report("inventory_unknown", `${label} lists ${name}, which is absent from the anchor inventory.`);
+          } else if (Number.isFinite(entry.count) && Number.isFinite(anchorEntry.count) && entry.count > anchorEntry.count) {
+            report("inventory_exceeds_anchor", `${label} lists ${entry.count} ${name}, but the anchor only has ${anchorEntry.count}.`);
+          }
+        }
+      }
+      if (view.secondary_inputs !== undefined) {
+        const inputs = Array.isArray(view.secondary_inputs) ? view.secondary_inputs : null;
+        if (!inputs || inputs.length > 1) {
+          report("secondary_inputs", `${label} accepts at most one secondary input.`);
+        } else {
+          for (const input of inputs) {
+            if (!approvedAnchors.some((candidate) => samePath(candidate.path, input?.path) && candidate.sha256 === input?.sha256)) {
+              report("secondary_inputs", `${label} secondary input must reference an approved anchor.`);
+            }
+          }
+        }
+      }
+    }
+  }
+  if (storyboard) {
+    const referenced = new Set();
+    for (const episode of storyboard.episodes || []) {
+      for (const segment of episode?.segments || []) {
+        for (const cut of segment?.cuts || []) {
+          if (typeof cut?.locationViewId === "string" && cut.locationViewId) referenced.add(cut.locationViewId);
+        }
+      }
+    }
+    for (const view of views) {
+      if (typeof view.view_id === "string" && view.view_id && !referenced.has(view.view_id)) {
+        report("orphan_view", `View ${view.view_id} is registered but no storyboard cut references it.`);
+      }
+    }
+  }
 
   const style = currentCharacterStyle(proposal, decisionLog);
   const inventoryStyle = referenceAssets.metadata?.character_reference_style;
@@ -721,7 +853,7 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
     if (record.asset_json_path) await requireFile(projectRoot, record.asset_json_path, `Character asset metadata ${id}`);
     approvedCharacterCount += 1;
   }
-  return { scene_count: sceneIds.size, approved_character_count: approvedCharacterCount, stale_character_ids: staleCharacterIds,
+  return { scene_count: sceneIds.size, approved_character_count: approvedCharacterCount, stale_character_ids: staleCharacterIds, scene_views: sceneViews,
     ...(hasWardrobe ? { approved_wardrobe_packs: wardrobeApproved, stale_wardrobe_keys: wardrobeStale, invalid_wardrobe_packs: wardrobeErrors } : {}) };
 }
 
@@ -764,6 +896,9 @@ export async function resolveShotWardrobeBindings({ cut, characters, referenceAs
     ? await validateReferenceAssets({ projectRoot, referenceAssets, art, characters, proposal, decisionLog,
       wardrobeScope: { characterIds: visible.filter(id => !selectedIds || selectedIds.includes(id)),
         keys: selectedBindings.map(binding => `${binding.character_id}/${binding.outfit_id}/${binding.variant_id}/${binding.version}`) } }) : null;
+  if (validated?.scene_views.findings.length) {
+    fail(`Reference asset scene views are invalid: ${validated.scene_views.findings[0].detail}`);
+  }
   let catalog;
   const output = [];
   for (const id of visible) {
@@ -817,7 +952,7 @@ export async function resolveShotWardrobeBindings({ cut, characters, referenceAs
 }
 
 export async function validateStaging({ projectRoot, referenceAssets, staging }) {
-  const approvedByScene = approvedScenesById(referenceAssets.scene_images || []);
+  const anchorsByScene = approvedAnchorsById(referenceAssets.scene_images || []);
   const locations = staging.locations || [];
   assert(locations.length > 0, "Staging has no location inventory.");
   const seen = new Set();
@@ -826,9 +961,9 @@ export async function validateStaging({ projectRoot, referenceAssets, staging })
     assert(typeof sceneId === "string" && !seen.has(sceneId), `Staging has a duplicate or invalid location ${sceneId}.`);
     seen.add(sceneId);
     assert(location.readFrom === "picture", `Staging location ${sceneId} is not image-grounded.`);
-    const approved = approvedByScene.get(sceneId) || [];
-    assert(approved.length === 1, `Scene ${sceneId} must join to exactly one approved location image; found ${approved.length}.`);
-    const record = approved[0];
+    const anchors = anchorsByScene.get(sceneId) || [];
+    assert(anchors.length === 1, `Scene ${sceneId} must join to exactly one approved location anchor; found ${anchors.length}.`);
+    const record = anchors[0];
     assert(samePath(location.referenceImagePath, record.path), `Staging location ${sceneId} path differs from its approved reference.`);
     assert(location.referenceImageSha256 === record.sha256, `Staging location ${sceneId} hash differs from its approved reference.`);
     const file = await requireFile(projectRoot, record.path, `Approved location image ${sceneId}`);
@@ -836,7 +971,7 @@ export async function validateStaging({ projectRoot, referenceAssets, staging })
     assert(actualHash === record.sha256, `Approved location image ${sceneId} changed after approval; staging is stale.`);
   }
   for (const scene of staging.scenes || []) assert(seen.has(scene.sceneId), `Staging scene ${scene.sceneId} has no approved image-grounded location.`);
-  for (const sceneId of approvedByScene.keys()) assert(seen.has(sceneId), `Approved image ${sceneId} is not represented in staging.`);
+  for (const sceneId of anchorsByScene.keys()) assert(seen.has(sceneId), `Approved anchor ${sceneId} is not represented in staging.`);
   return { locations: locations.length, scenes: (staging.scenes || []).length };
 }
 
@@ -847,7 +982,8 @@ export async function renderStagingReport({ projectRoot, referenceAssets, stagin
   const relOutput = path.relative(root, output);
   assert(relOutput && !relOutput.startsWith("..") && !path.isAbsolute(relOutput), "Staging report must stay inside the project workspace.");
   const outputDirectory = path.dirname(output);
-  const byScene = new Map((referenceAssets.scene_images || []).filter((item) => item.status === "approved" && item.approved === true).map((item) => [item.scene_id, item]));
+  const anchorsByScene = approvedAnchorsById(referenceAssets.scene_images || []);
+  const byScene = new Map([...anchorsByScene].map(([sceneId, anchors]) => [sceneId, anchors[0]]));
   const images = {};
   for (const location of staging.locations || []) {
     const record = byScene.get(location.sceneId);
@@ -1083,8 +1219,13 @@ async function main(argv) {
     const [referenceAssets, art, characters, proposal, decisionLog] = await Promise.all(
       ["reference-assets", "art", "characters", "proposal", "decision-log"].map((name) => readJson(requireOption(options, name))),
     );
-    const result = await validateReferenceAssets({ projectRoot, referenceAssets, art, characters, proposal, decisionLog });
+    const storyboard = options.storyboard ? await readJson(options.storyboard) : undefined;
+    const result = await validateReferenceAssets({ projectRoot, referenceAssets, art, characters, proposal, decisionLog, storyboard });
     process.stdout.write(JSON.stringify(result) + "\n");
+    if (result.scene_views.findings.length) {
+      for (const finding of result.scene_views.findings) process.stderr.write(`${finding.code}: ${finding.detail}\n`);
+      process.exitCode = 2;
+    }
     return;
   }
   if (command === "staging") {

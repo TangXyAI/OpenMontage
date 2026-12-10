@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { validateReferenceAssets, validateShotOutline, validateStoryboardSceneViews } from "./validate-short-drama-artifacts.mjs";
+import { approvedAnchorsById, validateReferenceAssets, validateShotOutline, validateStaging, validateStoryboardSceneViews } from "./validate-short-drama-artifacts.mjs";
 import * as wardrobe from "./validate-short-drama-artifacts.mjs";
 import { semanticSource } from "../../../short-drama/upstream/semantic-review.mjs";
 
@@ -24,6 +24,42 @@ const run = promisify(execFile);
 
 function hash(content) {
   return createHash("sha256").update(content).digest("hex");
+}
+
+const LEGACY_SCENE_VIEWS = {
+  anchors: [{ scene_id: "S01", path: "assets/images/station.png", sha256: hash("station") }],
+  views: [],
+  findings: [],
+};
+
+async function addSceneView(input, overrides = {}) {
+  const viewId = overrides.view_id ?? "S01-V2";
+  const relativePath = `assets/images/scenes/S01/${viewId}.png`;
+  await mkdir(path.dirname(path.join(input.projectRoot, relativePath)), { recursive: true });
+  await writeFile(path.join(input.projectRoot, relativePath), viewId);
+  const anchor = input.referenceAssets.scene_images[0];
+  const view = {
+    scene_id: "S01",
+    view_id: "S01-V2",
+    role: "reverse_180",
+    status: "approved",
+    approved: true,
+    derived_from: { view_id: "S01-V1", path: anchor.path, sha256: anchor.sha256 },
+    generation_mode: "edit",
+    edit_depth: 1,
+    visible_inventory: [],
+    path: relativePath,
+    sha256: hash(viewId),
+    ...overrides,
+  };
+  input.referenceAssets.scene_images.push(view);
+  return view;
+}
+
+async function makeAnchorEstablishing(input, anchorInventory = []) {
+  const anchor = input.referenceAssets.scene_images[0];
+  Object.assign(anchor, { view_id: "S01-V1", role: "establishing", anchor_inventory: anchorInventory });
+  return anchor;
 }
 
 async function fixture(t) {
@@ -505,14 +541,15 @@ test("wardrobe-shot CLI uses approved current project snapshots for text-only", 
 
 test("validates scene files and counts an approved character pack", async (t) => {
   assert.deepEqual(await validateReferenceAssets(await fixture(t)), {
-    scene_count: 1, approved_character_count: 1, stale_character_ids: [],
+    scene_count: 1, approved_character_count: 1, stale_character_ids: [], scene_views: LEGACY_SCENE_VIEWS,
   });
 });
 
-test("requires every art scene to have an approved image", async (t) => {
+test("reports a missing anchor for every art scene without an approved image", async (t) => {
   const input = await fixture(t);
   input.art.scenes.push({ id: "S02" });
-  await assert.rejects(validateReferenceAssets(input), /S02.*exactly one approved/);
+  const result = await validateReferenceAssets(input);
+  assert.ok(result.scene_views.findings.some(f => f.code === "missing_anchor" && f.detail.includes("S02")));
 });
 
 test("rejects an empty art scene list even with an empty image inventory", async (t) => {
@@ -525,19 +562,118 @@ test("rejects an empty art scene list even with an empty image inventory", async
 test("excludes an unapproved scene image", async (t) => {
   const input = await fixture(t);
   input.referenceAssets.scene_images[0].approved = false;
-  await assert.rejects(validateReferenceAssets(input), /S01.*exactly one approved/);
+  const result = await validateReferenceAssets(input);
+  assert.ok(result.scene_views.findings.some(f => f.code === "missing_anchor" && f.detail.includes("S01")));
 });
 
-test("rejects duplicate approved images for the same art scene", async (t) => {
+test("reference assets require exactly one approved anchor per scene", async (t) => {
   const input = await fixture(t);
-  input.referenceAssets.scene_images.push({ ...input.referenceAssets.scene_images[0] });
-  await assert.rejects(validateReferenceAssets(input), /S01.*exactly one approved/);
+  await makeAnchorEstablishing(input, []);
+  const secondPath = "assets/images/station-2.png";
+  await writeFile(path.join(input.projectRoot, secondPath), "station-2");
+  input.referenceAssets.scene_images.push({
+    scene_id: "S01", view_id: "S01-V9", role: "establishing", status: "approved", approved: true,
+    path: secondPath, sha256: hash("station-2"), anchor_inventory: [],
+  });
+  const result = await validateReferenceAssets(input);
+  assert.ok(result.scene_views.findings.some(f => f.code === "duplicate_anchor"));
 });
 
-test("rejects an approved scene image outside the current art inventory", async (t) => {
+test("rejects an approved anchor outside the current art inventory", async (t) => {
   const input = await fixture(t);
   input.referenceAssets.scene_images.push({ ...input.referenceAssets.scene_images[0], scene_id: "S02" });
-  await assert.rejects(validateReferenceAssets(input), /S02.*art/);
+  const result = await validateReferenceAssets(input);
+  assert.ok(result.scene_views.findings.some(f => f.code === "unknown_scene" && f.detail.includes("S02")));
+});
+
+test("approvedAnchorsById keeps establishing and legacy rows but not derived views", () => {
+  const legacy = { scene_id: "S01", status: "approved", approved: true };
+  const anchor = { scene_id: "S02", view_id: "S02-V1", role: "establishing", status: "approved", approved: true };
+  const view = { scene_id: "S02", view_id: "S02-V2", role: "reverse_180", status: "approved", approved: true };
+  const roleOnlyView = { scene_id: "S03", role: "reverse_180", status: "approved", approved: true };
+  const unapprovedAnchor = { scene_id: "S04", view_id: "S04-V1", role: "establishing", status: "generated", approved: false };
+  const map = approvedAnchorsById([legacy, anchor, view, roleOnlyView, unapprovedAnchor]);
+  assert.deepEqual(map.get("S01"), [legacy]);
+  assert.deepEqual(map.get("S02"), [anchor]);
+  assert.equal(map.has("S03"), false);
+  assert.equal(map.has("S04"), false);
+});
+
+test("view inventory must be a subset of the anchor inventory", async (t) => {
+  const input = await fixture(t);
+  await makeAnchorEstablishing(input, [{ name: "工学转椅", count: 8 }, { name: "无线耳机", count: null }]);
+  await addSceneView(input, { visible_inventory: [{ name: "工学转椅", count: 9 }] });
+  const exceeded = await validateReferenceAssets(input);
+  assert.ok(exceeded.scene_views.findings.some(f => f.code === "inventory_exceeds_anchor"));
+
+  await addSceneView(input, { view_id: "S01-V3", visible_inventory: [{ name: "吊灯", count: 1 }] });
+  const unknown = await validateReferenceAssets(input);
+  assert.ok(unknown.scene_views.findings.some(f => f.code === "inventory_unknown"));
+});
+
+test("derived views must reference the current anchor and declare a single edit", async (t) => {
+  const input = await fixture(t);
+  await makeAnchorEstablishing(input, [{ name: "门", count: 1 }]);
+  await addSceneView(input, {
+    derived_from: { view_id: "S01-V1", path: "assets/images/other.png", sha256: hash("other") },
+    edit_depth: 2,
+    generation_mode: "generate",
+    visible_inventory: [{ name: "门", count: 1 }],
+  });
+  const result = await validateReferenceAssets(input);
+  for (const code of ["derived_from", "edit_depth", "generation_mode"]) {
+    assert.ok(result.scene_views.findings.some(f => f.code === code), code);
+  }
+});
+
+test("derived views require a visible inventory", async (t) => {
+  const input = await fixture(t);
+  await makeAnchorEstablishing(input, [{ name: "门", count: 1 }]);
+  const view = await addSceneView(input);
+  delete view.visible_inventory;
+  const result = await validateReferenceAssets(input);
+  assert.ok(result.scene_views.findings.some(f => f.code === "inventory_missing"));
+});
+
+test("connection views accept at most one approved secondary anchor", async (t) => {
+  const input = await fixture(t);
+  const anchor = await makeAnchorEstablishing(input, [{ name: "门", count: 1 }]);
+  await addSceneView(input, {
+    role: "connection",
+    visible_inventory: [{ name: "门", count: 1 }],
+    secondary_inputs: [{ path: anchor.path, sha256: anchor.sha256 }, { path: anchor.path, sha256: anchor.sha256 }],
+  });
+  const excessive = await validateReferenceAssets(input);
+  assert.ok(excessive.scene_views.findings.some(f => f.code === "secondary_inputs"));
+
+  input.referenceAssets.scene_images.at(-1).secondary_inputs = [{ path: "assets/images/unknown.png", sha256: hash("unknown") }];
+  const unknown = await validateReferenceAssets(input);
+  assert.ok(unknown.scene_views.findings.some(f => f.code === "secondary_inputs"));
+});
+
+test("staging joins the anchor when the scene also has view rows", async (t) => {
+  const input = await fixture(t);
+  const anchor = await makeAnchorEstablishing(input);
+  await addSceneView(input);
+  const staging = {
+    locations: [{ sceneId: "S01", readFrom: "picture", referenceImagePath: anchor.path, referenceImageSha256: anchor.sha256 }],
+    scenes: [{ sceneId: "S01" }],
+  };
+  const result = await validateStaging({ projectRoot: input.projectRoot, referenceAssets: input.referenceAssets, staging });
+  assert.equal(result.locations, 1);
+});
+
+test("reference assets with a storyboard reject a registered view no cut references", async (t) => {
+  const input = await fixture(t);
+  await makeAnchorEstablishing(input, [{ name: "门", count: 1 }]);
+  await addSceneView(input, { visible_inventory: [{ name: "门", count: 1 }] });
+  const storyboard = viewStoryboard({ cuts: [{ locationViewId: "S01-V1" }] });
+  const orphan = await validateReferenceAssets({ ...input, storyboard });
+  assert.ok(orphan.scene_views.findings.some(f => f.code === "orphan_view" && f.detail.includes("S01-V2")));
+
+  storyboard.episodes[0].segments[0].cuts.push({ locationViewId: "S01-V2" });
+  const referenced = await validateReferenceAssets({ ...input, storyboard });
+  assert.ok(!referenced.scene_views.findings.some(f => f.code === "orphan_view"));
 });
 
 test("rejects a path that escapes the project", async (t) => {
@@ -615,11 +751,11 @@ test("expires views of a replaced anchor until every view derives from the new a
   pack.anchor_sha256 = hash("new approved anchor");
   for (const view of pack.views.slice(0, -1)) view.source_anchor_sha256 = pack.anchor_sha256;
   assert.deepEqual(await validateReferenceAssets(input), {
-    scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"],
+    scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"], scene_views: LEGACY_SCENE_VIEWS,
   });
   pack.views.at(-1).source_anchor_sha256 = pack.anchor_sha256;
   assert.deepEqual(await validateReferenceAssets(input), {
-    scene_count: 1, approved_character_count: 1, stale_character_ids: [],
+    scene_count: 1, approved_character_count: 1, stale_character_ids: [], scene_views: LEGACY_SCENE_VIEWS,
   });
 });
 
@@ -636,7 +772,7 @@ test("accepts matching image digests at distinct resolved paths", async (t) => {
   await copyFile(path.join(input.projectRoot, front.path), path.join(input.projectRoot, side.path));
   side.sha256 = front.sha256;
   assert.deepEqual(await validateReferenceAssets(input), {
-    scene_count: 1, approved_character_count: 1, stale_character_ids: [],
+    scene_count: 1, approved_character_count: 1, stale_character_ids: [], scene_views: LEGACY_SCENE_VIEWS,
   });
 });
 
@@ -707,7 +843,7 @@ test("excludes a pack when its character profile changes", async (t) => {
   const input = await fixture(t);
   input.characters.characters[0].image.prompt = "Leather jacket";
   assert.deepEqual(await validateReferenceAssets(input), {
-    scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"],
+    scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"], scene_views: LEGACY_SCENE_VIEWS,
   });
 });
 
@@ -715,14 +851,14 @@ test("excludes a pack when its style digest changes", async (t) => {
   const input = await fixture(t);
   input.referenceAssets.character_references[0].visual_style_sha256 = hash("former-style");
   assert.deepEqual(await validateReferenceAssets(input), {
-    scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"],
+    scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"], scene_views: LEGACY_SCENE_VIEWS,
   });
 });
 
 test("excludes a pack when its stored source prompt changes", async (t) => {
   const input = await fixture(t);
   const pack = input.referenceAssets.character_references[0];
-  const stale = { scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"] };
+  const stale = { scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"], scene_views: LEGACY_SCENE_VIEWS };
   pack.anchor_source_prompt += " Change the color of the coat.";
   assert.deepEqual(await validateReferenceAssets(input), stale);
   pack.anchor_source_prompt = "Canvas coat character reference";
@@ -736,7 +872,7 @@ test("excludes an earlier approval after the reference style is revised", async 
   input.decisionLog.decisions.push(latest);
   input.proposal.metadata.character_reference_style = latest.style_details;
   assert.deepEqual(await validateReferenceAssets(input), {
-    scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"],
+    scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"], scene_views: LEGACY_SCENE_VIEWS,
   });
 });
 
@@ -763,7 +899,7 @@ test("a pending style revision blocks validation despite a previous approval", a
 test("recognizes explicitly stale anchor and view approvals", async (t) => {
   const input = await fixture(t);
   const pack = input.referenceAssets.character_references[0];
-  const stale = { scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"] };
+  const stale = { scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"], scene_views: LEGACY_SCENE_VIEWS };
   pack.anchor_stale = true;
   assert.deepEqual(await validateReferenceAssets(input), stale);
   pack.anchor_stale = false;
@@ -811,14 +947,14 @@ for (const withStyleDecision of [false, true]) {
     await copyFile(path.join(input.projectRoot, legacyView.path), path.join(input.projectRoot, legacyPath));
     legacyView.path = legacyPath;
     assert.deepEqual(await validateReferenceAssets(input), {
-      scene_count: 1, approved_character_count: 1, stale_character_ids: [],
+      scene_count: 1, approved_character_count: 1, stale_character_ids: [], scene_views: LEGACY_SCENE_VIEWS,
     });
     legacyView.stale = true;
     legacyView.stale_reason = "Legacy view superseded.";
     pack.stale = true;
     pack.stale_reason = "Legacy pack superseded.";
     assert.deepEqual(await validateReferenceAssets(input), {
-      scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"],
+      scene_count: 1, approved_character_count: 0, stale_character_ids: ["C01"], scene_views: LEGACY_SCENE_VIEWS,
     });
   });
 }
@@ -839,7 +975,30 @@ test("reference-assets command validates the supplied artifact files", async (t)
     args.push(`--${name}`, file);
   }
   const { stdout } = await run(process.execPath, args);
-  assert.deepEqual(JSON.parse(stdout), { scene_count: 1, approved_character_count: 1, stale_character_ids: [] });
+  assert.deepEqual(JSON.parse(stdout), { scene_count: 1, approved_character_count: 1, stale_character_ids: [], scene_views: LEGACY_SCENE_VIEWS });
+});
+
+test("reference-assets command rejects an orphan view against an optional storyboard", async (t) => {
+  const input = await fixture(t);
+  await makeAnchorEstablishing(input, [{ name: "门", count: 1 }]);
+  await addSceneView(input, { visible_inventory: [{ name: "门", count: 1 }] });
+  const files = {
+    art: input.art,
+    characters: input.characters,
+    proposal: input.proposal,
+    "decision-log": input.decisionLog,
+    "reference-assets": input.referenceAssets,
+    storyboard: viewStoryboard({ cuts: [{ locationViewId: "S01-V1" }] }),
+  };
+  const args = [validateScript, "reference-assets", "--project-root", input.projectRoot];
+  for (const [name, artifact] of Object.entries(files)) {
+    const file = path.join(input.projectRoot, `${name}.json`);
+    await writeFile(file, JSON.stringify(artifact));
+    args.push(`--${name}`, file);
+  }
+  const error = await run(process.execPath, args).then(() => null, (failure) => failure);
+  assert.equal(error?.code, 2);
+  assert.ok(JSON.parse(error.stdout).scene_views.findings.some(f => f.code === "orphan_view"));
 });
 
 async function sharedWardrobeFixture(t) {
@@ -1271,6 +1430,18 @@ test("approved reference assets supply an implicit anchor view", () => {
   });
   assert.equal(result.status, "pass");
   assert.ok(!result.findings.some(f => f.code === "unknown_view" || f.code === "missing_anchor"));
+});
+
+test("an approved derived view row is not mistaken for an anchor", () => {
+  const storyboard = viewStoryboard({
+    views: [locationView({ view_id: "S01-V2", role: "reverse_180", source: "derived", derived_from: "S01-V1" })],
+    cuts: [{ locationViewId: "S01-V1" }, { locationViewId: "S01-V2" }],
+  });
+  const result = validateStoryboardSceneViews(storyboard, {
+    referenceAssets: { scene_images: [{ scene_id: "S01", role: "reverse_180", status: "approved", approved: true, path: "assets/images/view.png", sha256: hash("view") }] },
+    sceneMap: { "1:1": "S01" },
+  });
+  assert.ok(result.findings.some(f => f.code === "missing_anchor"));
 });
 
 test("storyboard command merges scene-view findings and keeps H3 stability results", async (t) => {

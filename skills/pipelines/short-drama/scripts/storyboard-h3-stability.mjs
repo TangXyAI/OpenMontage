@@ -1,3 +1,5 @@
+import { approvedAnchorsById } from "./validate-short-drama-artifacts.mjs";
+
 const STATIC_CAMERA_SET = new Set(['Static Shot', 'static shot', '固定', '静止']);
 
 export const STATIC_CAMERAS = Object.freeze([...STATIC_CAMERA_SET]);
@@ -30,11 +32,8 @@ function assert(condition, message) {
  */
 function implicitAnchorViews(referenceAssets) {
   const anchors = new Map();
-  for (const row of referenceAssets?.scene_images || []) {
-    const sceneId = row?.scene_id;
-    if (!nonEmpty(sceneId) || !SCENE_ID_PATTERN.test(sceneId) || row?.approved !== true) continue;
-    if (row.status !== undefined && row.status !== 'approved') continue;
-    if (row.view_id !== undefined && row.view_id !== null && row.view_id !== '' && row.view_id !== `${sceneId}-V1`) continue;
+  for (const [sceneId, rows] of approvedAnchorsById(referenceAssets?.scene_images)) {
+    if (!nonEmpty(sceneId) || !SCENE_ID_PATTERN.test(sceneId) || rows.length !== 1) continue;
     anchors.set(`${sceneId}-V1`, {
       view_id: `${sceneId}-V1`, scene_id: sceneId, role: 'establishing', source: 'reference_assets', implicit: true,
     });

@@ -23,7 +23,15 @@
           "model": { "type": "string", "minLength": 1 },
           "status": { "type": "string", "enum": ["planned", "generated", "approved", "rejected"] },
           "approved": { "type": "boolean" },
-          "is_sample": { "type": "boolean" }
+          "is_sample": { "type": "boolean" },
+          "view_id": { "type": "string", "pattern": "^S[0-9]{2}-V[0-9]+$" },
+          "role": { "type": "string", "enum": ["establishing", "reverse_180", "axis", "main_wall", "high_angle_40", "connection"] },
+          "derived_from": { "$ref": "#/$defs/scene_view_reference" },
+          "secondary_inputs": { "type": "array", "maxItems": 1, "items": { "$ref": "#/$defs/scene_view_reference" } },
+          "generation_mode": { "type": "string", "enum": ["generate", "edit"] },
+          "edit_depth": { "type": "integer", "minimum": 0 },
+          "anchor_inventory": { "$ref": "#/$defs/scene_inventory" },
+          "visible_inventory": { "$ref": "#/$defs/scene_inventory" }
         },
         "allOf": [
           {
@@ -100,6 +108,28 @@
     "generation_lineage": {"type":"object","required":["nodes"],"properties":{"nodes":{"type":"array","items":{"type":"object","required":["id","path","sha256","operation","inputs"],"properties":{"id":{"type":"string","minLength":1},"path":{"$ref":"#/$defs/character_image_path"},"sha256":{"$ref":"#/$defs/sha256"},"operation":{"enum":["origin","edit"]},"inputs":{"type":"array","items":{"type":"object","required":["role","node_id"],"properties":{"role":{"enum":["edit_target","garment_reference"]},"node_id":{"type":"string","minLength":1}},"additionalProperties":false}},"origin_evidence":{"type":"object"}},"additionalProperties":false}}},"additionalProperties":false},
     "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "nonempty_string": { "type": "string", "minLength": 1 },
+    "scene_view_reference": {
+      "type": "object",
+      "required": ["path", "sha256"],
+      "properties": {
+        "view_id": { "type": "string", "pattern": "^S[0-9]{2}-V[0-9]+$" },
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      },
+      "additionalProperties": false
+    },
+    "scene_inventory": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "count": { "type": ["integer", "null"], "minimum": 0 }
+        },
+        "additionalProperties": false
+      }
+    },
     "character_image_path": {
       "type": "string",
       "description": "Project-relative path for an image in a provenance-bearing pack. The boundary validator checks that the directory ID matches character_id and that the path resolves inside that directory.",
