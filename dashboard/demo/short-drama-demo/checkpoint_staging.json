@@ -435,6 +435,7 @@
           "scene": 1,
           "sceneId": "S02",
           "lighting": "浓雾清晨",
+          "lightingDetail": "浓白雾吞没栈桥远端，平光无影，湿木板反光，冷灰调。",
           "cast": [
             {
               "id": "C01",
