@@ -586,6 +586,58 @@ test("rejects an approved anchor outside the current art inventory", async (t) =
   assert.ok(result.scene_views.findings.some(f => f.code === "unknown_scene" && f.detail.includes("S02")));
 });
 
+test("new-style anchors require both role establishing and view_id Sxx-V1", async (t) => {
+  const missingViewId = await fixture(t);
+  Object.assign(missingViewId.referenceAssets.scene_images[0], { role: "establishing", anchor_inventory: [] });
+  const missingViewIdResult = await validateReferenceAssets(missingViewId);
+  assert.ok(missingViewIdResult.scene_views.findings.some(f => f.code === "anchor_view_id" && f.detail.includes("S01-V1")));
+
+  const missingRole = await fixture(t);
+  Object.assign(missingRole.referenceAssets.scene_images[0], { view_id: "S01-V1", anchor_inventory: [] });
+  const missingRoleResult = await validateReferenceAssets(missingRole);
+  assert.ok(missingRoleResult.scene_views.findings.some(f => f.code === "anchor_role"));
+
+  const wrongViewId = await fixture(t);
+  Object.assign(wrongViewId.referenceAssets.scene_images[0], { role: "establishing", view_id: "S01-V9", anchor_inventory: [] });
+  const wrongViewIdResult = await validateReferenceAssets(wrongViewId);
+  assert.ok(wrongViewIdResult.scene_views.findings.some(f => f.code === "anchor_view_id" && f.detail.includes("S01-V1")));
+});
+
+test("derived views require a camera role and are not mistaken for anchors", async (t) => {
+  const input = await fixture(t);
+  await makeAnchorEstablishing(input, []);
+  const view = await addSceneView(input);
+  delete view.role;
+  const result = await validateReferenceAssets(input);
+  assert.ok(result.scene_views.findings.some(f => f.code === "view_role"));
+  assert.ok(!result.scene_views.findings.some(f => f.code === "duplicate_anchor"));
+});
+
+test("connection views validate second-space items against the secondary anchor inventory", async (t) => {
+  const input = await fixture(t);
+  await makeAnchorEstablishing(input, [{ name: "门", count: 1 }]);
+  input.art.scenes.push({ id: "S02" });
+  const secondaryPath = "assets/images/scenes/S02/location.png";
+  await mkdir(path.dirname(path.join(input.projectRoot, secondaryPath)), { recursive: true });
+  await writeFile(path.join(input.projectRoot, secondaryPath), "S02-location");
+  const secondaryAnchor = {
+    scene_id: "S02", view_id: "S02-V1", role: "establishing", status: "approved", approved: true,
+    path: secondaryPath, sha256: hash("S02-location"), anchor_inventory: [{ name: "红色沙发", count: 2 }],
+  };
+  input.referenceAssets.scene_images.push(secondaryAnchor);
+  await addSceneView(input, {
+    role: "connection",
+    visible_inventory: [{ name: "门", count: 1 }, { name: "红色沙发", count: 2 }],
+    secondary_inputs: [{ view_id: "S02-V1", path: secondaryAnchor.path, sha256: secondaryAnchor.sha256 }],
+  });
+  const result = await validateReferenceAssets(input);
+  assert.ok(!result.scene_views.findings.some(f => f.code === "inventory_unknown" || f.code === "inventory_exceeds_anchor"));
+
+  input.referenceAssets.scene_images.at(-1).visible_inventory = [{ name: "红色沙发", count: 3 }];
+  const exceeded = await validateReferenceAssets(input);
+  assert.ok(exceeded.scene_views.findings.some(f => f.code === "inventory_exceeds_anchor" && f.detail.includes("secondary anchor")));
+});
+
 test("approvedAnchorsById keeps establishing and legacy rows but not derived views", () => {
   const legacy = { scene_id: "S01", status: "approved", approved: true };
   const anchor = { scene_id: "S02", view_id: "S02-V1", role: "establishing", status: "approved", approved: true };

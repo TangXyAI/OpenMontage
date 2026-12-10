@@ -19,6 +19,7 @@ function samePath(a, b) { return String(a).replaceAll("\\", "/") === String(b).r
 const CHARACTER_VIEW_ROLES = [
   "portrait_front", "portrait_side", "full_body_front_headless", "full_body_side_headless", "full_body_back_headed",
 ];
+const SCENE_VIEW_ROLES = new Set(["establishing", "reverse_180", "axis", "main_wall", "high_angle_40", "connection"]);
 const ANCHOR_STATUSES = ["planned", "generated", "approved", "rejected"];
 const isWardrobeId = value => typeof value === "string" && /^[a-z0-9][a-z0-9_-]*$/.test(value);
 
@@ -727,8 +728,11 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
       const label = `Approved location image ${id}`;
       const file = await requireFile(projectRoot, anchor.path, label);
       await verifyReferenceHash(file, anchor.sha256, label);
-      if (anchor.view_id !== undefined && anchor.view_id !== `${id}-V1`) {
-        report("anchor_view_id", `Anchor for scene ${id} must use view_id ${id}-V1; found ${anchor.view_id}.`);
+      if (anchor.role !== undefined || anchor.view_id !== undefined) {
+        if (anchor.role !== "establishing") report("anchor_role", `Anchor for scene ${id} requires role establishing.`);
+        if (anchor.view_id !== `${id}-V1`) {
+          report("anchor_view_id", `Anchor for scene ${id} must use view_id ${id}-V1; found ${anchor.view_id ?? "none"}.`);
+        }
       }
       if (anchor.anchor_inventory === undefined && (anchor.view_id !== undefined || anchor.role !== undefined || sceneViewRows.length > 0)) {
         report("inventory_missing", `Anchor for scene ${id} requires anchor_inventory.`);
@@ -747,6 +751,9 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
         !view.view_id.startsWith(`${id}-`) || view.view_id === `${id}-V1`) {
         report("view_id", `${label} requires a scene-matching view_id such as ${id}-V2.`);
       }
+      if (!SCENE_VIEW_ROLES.has(view.role)) {
+        report("view_role", `${label} requires a supported camera role.`);
+      }
       const file = await requireFile(projectRoot, view.path, `Approved scene view ${viewId}`);
       await verifyReferenceHash(file, view.sha256, `Approved scene view ${viewId}`);
       const derived = view.derived_from;
@@ -756,17 +763,31 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
       }
       if (view.edit_depth !== 1) report("edit_depth", `${label} must declare edit_depth 1.`);
       if (view.generation_mode !== "edit") report("generation_mode", `${label} must use generation_mode edit.`);
+      const secondaryInputs = Array.isArray(view.secondary_inputs) && view.secondary_inputs.length <= 1 ? view.secondary_inputs : [];
+      const secondaryInventories = secondaryInputs.map((input) => {
+        const secondaryAnchor = approvedAnchors.find((candidate) => samePath(candidate.path, input?.path) && candidate.sha256 === input?.sha256);
+        if (!secondaryAnchor || secondaryAnchor.anchor_inventory === undefined) return new Map();
+        return inventoryByName(secondaryAnchor.anchor_inventory, `${label} secondary anchor inventory`, report);
+      });
+      const compareInventory = (name, entry, source, sourceLabel) => {
+        if (!source) {
+          report("inventory_unknown", `${label} lists ${name}, which is absent from the anchor inventory.`);
+        } else if (Number.isFinite(entry.count) && Number.isFinite(source.count) && entry.count > source.count) {
+          report("inventory_exceeds_anchor", `${label} lists ${entry.count} ${name}, but ${sourceLabel} only has ${source.count}.`);
+        }
+      };
       if (view.visible_inventory === undefined) {
         report("inventory_missing", `${label} requires visible_inventory.`);
       } else {
         const visible = inventoryByName(view.visible_inventory, `${label} visible_inventory`, report);
         for (const [name, entry] of visible) {
-          const anchorEntry = anchorInventory.get(name);
-          if (!anchorEntry) {
-            report("inventory_unknown", `${label} lists ${name}, which is absent from the anchor inventory.`);
-          } else if (Number.isFinite(entry.count) && Number.isFinite(anchorEntry.count) && entry.count > anchorEntry.count) {
-            report("inventory_exceeds_anchor", `${label} lists ${entry.count} ${name}, but the anchor only has ${anchorEntry.count}.`);
+          const primaryEntry = anchorInventory.get(name);
+          if (primaryEntry) {
+            compareInventory(name, entry, primaryEntry, `the anchor`);
+            continue;
           }
+          const secondaryEntry = secondaryInventories.map((inventory) => inventory.get(name)).find(Boolean);
+          compareInventory(name, entry, secondaryEntry, `the secondary anchor`);
         }
       }
       if (view.secondary_inputs !== undefined) {
