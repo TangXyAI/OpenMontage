@@ -261,3 +261,58 @@ def test_project_refmods_reject_legacy_apply_only_custom_graphs():
             refs=[mod("hero-wet")],
             operation="reference_to_video",
         )
+
+
+def test_two_location_refmods_precede_character_pack_in_loader_order():
+    from lib.narrative_assets import CHARACTER_REFERENCE_ROLES
+
+    def character_pack(asset_id: str, start: int) -> dict:
+        return {
+            "asset_id": asset_id,
+            "loader_name": f"openmontage/project-a/{asset_id}",
+            "concept_type": "identity",
+            "state": "default",
+            "description": "approved five-view character pack",
+            "prompt_label": f"<Picture {start}>",
+            "prompt_labels": [
+                f"<Picture {number}>" for number in range(start, start + 5)
+            ],
+            "source_references": [
+                {
+                    "role": role,
+                    "path": f"assets/images/characters/{role}.png",
+                    "source_sha256": "a" * 64,
+                }
+                for role in CHARACTER_REFERENCE_ROLES
+            ],
+        }
+
+    workflow = reference_to_video_workflow()
+    workflow["5"]["inputs"]["prompt"] = (
+        "<Picture 1> establishes the workshop; <Picture 2> shows the outside "
+        "view; <Picture 3> <Picture 4> <Picture 5> <Picture 6> <Picture 7> "
+        "define the courier."
+    )
+    refs = [
+        {**mod("loc-anchor", 1), "concept_type": "background"},
+        {**mod("loc-view", 2), "concept_type": "background"},
+        character_pack("C01-pack", 3),
+    ]
+
+    result, ordered_asset_ids = build_refmod_workflow(
+        workflow,
+        refs=refs,
+        operation="reference_to_video",
+    )
+
+    assert ordered_asset_ids == ["loc-anchor", "loc-view", "C01-pack"]
+    loader = result["refmod_loader_1"]["inputs"]
+    assert [loader["mod_1"], loader["mod_2"], loader["mod_3"]] == [
+        "openmontage/project-a/loc-anchor",
+        "openmontage/project-a/loc-view",
+        "openmontage/project-a/C01-pack",
+    ]
+    assert loader["mod_4"] == "(none)"
+    assert result["refmod_text_encode_1"]["inputs"]["prompt"] == (
+        workflow["5"]["inputs"]["prompt"]
+    )

@@ -432,6 +432,83 @@ def test_wardrobe_shot_refmods_preserve_explicit_link_order(tmp_path):
     assert [item["asset_id"] for item in refs] == ["loc-master", "hero-wet"]
 
 
+def test_two_location_refmods_keep_anchor_view_character_order(tmp_path):
+    from lib.narrative_assets import CHARACTER_REFERENCE_ROLES
+
+    anchor_path = "assets/images/locations/workshop/anchor.png"
+    view_path = "assets/images/locations/workshop/outside.png"
+    character_paths = [
+        f"assets/images/characters/C01/{role}.png"
+        for role in CHARACTER_REFERENCE_ROLES
+    ]
+    _write_media(
+        tmp_path,
+        anchor_path,
+        view_path,
+        *character_paths,
+        "assets/refmods/anchor.safetensors",
+        "assets/refmods/view.safetensors",
+        "assets/refmods/C01.safetensors",
+    )
+    catalog = NarrativeAssets(tmp_path)
+    catalog.put_asset(
+        "loc-anchor", "location", "Workshop anchor", anchor_path,
+        state="master_plate", entity_id="loc-workshop",
+    )
+    catalog.put_asset(
+        "loc-view", "location", "Workshop outside view", view_path,
+        state="master_plate", entity_id="loc-workshop",
+    )
+    catalog.put_asset(
+        "C01-base", "character", "Courier five-view pack", character_paths[0],
+        entity_id="C01",
+        reference_images=[
+            {"role": role, "path": path}
+            for role, path in zip(CHARACTER_REFERENCE_ROLES, character_paths)
+        ],
+    )
+    _register_refmod(
+        catalog, "loc-anchor", "assets/refmods/anchor.safetensors",
+        "openmontage/film/loc-anchor", "background",
+    )
+    _register_refmod(
+        catalog, "loc-view", "assets/refmods/view.safetensors",
+        "openmontage/film/loc-view", "background",
+    )
+    source_hash = catalog._sha256(tmp_path / character_paths[0])
+    sources = [
+        {"role": role, "path": path, "source_sha256": source_hash}
+        for role, path in zip(CHARACTER_REFERENCE_ROLES, character_paths)
+    ]
+    catalog.register_refmod_asset(
+        "C01-base",
+        project_id="film",
+        project_path="assets/refmods/C01.safetensors",
+        loader_name="openmontage/film/C01-base",
+        concept_type="identity",
+        source_sha256=catalog.source_reference_digest(sources),
+        extractor={
+            "tool": "comfyui_refmod",
+            "node": "MiniMaxH3RefModExtract",
+            "workflow_hash_sha256": "c" * 64,
+        },
+        source_references=sources,
+    )
+    catalog.register_shot("E01-01-C01", "E01-01")
+    catalog.link_assets("E01-01-C01", ["loc-anchor", "loc-view", "C01-base"])
+
+    labels = [
+        row["prompt_labels"]
+        for row in catalog.refmods_for_shot(
+            "E01-01-C01", preserve_link_order=True
+        )
+    ]
+    assert labels[0] == ["<Picture 1>"]
+    assert labels[1] == ["<Picture 2>"]
+    assert labels[2] == [f"<Picture {number}>" for number in range(3, 8)]
+    assert labels[2][0] == "<Picture 3>"
+
+
 def test_refmods_for_shot_blocks_when_source_hash_changes(tmp_path):
     catalog = _refmod_catalog(tmp_path)
     _register_refmod(

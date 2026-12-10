@@ -56,6 +56,25 @@ class MAIImage(SpeechAPI):
             else ToolStatus.UNAVAILABLE
         )
 
+    def supports_ordered_image_inputs(self, inputs: dict) -> bool:
+        """Whether this request is an edit that preserves the two-image order.
+
+        MAI sends ``image_path`` first, then ``image_paths`` in order. Only the
+        exact ordered pair (one primary path plus one secondary path) is
+        verified; any other reference input or image count is rejected so the
+        selector never routes an unverified order.
+        """
+        return (
+            inputs.get("generation_mode") == "edit"
+            and bool(inputs.get("image_path"))
+            and isinstance(inputs.get("image_paths"), list)
+            and len(inputs["image_paths"]) == 1
+            and not any(
+                inputs.get(key)
+                for key in ("image_url", "image_urls", "image_list", "images")
+            )
+        )
+
     def generate(self, inputs, key):
         if (
             inputs.get("output_path")
