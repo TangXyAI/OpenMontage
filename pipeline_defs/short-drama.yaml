@@ -194,6 +194,7 @@ stages:
       - short_drama_art
     produces:
       - short_drama_script
+      - short_drama_shot_outline
     tools_available: []
     checkpoint_required: true
     human_approval_default: true

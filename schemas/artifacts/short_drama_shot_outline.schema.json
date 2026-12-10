@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openmontage/artifacts/short_drama_shot_outline",
+  "title": "Short Drama Shot Outline",
+  "description": "Narrative cut breakdown produced alongside the screenplay: scenes, outline beat ranges, who is present, summaries, approximate durations and dialogue references. Contains no camera, lens or view data; visual_design turns it into the storyboard.",
+  "type": "object",
+  "required": ["version", "episodes", "metadata"],
+  "properties": {
+    "version": { "const": "1.0" },
+    "episodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["ep", "segments"],
+        "properties": {
+          "ep": { "type": "integer", "minimum": 1 },
+          "segments": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["id", "sceneId", "beatRange", "characters", "props", "summary", "approxSeconds", "dialogueRefs"],
+              "properties": {
+                "id": { "type": "string", "pattern": "^E[0-9]{2}-NS[0-9]{2}$" },
+                "sceneId": { "type": "string", "pattern": "^S[0-9]{2}$" },
+                "beatRange": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "prefixItems": [
+                    { "type": "string", "pattern": "^B[0-9]{2}$" },
+                    { "type": "string", "pattern": "^B[0-9]{2}$" }
+                  ],
+                  "$comment": "start <= end is enforced by the shot-outline validator; JSON Schema cannot compare the two strings."
+                },
+                "characters": { "type": "array", "items": { "type": "string", "pattern": "^C[0-9]{2}$" } },
+                "props": { "type": "array", "items": { "type": "string", "pattern": "^P[0-9]{2}$" } },
+                "summary": { "type": "string" },
+                "approxSeconds": { "type": "number", "exclusiveMinimum": 0 },
+                "dialogueRefs": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "metadata": { "type": "object" }
+  },
+  "additionalProperties": false
+}
