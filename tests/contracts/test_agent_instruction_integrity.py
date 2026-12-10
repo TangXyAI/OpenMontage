@@ -29,3 +29,10 @@ def test_explainer_directors_do_not_reference_fictitious_submit_functions() -> N
     for stage in ("idea", "script", "scene"):
         text = _read(f"skills/pipelines/explainer/{stage}-director.md")
         assert "handle_explainer_" not in text
+
+
+def test_assets_director_documents_dual_location_binding() -> None:
+    text = _read("skills/pipelines/short-drama/assets-director.md")
+    assert "reference_images.location_view" in text
+    assert "scene_view_binding" in text
+    assert "background_dynamics" in text and "camera_action_sync" in text
