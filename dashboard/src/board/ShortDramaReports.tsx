@@ -8,12 +8,8 @@ import { Staging } from './Staging';
 import { OutlineReport } from './OutlineReport';
 import { semanticVerdict } from '../../../skills/short-drama/upstream/semantic-review.mjs';
 import { hasEarlyProvenance, isSha256 } from '../../../skills/pipelines/short-drama/scripts/character-reference-provenance.mjs';
+import { STATIC_CAMERAS, hasStoryboardViewFields, implicitAnchorViews } from '../../../skills/pipelines/short-drama/scripts/storyboard-view-contract.mjs';
 import { wardrobeFreshness } from './wardrobe-freshness';
-
-// Browser-safe copy of the fixed-camera names used by the storyboard report.
-// storyboard-h3-stability.mjs imports the Node-only artifact validator, so the
-// dashboard cannot import it without pulling node:fs into the client bundle.
-const STATIC_CAMERAS = Object.freeze(['Static Shot', 'static shot', '固定', '静止']);
 
 type Data = Record<string, any>;
 const EMPTY_CONTEXT:Data = {};
@@ -246,10 +242,10 @@ function CameraTrigger({ cut }: { cut: Data }) {
   return <div className="shot-camera-trigger" data-field="cameraTrigger"><b>运镜触发</b>{text ? <p>{text}</p> : <p className="warning">运镜未绑定触发动作</p>}</div>;
 }
 
-function ShotLocationView({cut,views}:{cut:Data;views:Data[]}) {
+function ShotLocationView({cut,views}:{cut:Data;views:Map<string,Data>}) {
   const viewId = typeof cut.locationViewId==='string' ? cut.locationViewId.trim() : '';
   if (!viewId) return <div className="shot-location-view" data-field="locationViewId"><b>机位视图</b><p className="warning">未绑定机位视图</p></div>;
-  const view = views.find(row=>row.view_id===viewId);
+  const view = views.get(viewId);
   const role = typeof view?.role==='string' && view.role ? view.role : '';
   const scene = typeof view?.scene_id==='string' && view.scene_id ? view.scene_id : '';
   return <div className="shot-location-view" data-field="locationViewId"><b>机位视图</b><p><span className="shot-view-id">{viewId}</span>{role?<span className="shot-view-role">{role}</span>:<span className="muted">视图类型未填写</span>}{scene&&<span className="muted">{scene}</span>}</p></div>;
@@ -323,8 +319,11 @@ function ShotLighting({ cut, sceneLighting }: { cut: Data; sceneLighting: SceneL
 
 function StoryboardReport({value,project,quality,context}:{value:Data;project:string;quality?:Data;context:Data}) {
   const episodes=records(value.episodes);
-  const locationViews=records(value.locationViews);
-  const viewAware=locationViews.length>0 || episodes.some(ep=>records(ep.segments).some(segment=>records(segment.cuts).some(cut=>cut.locationViewId!=null)));
+  const viewAware=hasStoryboardViewFields(value);
+  const viewsById=implicitAnchorViews(context.short_drama_reference_assets);
+  for (const view of records(value.locationViews)) {
+    if (typeof view.view_id==='string'&&view.view_id) viewsById.set(view.view_id,view);
+  }
   const [selected,setSelected]=useState(0);
   const episode=episodes[Math.min(selected,Math.max(0,episodes.length-1))];
   return <article className="artifact drama-report storyboard-report" data-artifact="short_drama_storyboard">
@@ -334,7 +333,7 @@ function StoryboardReport({value,project,quality,context}:{value:Data;project:st
       <div className="episode-selector" aria-label="选择剧集">{episodes.map((ep,i)=><Button key={ep.ep??JSON.stringify(ep)} variant={selected===i?'default':'ghost'} aria-pressed={selected===i} onClick={()=>setSelected(i)}>第 {ep.ep??i+1} 集</Button>)}</div>
       <StoryboardOverview value={{episodes:[episode]}}/>
       <div className="storyboard-rhythm" role="group" aria-label="分镜节奏带">{records(episode.segments).map((segment,index)=><div className="rhythm-segment" key={segment.id||JSON.stringify(segment)}>{keyed(records(segment.cuts)).map(({item:cut,key},cutIndex)=><button type="button" key={key} style={{flexGrow:typeof cut.seconds==='number'&&cut.seconds>0?cut.seconds:1}} onClick={()=>document.getElementById(`segment-${segment.id||index}`)?.scrollIntoView({block:'start'})} aria-label={`${segment.id||index+1} 镜头 ${cutIndex+1}，${cut.seconds??'未知'} 秒`}>{cut.seconds??'—'}s</button>)}</div>)}</div>
-      {records(episode.segments).map((segment,index)=>{const sceneLighting=resolveSceneLighting(context,episode.ep,segment.sceneIndex);return <section id={`segment-${segment.id||index}`} className="shot-segment" key={segment.id||JSON.stringify(segment)}><div className="report-section-title"><div><span>SEQUENCE {String(index+1).padStart(2,'0')}</span><h4>{segment.id||`段落 ${index+1}`}</h4></div><small>{records(segment.cuts).length} 个镜头</small></div><AmbientMotion value={segment.ambientMotion}/><div className="shot-grid">{keyed(records(segment.cuts)).map(({item:cut,key},i)=><article className="shot-card" key={key}><div className="shot-card-head"><span>镜头 {String(i+1).padStart(2,'0')}</span><small>{cut.seconds!=null?`${cut.seconds} 秒`:''}</small></div><div className="shot-tags">{(cut.size||cut.sizeDetail)&&<span>{[cut.size,cut.sizeDetail].filter(Boolean).join(' · ')}</span>}{cut.camera&&<span>{cut.camera}</span>}{cut.lens&&<span>{cut.lens}</span>}</div><ShotLighting cut={cut} sceneLighting={sceneLighting}/>{viewAware&&<ShotLocationView cut={cut} views={locationViews}/>}<CameraTrigger cut={cut}/><ShotWardrobeBindings cut={cut} cast={records(context.short_drama_characters?.characters)}/>{(cut.frame||cut.description)&&<p>{cut.frame||cut.description}</p>}{typeof cut.frame==='string'&&<CopyText text={cut.frame} label="复制画面提示词"/>}{cut.shot&&<p className="shot-action"><span>镜头动作</span>{cut.shot}</p>}<ExpandableValue title="查看镜头细节" name="镜头" value={cut} project={project}/></article>)}</div>{typeof segment.h3Prompt==='string'&&<details><summary>H3 提示词</summary><pre>{segment.h3Prompt}</pre><CopyText text={segment.h3Prompt} label="复制 H3 提示词"/></details>}<ExpandableValue title="查看段落信息" name="段落" value={Object.fromEntries(Object.entries(segment).filter(([key])=>key!=='cuts'))} project={project} className="script-extra"/></section>;})}
+      {records(episode.segments).map((segment,index)=>{const sceneLighting=resolveSceneLighting(context,episode.ep,segment.sceneIndex);return <section id={`segment-${segment.id||index}`} className="shot-segment" key={segment.id||JSON.stringify(segment)}><div className="report-section-title"><div><span>SEQUENCE {String(index+1).padStart(2,'0')}</span><h4>{segment.id||`段落 ${index+1}`}</h4></div><small>{records(segment.cuts).length} 个镜头</small></div><AmbientMotion value={segment.ambientMotion}/><div className="shot-grid">{keyed(records(segment.cuts)).map(({item:cut,key},i)=><article className="shot-card" key={key}><div className="shot-card-head"><span>镜头 {String(i+1).padStart(2,'0')}</span><small>{cut.seconds!=null?`${cut.seconds} 秒`:''}</small></div><div className="shot-tags">{(cut.size||cut.sizeDetail)&&<span>{[cut.size,cut.sizeDetail].filter(Boolean).join(' · ')}</span>}{cut.camera&&<span>{cut.camera}</span>}{cut.lens&&<span>{cut.lens}</span>}</div><ShotLighting cut={cut} sceneLighting={sceneLighting}/>{viewAware&&<ShotLocationView cut={cut} views={viewsById}/>}<CameraTrigger cut={cut}/><ShotWardrobeBindings cut={cut} cast={records(context.short_drama_characters?.characters)}/>{(cut.frame||cut.description)&&<p>{cut.frame||cut.description}</p>}{typeof cut.frame==='string'&&<CopyText text={cut.frame} label="复制画面提示词"/>}{cut.shot&&<p className="shot-action"><span>镜头动作</span>{cut.shot}</p>}<ExpandableValue title="查看镜头细节" name="镜头" value={cut} project={project}/></article>)}</div>{typeof segment.h3Prompt==='string'&&<details><summary>H3 提示词</summary><pre>{segment.h3Prompt}</pre><CopyText text={segment.h3Prompt} label="复制 H3 提示词"/></details>}<ExpandableValue title="查看段落信息" name="段落" value={Object.fromEntries(Object.entries(segment).filter(([key])=>key!=='cuts'))} project={project} className="script-extra"/></section>;})}
     </>}
     <StoryboardProduction board={value} script={context.short_drama_script}/>
   </article>;
@@ -351,7 +350,7 @@ function ArtReport({value,project,quality}:{value:Data;project:string;quality?:D
 function NarrativeCutReport({value,context}:SpecializedProps) {
   const episodes=records(value.episodes);
   const storyboard=context.short_drama_storyboard;
-  const hasStoryboard=!!storyboard&&typeof storyboard==='object';
+  const hasStoryboard=!!storyboard&&typeof storyboard==='object'&&!Array.isArray(storyboard);
   const covered=new Set<string>();
   for (const episode of records(storyboard?.episodes)) for (const segment of records(episode.segments)) {
     if (typeof segment.narrativeSegmentId==='string'&&segment.narrativeSegmentId) covered.add(segment.narrativeSegmentId);
@@ -571,7 +570,7 @@ function SceneViewCard({item,project,anchor}:{item:Data;project:string;anchor?:D
     ? `锚图物件：${anchorInventory?`${anchorInventory.items} 项（共 ${anchorInventory.total} 件）`:'未填写'}`
     : `可见物件：${visibleInventory?`${visibleInventory.items} 项${anchorInventory?` / 锚图：${anchorInventory.items} 项`:' / 锚图：未填写'}`:'未填写'}`;
   return <article className="reference-card scene-view-card">
-    <div className="reference-image">{item.path&&pathIsSafe(item.path)?<Media path={item.path} project={project}/>:<div className="reference-placeholder">暂无参考图</div>}<span className="reference-number">{viewId==='未填写'?(item.scene_id||'未填写'):viewId}</span></div>
+    <div className="reference-image">{item.path&&pathIsSafe(item.path)?<Media path={item.path} project={project}/>:<div className="reference-placeholder">无视图</div>}<span className="reference-number">{viewId==='未填写'?(item.scene_id||'未填写'):viewId}</span></div>
     <div className="reference-card-body">
       <div className="reference-card-title"><h5>{role}</h5><span>{referenceStatus(item)}</span></div>
       {item.approved===false&&<small className="reference-unapproved">未批准</small>}
@@ -587,7 +586,7 @@ function SceneViewCard({item,project,anchor}:{item:Data;project:string;anchor?:D
   </article>;
 }
 function SceneViewGroups({scenes,project,locations}:{scenes:Data[];project:string;locations:Data[]}) {
-  if (!scenes.length) return <p className="muted">暂无场景参考图。</p>;
+  if (!scenes.length) return <p className="muted">无视图</p>;
   const groups=new Map<string,Data[]>();
   for (const row of scenes) {
     const sceneId=typeof row.scene_id==='string'&&row.scene_id?row.scene_id:'未填写';

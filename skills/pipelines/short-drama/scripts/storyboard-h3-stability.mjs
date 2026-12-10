@@ -1,8 +1,11 @@
-import { approvedAnchorsById } from "./validate-short-drama-artifacts.mjs";
+import {
+  STATIC_CAMERA_SET,
+  STATIC_CAMERAS,
+  hasStoryboardViewFields,
+  implicitAnchorViews,
+} from './storyboard-view-contract.mjs';
 
-const STATIC_CAMERA_SET = new Set(['Static Shot', 'static shot', '固定', '静止']);
-
-export const STATIC_CAMERAS = Object.freeze([...STATIC_CAMERA_SET]);
+export { STATIC_CAMERAS } from './storyboard-view-contract.mjs';
 
 const SIZE_DETAIL = {
   'extreme-wide': ['超远景'],
@@ -19,26 +22,9 @@ const VIEW_ROLES = new Set(['establishing', 'reverse_180', 'axis', 'main_wall', 
 const VIEW_SOURCES = new Set(['reference_assets', 'derived']);
 const VIEW_ID_PATTERN = /^S\d{2}-V\d+$/;
 const SCENE_ID_PATTERN = /^S\d{2}$/;
-const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object ?? {}, key);
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
-}
-
-/**
- * Anchor views implied by approved reference-asset rows. A scene whose only
- * storyboard entry is the establishing image still has a usable `Sxx-V1`
- * anchor when reference-assets registers and approves one.
- */
-function implicitAnchorViews(referenceAssets) {
-  const anchors = new Map();
-  for (const [sceneId, rows] of approvedAnchorsById(referenceAssets?.scene_images)) {
-    if (!nonEmpty(sceneId) || !SCENE_ID_PATTERN.test(sceneId) || rows.length !== 1) continue;
-    anchors.set(`${sceneId}-V1`, {
-      view_id: `${sceneId}-V1`, scene_id: sceneId, role: 'establishing', source: 'reference_assets', implicit: true,
-    });
-  }
-  return anchors;
 }
 
 /**
@@ -57,9 +43,7 @@ export function validateStoryboardSceneViews(storyboard, { referenceAssets = nul
     return { status: 'fail', findings, warnings };
   }
 
-  const viewFields = hasOwn(storyboard, 'locationViews') || episodes.some(episode => (episode?.segments || []).some(segment =>
-    hasOwn(segment, 'narrativeSegmentId') || (segment?.cuts || []).some(cut =>
-      hasOwn(cut, 'locationViewId') || hasOwn(cut, 'outfit_context'))));
+  const viewFields = hasStoryboardViewFields(storyboard);
   if (!viewFields) {
     warnings.push({ code: 'legacy_implicit_anchor', detail: 'Storyboard has no view fields; the establishing image is the implicit anchor.' });
     return { status: 'pass', findings, warnings };

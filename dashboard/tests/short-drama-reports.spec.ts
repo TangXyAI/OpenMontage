@@ -1258,6 +1258,25 @@ test('旧分镜没有视图字段时不显示机位警告', async ({ page }) => 
   await expect(page.getByText('未绑定机位视图', { exact: true })).toHaveCount(0);
 });
 
+test('带叙事段但缺机位视图的新分镜显示警告', async ({ page }) => {
+  await open(page, state('storyboard', 'short_drama_storyboard', {
+    episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, narrativeSegmentId: 'E01-NS01', ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面' }] }] }],
+  }));
+  await expect(page.getByText('未绑定机位视图', { exact: true })).toBeVisible();
+});
+
+test('隐式锚图补齐切引用的视图类型', async ({ page }) => {
+  const fixture = state('storyboard', 'short_drama_storyboard', {
+    episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, narrativeSegmentId: 'E01-NS01', ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面', locationViewId: 'S01-V1' }] }] }],
+  });
+  fixture.artifacts.short_drama_reference_assets = { scene_images: [{ scene_id: 'S01', view_id: 'S01-V1', role: 'establishing', status: 'approved', approved: true, path: 'assets/images/scenes/S01/anchor.png' }] };
+  await open(page, fixture);
+  const view = page.locator('[data-field="locationViewId"]');
+  await expect(view.getByText('S01-V1', { exact: true })).toBeVisible();
+  await expect(view.getByText('establishing', { exact: true })).toBeVisible();
+  await expect(page.getByText('未绑定机位视图', { exact: true })).toHaveCount(0);
+});
+
 test('场景视图区块显示物件子集对比与批准状态', async ({ page }) => {
   await open(page, visualDesignFixture());
   const report = page.locator('[data-artifact="short_drama_reference_assets"]');
@@ -1266,6 +1285,12 @@ test('场景视图区块显示物件子集对比与批准状态', async ({ page 
   await expect(report.getByText(/可见物件：2 项 \/ 锚图：3 项/)).toBeVisible();
   await expect(report.getByText(/锚图物件：3 项/)).toBeVisible();
   await expect(report.getByText('reverse_180', { exact: true })).toBeVisible();
+});
+
+test('场景视图缺失时显示无视图', async ({ page }) => {
+  await open(page, state('reference_assets', 'short_drama_reference_assets', { version: '1.0', scene_images: [], character_references: [] }));
+  const report = page.locator('[data-artifact="short_drama_reference_assets"]');
+  await expect(report.getByText('无视图', { exact: true })).toBeVisible();
 });
 
 test('叙事切分区块显示段意、节拍与未覆盖警告', async ({ page }) => {
@@ -1286,8 +1311,13 @@ test('人物区块显示角色、造型与参考图组批准状态', async ({ pa
   await expect(overview.getByText('已批准', { exact: true })).toBeVisible();
 });
 
-test('视觉设计新增区块在 375px 不横向溢出', async ({ page }) => {
-  await open(page, visualDesignFixture());
+test('视觉设计新增区块在 375px 可见且不横向溢出', async ({ page }) => {
+  await open(page, visualDesignFixture('drama_script'));
   await page.setViewportSize({ width: 375, height: 812 });
+  await expect(page.locator('[data-artifact="short_drama_shot_outline"] .narrative-cut').first()).toBeVisible();
+  await page.getByRole('navigation', { name: '制作阶段' }).getByRole('button', { name: /02 视觉设计/ }).click();
+  await expect(page.locator('[data-artifact="short_drama_reference_assets"] .scene-view-groups')).toBeVisible();
+  await expect(page.locator('[data-artifact="short_drama_characters"] .character-status-overview')).toBeVisible();
+  await expect(page.locator('[data-artifact="short_drama_storyboard"] .shot-location-view').first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
