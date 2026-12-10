@@ -6,10 +6,17 @@ import { semanticSource } from '../../skills/short-drama/upstream/semantic-revie
 
 const fixturePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOIq1gBAAK2AX/CkPfYAAAAAElFTkSuQmCC', 'base64');
 
-function state(stage: string, name: string, data: object, pipeline = 'short-drama') {
+type FixtureStage = { name:string; status:string; produces:string[]; artifacts:Record<string, object>; report_path:string };
+type FixtureArtifacts = Record<string, object>;
+function fixtureStage(name:string, produces:string[], artifacts:FixtureArtifacts, status='awaiting_human'):FixtureStage {
+  return { name, status, produces, artifacts, report_path:'artifacts/report.html' };
+}
+function projectState(stages:FixtureStage[], artifacts:FixtureArtifacts, pipeline='short-drama') {
   return { project_id:'fixture', title:'示例短剧', pipeline:{pipeline_type:pipeline}, has_pipeline_state:true,
-    stages:[{name:stage,status:'awaiting_human',produces:[name],artifacts:{[name]:data},report_path:'artifacts/report.html'}],
-    artifacts:{[name]:data},storyboard:null,media:{renders:[],snapshots:[],music:[]},events:[],character_images:{} };
+    stages, artifacts, storyboard:null, media:{renders:[],snapshots:[],music:[]}, events:[], character_images:{} };
+}
+function state(stage: string, name: string, data: object, pipeline = 'short-drama') {
+  return projectState([fixtureStage(stage, [name], {[name]:data})], {[name]:data}, pipeline);
 }
 async function open(page:Page, fixture:object) {
   await page.route('**/api/project/fixture/state',route=>route.fulfill({json:fixture}));
@@ -1165,4 +1172,122 @@ test('单条 art 光照 state 不匹配时仍使用该条 prompt', async ({ page
   await expect(summary).toBeVisible();
   await summary.click();
   await expect(lighting.getByText('only entry prompt', { exact: true })).toBeVisible();
+});
+
+const visualScript = {
+  source: '测试', episodes: [{ ep: 1, scenes: [{ sceneId: 'S01', lighting: '夜', flow: [{ speaker: 'C01', line: '你来了。' }, { action: '门慢慢打开' }] }] }],
+};
+const visualShotOutline = {
+  version: '1.0',
+  episodes: [{ ep: 1, segments: [
+    { id: 'E01-NS01', sceneId: 'S01', beatRange: ['B01', 'B02'], characters: ['C01'], props: [], summary: '林夏走进值班室。', approxSeconds: 7, dialogueRefs: [1] },
+    { id: 'E01-NS02', sceneId: 'S01', beatRange: ['B03', 'B04'], characters: ['C01'], props: [], summary: '反打揭示监控大屏。', approxSeconds: 5, dialogueRefs: [2] },
+  ] }],
+  metadata: {},
+};
+const visualCharacters = {
+  characters: [{ id: 'C01', name: '林夏', outfits: [{ outfit_id: 'daily', label: '日常装', approval: 'approved' }] }],
+};
+const visualArt = { scenes: [{ id: 'S01', name: '值班室' }], props: [] };
+const visualReferenceAssets = {
+  version: '1.0',
+  metadata: { character_reference_style: { label: '冷灰写实' } },
+  scene_images: [
+    {
+      scene_id: 'S01', view_id: 'S01-V1', role: 'establishing', path: 'assets/images/scenes/S01/anchor.png',
+      status: 'approved', approved: true, source_prompt: 'anchor', source_tool: 'image_selector', model: 'fixture-model',
+      anchor_inventory: [{ name: '黑色工学转椅', count: 6 }, { name: '三联大屏', count: 1 }, { name: '资料柜', count: 2 }],
+    },
+    {
+      scene_id: 'S01', view_id: 'S01-V2', role: 'reverse_180', path: 'assets/images/scenes/S01/views/S01-V2.png',
+      status: 'approved', approved: true, source_prompt: 'reverse', source_tool: 'image_selector', model: 'fixture-model',
+      derived_from: { view_id: 'S01-V1', path: 'assets/images/scenes/S01/anchor.png', sha256: digest },
+      generation_mode: 'edit', edit_depth: 1,
+      visible_inventory: [{ name: '黑色工学转椅', count: 4 }, { name: '三联大屏', count: 1 }],
+    },
+  ],
+  character_references: [{
+    character_id: 'C01', status: 'approved', approved: true, source_tool: 'image_selector', model: 'fixture-model',
+    anchor_status: 'approved', anchor_path: `${anchorDir}/anchor.png`, views: [],
+  }],
+};
+const visualStaging = { scenes: [] };
+const visualStoryboard = {
+  source: '测试', aspectRatio: '16:9',
+  locationViews: [
+    { view_id: 'S01-V1', scene_id: 'S01', role: 'establishing', source: 'reference_assets', facing: '南', visible_elements: ['门'] },
+    { view_id: 'S01-V2', scene_id: 'S01', role: 'reverse_180', source: 'derived', derived_from: 'S01-V1', facing: '北', visible_elements: ['资料柜', '三联大屏'] },
+  ],
+  episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, narrativeSegmentId: 'E01-NS01', ambientMotion: '大屏缓慢旋转', h3Prompt: 'fixture H3 prompt', blocking: '开场站位', cuts: [
+    { seconds: 3, size: 'medium', camera: 'Static Shot', frame: '主角看向大门', shot: '固定镜头', beats: [1, 2], characters: ['C01'], locationViewId: 'S01-V2' },
+    { seconds: 3, size: 'wide', camera: 'Static Shot', frame: '反打全景', shot: '反打', beats: [3, 4], characters: ['C01'] },
+  ] }] }],
+};
+function visualDesignFixture(active: 'visual_design' | 'drama_script' = 'visual_design') {
+  const artifacts:FixtureArtifacts = {
+    short_drama_script: visualScript, short_drama_shot_outline: visualShotOutline,
+    short_drama_characters: visualCharacters, short_drama_art: visualArt,
+    short_drama_reference_assets: visualReferenceAssets, short_drama_staging: visualStaging,
+    short_drama_storyboard: visualStoryboard,
+  };
+  return projectState([
+    fixtureStage('drama_script', ['short_drama_script', 'short_drama_shot_outline'],
+      { short_drama_script: visualScript, short_drama_shot_outline: visualShotOutline },
+      active === 'drama_script' ? 'awaiting_human' : 'completed'),
+    fixtureStage('visual_design',
+      ['short_drama_characters', 'short_drama_art', 'short_drama_reference_assets', 'short_drama_staging', 'short_drama_storyboard'],
+      {
+        short_drama_characters: visualCharacters, short_drama_art: visualArt,
+        short_drama_reference_assets: visualReferenceAssets, short_drama_staging: visualStaging,
+        short_drama_storyboard: visualStoryboard,
+      },
+      active === 'visual_design' ? 'awaiting_human' : 'completed'),
+  ], artifacts);
+}
+
+test('分镜镜头卡显示机位视图与缺失警告', async ({ page }) => {
+  await open(page, visualDesignFixture());
+  const cards = page.locator('[data-artifact="short_drama_storyboard"] .shot-card');
+  await expect(cards.nth(0).getByText('S01-V2', { exact: true })).toBeVisible();
+  await expect(cards.nth(0).getByText('reverse_180', { exact: true })).toBeVisible();
+  await expect(cards.nth(1).getByText('未绑定机位视图', { exact: true })).toBeVisible();
+});
+
+test('旧分镜没有视图字段时不显示机位警告', async ({ page }) => {
+  await open(page, state('storyboard', 'short_drama_storyboard', { episodes: [{ ep: 1, segments: [{ id: 'E01-01', sceneIndex: 1, ambientMotion: '大屏旋转', cuts: [{ seconds: 3, camera: 'Static Shot', frame: '画面' }] }] }] }));
+  await expect(page.getByText('未绑定机位视图', { exact: true })).toHaveCount(0);
+});
+
+test('场景视图区块显示物件子集对比与批准状态', async ({ page }) => {
+  await open(page, visualDesignFixture());
+  const report = page.locator('[data-artifact="short_drama_reference_assets"]');
+  await expect(report.getByText('S01-V2', { exact: true })).toBeVisible();
+  await expect(report.getByText(/可见物件/)).toBeVisible();
+  await expect(report.getByText(/可见物件：2 项 \/ 锚图：3 项/)).toBeVisible();
+  await expect(report.getByText(/锚图物件：3 项/)).toBeVisible();
+  await expect(report.getByText('reverse_180', { exact: true })).toBeVisible();
+});
+
+test('叙事切分区块显示段意、节拍与未覆盖警告', async ({ page }) => {
+  await open(page, visualDesignFixture('drama_script'));
+  const report = page.locator('[data-artifact="short_drama_shot_outline"]');
+  await expect(report.getByText('林夏走进值班室。', { exact: true })).toBeVisible();
+  await expect(report.getByText('B01 – B02', { exact: true })).toBeVisible();
+  await expect(report.getByText('7 秒', { exact: true })).toBeVisible();
+  await expect(report.getByText('已覆盖', { exact: true })).toBeVisible();
+  await expect(report.getByText('未覆盖', { exact: true })).toBeVisible();
+});
+
+test('人物区块显示角色、造型与参考图组批准状态', async ({ page }) => {
+  await open(page, visualDesignFixture());
+  const overview = page.locator('[data-artifact="short_drama_characters"] .character-status-overview');
+  await expect(overview.getByText('林夏', { exact: true })).toBeVisible();
+  await expect(overview.getByText('日常装 · 已批准', { exact: true })).toBeVisible();
+  await expect(overview.getByText('已批准', { exact: true })).toBeVisible();
+});
+
+test('视觉设计新增区块在 375px 不横向溢出', async ({ page }) => {
+  await open(page, visualDesignFixture());
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

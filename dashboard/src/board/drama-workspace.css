@@ -85,3 +85,36 @@
 .shot-lighting .lighting-detail{color:var(--text)}
 .shot-lighting .lighting-art summary{font-size:11px;color:var(--muted);cursor:pointer;margin-top:6px}
 .shot-lighting .lighting-art p{color:var(--muted);margin:6px 0 0;font-size:11.5px;line-height:1.7}
+
+.shot-location-view{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;min-width:0;margin:0 0 10px;padding:10px 12px;border:1px dashed color-mix(in srgb,var(--line) 70%,var(--accent));border-radius:8px;background:color-mix(in srgb,var(--surface2) 70%,transparent);font-size:12px;overflow-wrap:anywhere}
+.shot-location-view b{flex:none;color:var(--muted);font-size:11px;letter-spacing:.04em}
+.shot-location-view p{flex:1 1 160px;min-width:0;margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px;overflow-wrap:anywhere}
+.shot-location-view .warning{color:var(--warning);font-weight:600}
+.shot-view-id,.shot-view-role{font-family:ui-monospace,SFMono-Regular,monospace;font-size:10px;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-radius:4px;padding:2px 5px;overflow-wrap:anywhere}
+.scene-view-groups{display:grid;gap:18px}
+.scene-view-group{min-width:0}
+.scene-view-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.scene-view-head h5{font-family:'Songti SC',STSong,Georgia,serif;font-size:16px;font-weight:600;margin:0}
+.scene-view-head small{color:var(--muted);font-size:10px;white-space:nowrap}
+.scene-view-meta{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 0!important}
+.scene-view-meta span{font-family:ui-monospace,SFMono-Regular,monospace;font-size:10px;color:var(--studio-quiet)}
+.scene-inventory{color:var(--text)!important;font-size:11.5px!important;margin:8px 0 0!important;overflow-wrap:anywhere}
+.scene-inventory-detail{font-size:10.5px!important;color:var(--muted)!important;margin:4px 0 0!important;line-height:1.6!important;overflow-wrap:anywhere}
+.narrative-cut-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.narrative-cut{min-width:0;background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:15px 16px}
+.narrative-cut-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.narrative-cut-head>span{font-family:ui-monospace,SFMono-Regular,monospace;font-size:10px;letter-spacing:.05em;color:var(--accent);overflow-wrap:anywhere}
+.narrative-cut-head b{flex:none;font-size:10px;font-weight:650;padding:3px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.narrative-cut-head b.is-covered{color:#81ae91;border-color:color-mix(in srgb,#81ae91 45%,var(--line))}
+.narrative-cut-head b.is-missing{color:var(--warning);border-color:color-mix(in srgb,var(--warning) 50%,var(--line))}
+.narrative-cut-summary{font-size:13px;line-height:1.75;color:var(--text);margin:10px 0 0;overflow-wrap:anywhere}
+.narrative-cut-meta{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0;padding-top:10px;border-top:1px solid var(--line)}
+.narrative-cut-meta>div{min-width:0}
+.narrative-cut-meta dt{font-size:9.5px;color:var(--studio-quiet);letter-spacing:.05em}
+.narrative-cut-meta dd{margin:3px 0 0;font-size:11.5px;color:var(--muted);overflow-wrap:anywhere}
+.character-status-overview{margin:0 0 24px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+.character-status-overview .drama-table table{min-width:420px}
+@media(max-width:520px){.narrative-cut-list{grid-template-columns:1fr}}
+.studio-report-area>.cast-report{min-width:0}
+.studio-report-area>.cast-report .characters,.studio-report-area>.cast-report .character-status-overview{min-width:0}
+.character-status-overview .drama-table{min-width:0}

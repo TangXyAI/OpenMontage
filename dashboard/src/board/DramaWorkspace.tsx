@@ -17,6 +17,7 @@ const stageLabels:Record<string,{title:string;en:string;description:string}> = {
   art:{title:'美术设定',en:'ART DIRECTION',description:'定义场景与道具，为每一次生成建立视觉依据。'},
   drama_script:{title:'分集剧本',en:'THE SCREENPLAY',description:'在场景、动作与对白中，让故事真正发生。'},
   proposal:{title:'制作方案',en:'PRODUCTION PLAN',description:'确认视觉方向、制作方式和交付规格。'},
+  visual_design:{title:'视觉设计',en:'VISUAL DESIGN',description:'以分镜为主，按需补人物、场景、机位视图与参考资产。'},
   reference_assets:{title:'参考素材',en:'VISUAL REFERENCES',description:'为场景和角色建立可供审阅的视觉参考。'},
   staging:{title:'场面调度',en:'BLOCKING',description:'在场景中安排人物的位置、姿态与视线。'},
   storyboard:{title:'分镜设计',en:'STORYBOARD',description:'将剧本拆解为有节奏、有方向的镜头。'},
