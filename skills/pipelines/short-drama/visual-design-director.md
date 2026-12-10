@@ -135,7 +135,7 @@ value to a project-local JSON file first.
 ```text
 node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs shot-outline --project-root "<project_root>" --shot-outline "<shot_outline.json>" --script "<script.json>" --outline "<outline.json>" --storyboard "<storyboard.json>"
 
-node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs reference-assets --project-root "<project_root>" --reference-assets "<merged_inventory_json>" --art "<approved_art_json>" --characters "<approved_characters_json>" --proposal "<approved_proposal_json>" --decision-log "<project_root>/decision_log.json"
+node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs reference-assets --project-root "<project_root>" --reference-assets "<merged_inventory_json>" --art "<approved_art_json>" --characters "<approved_characters_json>" --proposal "<approved_proposal_json>" --decision-log "<project_root>/decision_log.json" --storyboard "<storyboard.json>"
 
 node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs staging --project-root "<project_root>" --reference-assets "<merged_inventory_json>" --staging-json "<staging.json>"
 
@@ -149,12 +149,15 @@ checkpoint. After the stage's final approval, re-run the same command with
 consistency re-check bound to the completed checkpoint.
 
 The wardrobe gate runs before **every** image call. It accepts explicit
-`--characters` / `--reference-assets` / `--checkpoint` inputs, or a single
+`--characters` / `--reference-assets` / `--checkpoint` inputs plus
+`--characters-checkpoint <approved characters checkpoint>`, or a single
 `--visual-design-checkpoint` that contains the character bible and reference
 inventory:
 
 ```text
 node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs wardrobe-generation --project-root "<project_root>" --visual-design-checkpoint "<checkpoint_visual_design.json>" --request "<exact_item.json>"
+
+node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs wardrobe-generation --project-root "<project_root>" --characters "<characters.json>" --reference-assets "<reference_assets.json>" --checkpoint "<checkpoint.json>" --characters-checkpoint "<approved characters checkpoint>" --request "<exact_item.json>"
 ```
 
 ## Review

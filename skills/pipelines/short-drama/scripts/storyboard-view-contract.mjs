@@ -6,6 +6,7 @@ export const STATIC_CAMERAS = Object.freeze([...STATIC_CAMERA_SET]);
 export { STATIC_CAMERA_SET };
 
 const SCENE_ID_PATTERN = /^S\d{2}$/;
+const VIEW_ID_PATTERN = /^S\d{2}-V\d+$/;
 const nonEmpty = value => typeof value === 'string' && value.trim().length > 0;
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object ?? {}, key);
 
@@ -53,4 +54,28 @@ export function implicitAnchorViews(referenceAssets) {
     });
   }
   return anchors;
+}
+
+/**
+ * Approved scene rows keyed by the view id a storyboard cut would reference.
+ * Legacy anchor rows without a view id contribute their implicit `Sxx-V1`;
+ * derived rows without a view id cannot be resolved and are ignored.
+ */
+export function approvedViewRegistry(referenceAssets) {
+  const views = new Map();
+  for (const record of referenceAssets?.scene_images || []) {
+    if (!isApproved(record)) continue;
+    let viewId = nonEmpty(record.view_id) && VIEW_ID_PATTERN.test(record.view_id) ? record.view_id : null;
+    if (!viewId && isAnchorRecord(record) && nonEmpty(record.scene_id) && SCENE_ID_PATTERN.test(record.scene_id)) {
+      viewId = `${record.scene_id}-V1`;
+    }
+    if (!viewId || views.has(viewId)) continue;
+    views.set(viewId, {
+      view_id: viewId,
+      scene_id: record.scene_id,
+      role: record.role,
+      source: 'reference_assets',
+    });
+  }
+  return views;
 }

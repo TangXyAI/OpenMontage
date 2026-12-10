@@ -1,6 +1,7 @@
 import {
   STATIC_CAMERA_SET,
   STATIC_CAMERAS,
+  approvedViewRegistry,
   hasStoryboardViewFields,
   implicitAnchorViews,
 } from './storyboard-view-contract.mjs';
@@ -85,7 +86,12 @@ export function validateStoryboardSceneViews(storyboard, { referenceAssets = nul
     }
   }
 
-  const viewsById = new Map([...implicitAnchorViews(referenceAssets), ...explicitViews]);
+  const approvedViews = approvedViewRegistry(referenceAssets);
+  // A storyboard may be validated before its location anchors land, so an
+  // absent/empty inventory must not fail every cut. Once the project has any
+  // reference rows, each cut must point at an approved anchor or view row.
+  const requireApproved = Array.isArray(referenceAssets?.scene_images) && referenceAssets.scene_images.length > 0;
+  const viewsById = new Map([...implicitAnchorViews(referenceAssets), ...approvedViews, ...explicitViews]);
   for (const [id, view] of explicitViews) {
     if (view.source !== 'derived') continue;
     const expected = `${view.scene_id}-V1`;
@@ -116,9 +122,16 @@ export function validateStoryboardSceneViews(storyboard, { referenceAssets = nul
           report('unknown_view', `${where} references unregistered view ${cut.locationViewId}.`);
           continue;
         }
+        const approvedView = approvedViews.get(cut.locationViewId);
+        if (requireApproved && !approvedView) {
+          report('unapproved_view', `${where} references view ${cut.locationViewId}, which has no approved reference-asset row.`);
+        }
         referenced.add(cut.locationViewId);
-        if (sceneId && view.scene_id !== sceneId) {
-          report('scene_mismatch', `${where} uses view ${cut.locationViewId} from scene ${view.scene_id}, but the segment resolves to ${sceneId}.`);
+        // When an approved row exists, its scene is authoritative; otherwise
+        // fall back to the storyboard registry entry (no inventory yet).
+        const viewScene = approvedView?.scene_id ?? view.scene_id;
+        if (sceneId && viewScene !== sceneId) {
+          report('scene_mismatch', `${where} uses view ${cut.locationViewId} from scene ${viewScene}, but the segment resolves to ${sceneId}.`);
         }
       }
     }

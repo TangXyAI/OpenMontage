@@ -358,6 +358,9 @@ test("wardrobe generation binds explicit inputs to approved character sources an
   const artifact = name => path.join(input.projectRoot, `artifacts/${name}.json`);
   const explicitArgs = [validateScript, "wardrobe-generation", "--project-root", input.projectRoot];
   for (const name of ["characters", "reference-assets", "checkpoint", "characters-checkpoint", "request"]) explicitArgs.push(`--${name}`, artifact(name));
+  // The explicit path keeps working while the canonical visual-design
+  // checkpoint does not exist yet (backward compatibility).
+  await assert.rejects(stat(path.join(input.projectRoot, "checkpoint_visual_design.json")));
   const explicit = await run(process.execPath, explicitArgs);
   assert.equal(JSON.parse(explicit.stdout).valid, true);
 
@@ -368,6 +371,17 @@ test("wardrobe generation binds explicit inputs to approved character sources an
     "--visual-design-checkpoint", designPath, "--request", artifact("request")];
   const design = await run(process.execPath, designArgs);
   assert.equal(JSON.parse(design.stdout).valid, true);
+
+  // Fail closed: once the canonical checkpoint exists, an explicit checkpoint
+  // that differs from it is rejected even when its own plan approval is intact.
+  const staleCheckpoint = {
+    ...checkpoint,
+    metadata: { ...checkpoint.metadata, wardrobe_image_batch_approval: { user_approved: true, plan_sha256: hash("stale plan") } },
+  };
+  const stalePath = artifact("checkpoint-stale");
+  await writeFile(stalePath, JSON.stringify(staleCheckpoint));
+  const staleArgs = explicitArgs.map(value => value === artifact("checkpoint") ? stalePath : value);
+  await assert.rejects(run(process.execPath, staleArgs), /differs from the current checkpoint/i);
 
   // Fail closed: explicit --characters must match the approved characters checkpoint.
   const tamperedCharacters = structuredClone(input.characters); tamperedCharacters.characters[0].name = "另一个";
@@ -833,6 +847,23 @@ test("staging joins the anchor when the scene also has view rows", async (t) => 
   assert.equal(result.locations, 1);
 });
 
+test("reference assets with a storyboard require every cut view to be approved", async (t) => {
+  const input = await fixture(t);
+  await makeAnchorEstablishing(input, []);
+  const storyboard = viewStoryboard({ cuts: [{ locationViewId: "S01-V1" }, { locationViewId: "S01-V2" }] });
+  const missing = await validateReferenceAssets({ ...input, storyboard });
+  assert.ok(missing.scene_views.findings.some(f => f.code === "unapproved_view" && f.detail.includes("S01-V2")));
+
+  await addSceneView(input, { status: "generated", approved: false });
+  const unapproved = await validateReferenceAssets({ ...input, storyboard });
+  assert.ok(unapproved.scene_views.findings.some(f => f.code === "unapproved_view" && f.detail.includes("S01-V2")));
+
+  input.referenceAssets.scene_images.at(-1).status = "approved";
+  input.referenceAssets.scene_images.at(-1).approved = true;
+  const approved = await validateReferenceAssets({ ...input, storyboard });
+  assert.ok(!approved.scene_views.findings.some(f => f.code === "unapproved_view" || f.code === "orphan_view"));
+});
+
 test("reference assets with a storyboard reject a registered view no cut references", async (t) => {
   const input = await fixture(t);
   await makeAnchorEstablishing(input, [{ name: "门", count: 1 }]);
@@ -1169,6 +1200,28 @@ test("reference-assets command rejects an orphan view against an optional storyb
   const error = await run(process.execPath, args).then(() => null, (failure) => failure);
   assert.equal(error?.code, 2);
   assert.ok(JSON.parse(error.stdout).scene_views.findings.some(f => f.code === "orphan_view"));
+});
+
+test("reference-assets command rejects a cut view without an approved row", async (t) => {
+  const input = await fixture(t);
+  await makeAnchorEstablishing(input, []);
+  const files = {
+    art: input.art,
+    characters: input.characters,
+    proposal: input.proposal,
+    "decision-log": input.decisionLog,
+    "reference-assets": input.referenceAssets,
+    storyboard: viewStoryboard({ cuts: [{ locationViewId: "S01-V1" }, { locationViewId: "S01-V2" }] }),
+  };
+  const args = [validateScript, "reference-assets", "--project-root", input.projectRoot];
+  for (const [name, artifact] of Object.entries(files)) {
+    const file = path.join(input.projectRoot, `${name}.json`);
+    await writeFile(file, JSON.stringify(artifact));
+    args.push(`--${name}`, file);
+  }
+  const error = await run(process.execPath, args).then(() => null, (failure) => failure);
+  assert.equal(error?.code, 2);
+  assert.ok(JSON.parse(error.stdout).scene_views.findings.some(f => f.code === "unapproved_view" && f.detail.includes("S01-V2")));
 });
 
 async function sharedWardrobeFixture(t) {
@@ -1597,11 +1650,45 @@ test("approved reference assets supply an implicit anchor view", () => {
     cuts: [{ locationViewId: "S01-V1" }, { locationViewId: "S01-V2" }],
   });
   const result = validateStoryboardSceneViews(storyboard, {
-    referenceAssets: { scene_images: [{ scene_id: "S01", view_id: "S01-V1", role: "establishing", status: "approved", approved: true }] },
+    referenceAssets: { scene_images: [
+      { scene_id: "S01", view_id: "S01-V1", role: "establishing", status: "approved", approved: true },
+      { scene_id: "S01", view_id: "S01-V2", role: "reverse_180", status: "approved", approved: true },
+    ] },
     sceneMap: { "1:1": "S01" },
   });
   assert.equal(result.status, "pass");
-  assert.ok(!result.findings.some(f => f.code === "unknown_view" || f.code === "missing_anchor"));
+  assert.ok(!result.findings.some(f => f.code === "unknown_view" || f.code === "missing_anchor" || f.code === "unapproved_view"));
+});
+
+test("storyboard rejects a declared view missing from the approved inventory", () => {
+  const storyboard = viewStoryboard({
+    views: [locationView(), locationView({ view_id: "S01-V2", role: "reverse_180", source: "derived", derived_from: "S01-V1" })],
+    cuts: [{ locationViewId: "S01-V1" }, { locationViewId: "S01-V2" }],
+  });
+  const result = validateStoryboardSceneViews(storyboard, {
+    referenceAssets: { scene_images: [
+      { scene_id: "S01", view_id: "S01-V1", role: "establishing", status: "approved", approved: true },
+    ] },
+    sceneMap: { "1:1": "S01" },
+  });
+  assert.equal(result.status, "fail");
+  assert.ok(result.findings.some(f => f.code === "unapproved_view" && f.detail.includes("S01-V2")));
+});
+
+test("storyboard rejects a cut using an inventory row that is not approved", () => {
+  const storyboard = viewStoryboard({
+    views: [locationView(), locationView({ view_id: "S01-V2", role: "reverse_180", source: "derived", derived_from: "S01-V1" })],
+    cuts: [{ locationViewId: "S01-V1" }, { locationViewId: "S01-V2" }],
+  });
+  const result = validateStoryboardSceneViews(storyboard, {
+    referenceAssets: { scene_images: [
+      { scene_id: "S01", view_id: "S01-V1", role: "establishing", status: "approved", approved: true },
+      { scene_id: "S01", view_id: "S01-V2", role: "reverse_180", status: "generated", approved: false },
+    ] },
+    sceneMap: { "1:1": "S01" },
+  });
+  assert.equal(result.status, "fail");
+  assert.ok(result.findings.some(f => f.code === "unapproved_view" && f.detail.includes("S01-V2")));
 });
 
 test("an approved derived view row is not mistaken for an anchor", () => {

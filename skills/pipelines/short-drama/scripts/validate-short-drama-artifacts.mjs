@@ -9,6 +9,7 @@ import { EARLY_PACK_DIGESTS, hasEarlyProvenance, IMAGE_PROVENANCE, isSha256 } fr
 import { semanticVerdict } from "../../../short-drama/upstream/semantic-review.mjs";
 import { SHARED_WARDROBE_LAYOUT, resolveSharedWardrobeViews, validateLineageGraph, checkProposedEditDepth } from "./shared-wardrobe.mjs";
 import { validateStoryboardH3Stability, validateStoryboardSceneViews } from "./storyboard-h3-stability.mjs";
+import { approvedViewRegistry } from "./storyboard-view-contract.mjs";
 
 export { validateStoryboardSceneViews } from "./storyboard-h3-stability.mjs";
 
@@ -849,10 +850,21 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
   }
   if (storyboard) {
     const referenced = new Set();
+    const approvedViews = approvedViewRegistry(referenceAssets);
     for (const episode of storyboard.episodes || []) {
       for (const segment of episode?.segments || []) {
         for (const cut of segment?.cuts || []) {
-          if (typeof cut?.locationViewId === "string" && cut.locationViewId) referenced.add(cut.locationViewId);
+          if (typeof cut?.locationViewId !== "string" || !cut.locationViewId) continue;
+          referenced.add(cut.locationViewId);
+          const approved = approvedViews.get(cut.locationViewId);
+          if (!approved) {
+            report("unapproved_view", `Cut references view ${cut.locationViewId}, which has no approved reference-asset row.`);
+            continue;
+          }
+          const sceneId = /^S\d{2}-/.test(cut.locationViewId) ? cut.locationViewId.slice(0, 3) : null;
+          if (sceneId && typeof approved.scene_id === "string" && approved.scene_id && approved.scene_id !== sceneId) {
+            report("scene_mismatch", `View ${cut.locationViewId} is registered under scene ${approved.scene_id}.`);
+          }
         }
       }
     }
@@ -1291,9 +1303,27 @@ async function main(argv) {
       [characters, referenceAssets, checkpoint] = await Promise.all(
         ["characters", "reference-assets", "checkpoint"].map(name => readJson(requireOption(options, name))),
       );
-      // Explicit mode is fail-closed: the supplied bible must match an
-      // approved characters checkpoint. The new single-stage flow normally
-      // uses --visual-design-checkpoint instead.
+      // Explicit mode is fail-closed: when the project already has the
+      // canonical stage checkpoint, a supplied checkpoint must equal it so a
+      // superseded plan approval cannot sneak back in. Older projects without
+      // the canonical file keep the explicit-input path.
+      const canonicalFile = checkpoint?.stage === "reference_assets"
+        ? "checkpoint_reference_assets.json"
+        : checkpoint?.stage === "visual_design" ? "checkpoint_visual_design.json" : null;
+      if (canonicalFile) {
+        const canonicalPath = path.resolve(projectRoot, canonicalFile);
+        const present = await stat(canonicalPath).then(() => true, error => {
+          if (error?.code === "ENOENT") return false;
+          throw error;
+        });
+        if (present) {
+          const canonical = JSON.parse(await readFile(canonicalPath, "utf8"));
+          assert(canonicalJson(canonical) === canonicalJson(checkpoint), "Supplied checkpoint differs from the current checkpoint.");
+        }
+      }
+      // Explicit mode also needs the approved sources the supplied checkpoint
+      // references; the new single-stage flow normally uses
+      // --visual-design-checkpoint instead.
       characterCheckpoint = options["characters-checkpoint"] ? await readJson(options["characters-checkpoint"]) : undefined;
     }
     const profiles = (characters.characters || []).filter(profile => profile.id === item.character_id);

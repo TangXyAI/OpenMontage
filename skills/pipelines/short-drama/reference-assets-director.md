@@ -39,7 +39,7 @@ Create and approve the image files that ground staging inside `visual_design`. M
 From the repository root, use the actual project root and JSON paths for the merged inventory, current approved art, character bible and proposal, and cumulative project decision log. If the approved payloads only exist in checkpoints, export their exact artifact values to project-local JSON for the check. Run before completing the `visual_design` stage.
 
 ```text
-node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs reference-assets --project-root "<project_root>" --reference-assets "<merged_inventory_json>" --art "<approved_art_json>" --characters "<approved_characters_json>" --proposal "<approved_proposal_json>" --decision-log "<project_root>/decision_log.json"
+node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs reference-assets --project-root "<project_root>" --reference-assets "<merged_inventory_json>" --art "<approved_art_json>" --characters "<approved_characters_json>" --proposal "<approved_proposal_json>" --decision-log "<project_root>/decision_log.json" --storyboard "<storyboard.json>"
 ```
 
 The validator requires exactly one approved, hash-matching image per art scene. Inspect `stale_character_ids`, `stale_wardrobe_keys` and `invalid_wardrobe_packs` even when the process exits successfully. Keep those exact IDs or combination keys out of catalog registration and downstream bindings. For `identity_refmod`, match each selected ID and outfit to a complete, approved, current pack. For legacy proposals without an explicit ID list, retain every current approved canonical pack for per-cut resolution in `assets`, including packs reused from before this batch. The batch lists planned image work. If any required pack is stale or incomplete, send it back to the applicable character image approval gate. For `text_only`, continue with the validated locations and omit identity references from H3.
@@ -66,7 +66,11 @@ Create the unused project-contained output directory, without creating or overwr
 node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs wardrobe-generation --project-root "<project_root>" --visual-design-checkpoint "<checkpoint_visual_design.json>" --request "<exact_item.json>"
 ```
 
-The command also accepts explicit `--characters` / `--reference-assets` / `--checkpoint` paths. It never requires the removed `checkpoint_characters.json` or `checkpoint_reference_assets.json`.
+The command also accepts explicit inputs. Bind the exact approved character source with `--characters-checkpoint`; it never requires the removed `checkpoint_characters.json` or `checkpoint_reference_assets.json`:
+
+```text
+node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs wardrobe-generation --project-root "<project_root>" --characters "<characters.json>" --reference-assets "<reference_assets.json>" --checkpoint "<checkpoint.json>" --characters-checkpoint "<approved characters checkpoint>" --request "<exact_item.json>"
+```
 
 Use the exact tool, provider, model, prompt, reference path and output path from the validated item. For `image_selector` anchor and view calls, set `generation_mode="edit"` and pass `image_path` as the project-root-resolved `reference_path`; pin `preferred_tool`, `allowed_providers`, and the approved model. Do not fall back to text-only generation or add unapproved reference images. A failed check blocks the call. `identity` needs an approved visual identity and outfit; `anchor` additionally requires the approved current identity baseline; `view` additionally requires the approved current outfit anchor. Separately obtain user approval of the actual image bytes for each image. Metadata flags are `wardrobe_image_batch_plan_ready`, `wardrobe_identity_baseline_ready`, `wardrobe_outfit_anchor_ready`, and `wardrobe_outfit_pack_ready`; leave them false when no corresponding work is pending. Do not auto-generate the next outfit or variant. `text_only` does not require identity images.
 
