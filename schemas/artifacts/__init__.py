@@ -35,6 +35,7 @@ ARTIFACT_NAMES = [
     "short_drama_characters",
     "short_drama_art",
     "short_drama_script",
+    "short_drama_shot_outline",
     "short_drama_reference_assets",
     "short_drama_staging",
     "short_drama_storyboard",

@@ -1,9 +1,7 @@
-import json
-from pathlib import Path
 import jsonschema
 import pytest
 
-SCHEMA = json.loads(Path("schemas/artifacts/short_drama_shot_outline.schema.json").read_text())
+from schemas.artifacts import ARTIFACT_NAMES, validate_artifact
 
 
 def test_valid_shot_outline():
@@ -17,7 +15,11 @@ def test_valid_shot_outline():
         }]}],
         "metadata": {},
     }
-    jsonschema.validate(doc, SCHEMA)
+    validate_artifact("short_drama_shot_outline", doc)
+
+
+def test_shot_outline_is_registered_for_checkpoint_validation():
+    assert "short_drama_shot_outline" in ARTIFACT_NAMES
 
 
 def test_rejects_bad_segment_id_and_negative_duration():
@@ -27,4 +29,4 @@ def test_rejects_bad_segment_id_and_negative_duration():
         "approxSeconds": -1, "dialogueRefs": [],
     }]}], "metadata": {}}
     with pytest.raises(jsonschema.ValidationError):
-        jsonschema.validate(doc, SCHEMA)
+        validate_artifact("short_drama_shot_outline", doc)
