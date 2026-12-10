@@ -1292,16 +1292,20 @@ async function main(argv) {
       assert(canonicalJson(current) === canonicalJson(suppliedArtifact), "Supplied checkpoint differs from the project's current approved storyboard.");
       assert(canonicalJson(current) === canonicalJson(storyboard), "Storyboard differs from the approved checkpoint artifact.");
     }
-    const [staging, art, script, referenceAssets] = await Promise.all([
-      approvedArtifactIfPresent(projectRoot, "staging", "short_drama_staging"),
-      approvedArtifactIfPresent(projectRoot, "art", "short_drama_art"),
-      approvedArtifactIfPresent(projectRoot, "drama_script", "short_drama_script"),
-      approvedArtifactIfPresent(projectRoot, "reference_assets", "short_drama_reference_assets"),
-    ]);
+    // visual_design produces staging, script, art and reference assets inside
+    // one stage, so there is no separate approved checkpoint to read them
+    // from. Explicit project-local JSON wins; approved checkpoints remain a
+    // read-only fallback for pre-merge projects.
+    const explicit = async (name) => options[name] ? readJson(options[name]) : undefined;
+    const explicitSceneMap = await explicit("scene-map");
+    const staging = (await explicit("staging")) ?? await approvedArtifactIfPresent(projectRoot, "staging", "short_drama_staging");
+    const art = (await explicit("art")) ?? await approvedArtifactIfPresent(projectRoot, "art", "short_drama_art");
+    const script = (await explicit("script")) ?? await approvedArtifactIfPresent(projectRoot, "drama_script", "short_drama_script");
+    const referenceAssets = (await explicit("reference-assets")) ?? { scene_images: [] };
     const stability = validateStoryboardH3Stability(storyboard, { staging, art });
     const sceneViews = validateStoryboardSceneViews(storyboard, {
-      referenceAssets: referenceAssets ?? { scene_images: [] },
-      sceneMap: storyboardSceneMap({ staging, script }),
+      referenceAssets,
+      sceneMap: explicitSceneMap ?? storyboardSceneMap({ staging, script }),
     });
     process.stdout.write(JSON.stringify({
       ...stability,

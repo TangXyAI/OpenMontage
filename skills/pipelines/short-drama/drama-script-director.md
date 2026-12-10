@@ -2,18 +2,18 @@
 
 ## Purpose
 
-Turn the approved outline into a scene-based screenplay with alternating action and dialogue beats.
+Turn the approved outline into a scene-based screenplay with alternating action and dialogue beats. The character and art bibles do not exist yet; the screenplay uses the stable IDs the outline allocates.
 
 ## Inputs and Output
 
-- Inputs: brief, short_drama_outline, short_drama_characters, and short_drama_art.
+- Inputs: brief and short_drama_outline.
 - Output: short_drama_script, preserving the native script.json structure.
 - Companion output: short_drama_shot_outline — the narrative cut breakdown. It records scenes, outline beat ranges, present characters and props, summaries, approximate durations, and dialogue references only; no camera, lens, or view data. Each episode covers every outline beat exactly once and segments never overlap.
 
 ## Process
 
 1. Read skills/short-drama/upstream/novel-script/SKILL.md and its script-pass/schema references.
-2. Seed episode and scene structure from the approved outline. Reconcile Cxx/Sxx/Pxx IDs against the character and art bibles.
+2. Seed episode and scene structure from the approved outline. Consume the stable Cxx/Sxx/Pxx IDs it allocates and never renumber them; the character and art bibles are built later in `visual_design` from these same IDs.
 3. Write in batches of at most three episodes, preserving the approved adaptation, locations, lighting states and props.
 4. Keep actions and dialogue as separate flow beats. Dialogue must retain its speaker ID and delivery; do not convert the screenplay into narration paragraphs.
 5. The orchestrating language model reviews the finished script for `duration`, `hook-open`, and `action-prose`, using the actual actions, dialogue, dramatic context and requested duration. Record `semantic_review` with `method: "llm"`, the actual `model` identifier, `source` from `semanticSource(script)` in `skills/short-drama/upstream/semantic-review.mjs`, and `checks` mapping each id to `{ok: boolean, detail: "<specific evidence>"}`. Do not infer action duration, causality, or dialogue semantics from fixed seconds, keywords, or regex. Re-review after any script change; unavailable or stale results remain pending.
@@ -25,7 +25,7 @@ Turn the approved outline into a scene-based screenplay with alternating action 
 
 - No storyboard, shot IDs, camera prompts, reference images, TTS audio, or video in this stage.
 - short_drama_shot_outline stays narrative-only. Do not put camera positions, shot sizes, lenses, or view assignments into it; visual_design owns those decisions.
-- Preserve approved character and art bibles. Send a revision request to the appropriate earlier stage if a mismatch cannot be resolved within the screenplay.
+- Do not create character or art bibles here. If a character, location or prop cannot be expressed with the IDs allocated by the outline, send a revision request back to `adaptation` instead of inventing new IDs.
 
 ## Review
 

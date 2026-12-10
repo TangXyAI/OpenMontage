@@ -2,7 +2,8 @@ name: short-drama
 version: "1.0"
 description: >
   End-to-end multi-episode AI short-drama production from source story through adaptation,
-  character/art bibles, screenplay, image-grounded staging, shot-level video generation,
+  screenplay, a single visual-design stage that produces the character/art bibles,
+  reference inventory, image-grounded staging and storyboard, shot-level video generation,
   episode edit, and final episode renders. Uses a dedicated local Singularity V2 Ref2VA
   route by default when the installed workflow and hardware are ready.
 category: cinematic
@@ -117,81 +118,11 @@ stages:
       - Schema-valid short_drama_outline
       - Upstream outline quality gates pass
 
-  - name: characters
-    skill: pipelines/short-drama/characters-director
-    required_artifacts_in:
-      - short_drama_outline
-    produces:
-      - short_drama_characters
-      - short_drama_reference_assets
-      - decision_log
-    optional_tools:
-      - image_selector
-    tools_available:
-      - image_selector
-    checkpoint_required: true
-    human_approval_default: true
-    review_focus:
-      - Stable character identity and IDs match the outline
-      - Profiles and image/voice prompts preserve source evidence
-      - No generated images are mixed into the character bible
-      - Early image generation starts only after text approval and an approved exact batch plan
-      - The approved sample and each character's approved anchor precede derived views
-    success_criteria:
-      - Schema-valid short_drama_characters
-      - Upstream character quality gates pass
-      - The user explicitly skips early images or approves all selected reference packs
-    sub_stages:
-      - name: character_image_batch_plan
-        description: "Approve the exact character list, visual style, provider, image count, output paths and budget"
-        condition: character_image_batch_plan_ready
-        human_approval_default: true
-        tools_available: [image_selector]
-        review_focus:
-          - The text bible is approved and character selection is nonempty
-          - One front full-body anchor and five derived views are planned per selected character
-      - name: character_anchor_sample
-        description: "Review one representative front full-body anchor before the remaining anchors"
-        condition: character_anchor_sample_ready
-        human_approval_default: true
-        tools_available: [image_selector]
-        review_focus:
-          - The image plan is approved and the sample matches the character bible and visual style
-          - Each remaining anchor needs its own approval before derivation
-      - name: character_reference_pack
-        description: "Approve each complete six-image reference pack before registering it"
-        condition: character_reference_pack_ready
-        human_approval_default: true
-        tools_available: [image_selector]
-        review_focus:
-          - The sample and every selected anchor are approved before any derived views
-          - Five derived views match their own current anchor and preserve image provenance
-
-  - name: art
-    skill: pipelines/short-drama/art-director
-    required_artifacts_in:
-      - short_drama_outline
-      - short_drama_characters
-    produces:
-      - short_drama_art
-    tools_available: []
-    checkpoint_required: true
-    human_approval_default: true
-    review_focus:
-      - Location and prop IDs reconcile with outline and character bible
-      - Scene prompts preserve continuity anchors and contain no people
-      - Lighting states are useful for the actual episode plan
-    success_criteria:
-      - Schema-valid short_drama_art
-      - Upstream art quality gates pass
-
   - name: drama_script
     skill: pipelines/short-drama/drama-script-director
     required_artifacts_in:
       - brief
       - short_drama_outline
-      - short_drama_characters
-      - short_drama_art
     produces:
       - short_drama_script
       - short_drama_shot_outline
@@ -212,11 +143,9 @@ stages:
     required_artifacts_in:
       - brief
       - short_drama_outline
-      - short_drama_characters
-      - short_drama_art
       - short_drama_script
+      - short_drama_shot_outline
     optional_artifacts_in:
-      - short_drama_reference_assets
       - decision_log
     produces:
       - proposal_packet
@@ -236,26 +165,33 @@ stages:
       - Three production treatments preserve the approved story while differing visually
       - Singularity V2 Ref2VA route, workflow readiness, full model stack, and hardware limits are explicit
       - Cost, music, voiceover, runtime, and composition mode are presented before production asset generation
-      - The approved early character visual style is carried into the proposal
+      - Both reference styles are locked in proposal metadata as character_reference_style and scene_reference_style
+      - The character conditioning strategy and selected character IDs are recorded before visual design
       - No model substitution is implied by a fallback field
     success_criteria:
       - Schema-valid proposal_packet with approved production plan
       - Singularity V2 route decision recorded before H3 generation
       - Music plan and both available composition runtimes presented
+      - Proposal metadata locks character_reference_style, scene_reference_style, character_reference_strategy, and character_reference_ids
 
 
-  - name: reference_assets
-    skill: pipelines/short-drama/reference-assets-director
+  - name: visual_design
+    skill: pipelines/short-drama/visual-design-director
     required_artifacts_in:
+      - brief
       - short_drama_outline
-      - short_drama_art
+      - short_drama_script
+      - short_drama_shot_outline
       - proposal_packet
     optional_artifacts_in:
-      - short_drama_characters
-      - short_drama_reference_assets
       - decision_log
     produces:
+      - short_drama_characters
+      - short_drama_art
       - short_drama_reference_assets
+      - short_drama_staging
+      - short_drama_storyboard
+      - decision_log
     optional_tools:
       - image_selector
     tools_available:
@@ -263,110 +199,22 @@ stages:
     checkpoint_required: true
     human_approval_default: true
     review_focus:
-      - Every scene has a planned or supplied location image before staging
+      - Stable character identity and IDs match the outline
+      - Profiles and image/voice prompts preserve source evidence
+      - No generated images are mixed into the character bible
+      - Character image generation starts only after an approved exact batch plan
+      - The approved sample and each character's approved anchor precede derived views
+      - Location and prop IDs reconcile with outline and character bible
+      - Scene prompts preserve continuity anchors and contain no people
+      - Lighting states are useful for the actual episode plan
       - The exact image batch and cost are approved before generation
-      - Character-reference images are optional and derive only from the approved character bible
-      - Approved early character records are preserved when adding the scene inventory
-      - Character identity-conditioning strategy is approved in proposal
-      - Generated images are reviewed and approved before staging
-    success_criteria:
-      - Schema-valid short_drama_reference_assets with a location-image record for every art scene
-      - Every location image entering staging has status approved
-      - The reference validator confirms exactly one approved, hash-matching image per art scene
-      - Approved source paths and hashes are registered in the project NarrativeAssets catalog
-    sub_stages:
-      - name: image_batch_plan
-        description: "Approve the exact location-sheet and optional character-reference image batch before generation"
-        condition: reference_image_batch_ready
-        human_approval_default: true
-        tools_available: [image_selector]
-        review_focus:
-          - Exact scene/character counts, selected image tools/models, and estimated cost are visible
-          - User-provided images are identified and do not incur generation cost
-      - name: location_sheet_sample
-        description: "Review one representative generated or supplied scene sheet before continuing the remaining image batch"
-        condition: location_sheet_sample_needed
-        human_approval_default: true
-        tools_available: [image_selector]
-        review_focus:
-          - Scene geometry and visual anchors match the approved art bible
-          - The image is empty of people and usable for image-grounded staging
-      - name: character_anchor_confirmation
-        description: "Approve the character-reference anchor before generating derived views when requested"
-        condition: character_references_requested
-        human_approval_default: true
-        tools_available: [image_selector]
-        review_focus:
-          - The front full-body anchor matches the approved text-only character bible
-          - Derived character views will use only the approved anchor
-      - name: wardrobe_image_batch_plan
-        description: "Approve the exact on-demand identity and wardrobe image plan"
-        condition: wardrobe_image_batch_plan_ready
-        human_approval_default: true
-        tools_available: [image_selector]
-        review_focus:
-          - Character, outfit, variant, prompts, provider, model, paths and budget are bound to the approved plan
-      - name: wardrobe_identity_baseline
-        description: "Review the identity baseline before generating outfit anchors"
-        condition: wardrobe_identity_baseline_ready
-        human_approval_default: true
-        tools_available: [image_selector]
-        review_focus:
-          - The face and body match the approved visual identity
-      - name: wardrobe_outfit_anchor
-        description: "Review each outfit anchor before generating its views"
-        condition: wardrobe_outfit_anchor_ready
-        human_approval_default: true
-        tools_available: [image_selector]
-        review_focus:
-          - The outfit and identity match their approved inputs
-      - name: wardrobe_outfit_pack
-        description: "Review the complete outfit reference pack before use"
-        condition: wardrobe_outfit_pack_ready
-        human_approval_default: true
-        tools_available: [image_selector]
-        review_focus:
-          - Five derived views match the approved outfit anchor and retain provenance
-
-  - name: staging
-    skill: pipelines/short-drama/staging-director
-    required_artifacts_in:
-      - short_drama_outline
-      - short_drama_art
-      - short_drama_script
-      - short_drama_reference_assets
-    optional_artifacts_in:
-      - short_drama_characters
-    produces:
-      - short_drama_staging
-    tools_available: []
-    checkpoint_required: true
-    human_approval_default: true
-    review_focus:
+      - Approved character records are preserved when adding the scene inventory
+      - The character identity-conditioning strategy from the proposal is honored
+      - Generated images are reviewed and approved before staging or storyboard use
+      - Every scene has an approved location image before staging
       - Every scene is grounded in an approved location image
       - Every character and object location maps to the visible scene geometry
       - Cast, extras, posture, facing, and side assignments reconcile with screenplay
-    success_criteria:
-      - Schema-valid short_drama_staging with readFrom=picture for every location
-      - Upstream staging quality gates pass
-      - Approved image hashes and staging locations match one-to-one
-
-
-  - name: storyboard
-    skill: pipelines/short-drama/storyboard-director
-    required_artifacts_in:
-      - short_drama_outline
-      - short_drama_characters
-      - short_drama_art
-      - short_drama_script
-      - short_drama_staging
-      - short_drama_reference_assets
-    produces:
-      - short_drama_storyboard
-    tools_available: []
-    checkpoint_required: true
-    human_approval_default: true
-    review_focus:
       - Every script beat is assigned once to an ordered cut
       - Approved staging blocking appears in each scene's first segment
       - Segment/cut timing, dialogue, H3 structure, and references reconcile
@@ -376,22 +224,36 @@ stages:
       - Medium and close cuts disambiguate with sizeDetail
       - Same-scene segments reuse or justify their ambientBaseline and soundBaseline
     success_criteria:
+      - Schema-valid short_drama_characters
+      - Upstream character quality gates pass
+      - Every selected character reference pack is approved, or the user explicitly skips images
+      - Schema-valid short_drama_art
+      - Upstream art quality gates pass
+      - Schema-valid short_drama_reference_assets with a location-image record for every art scene
+      - Every location image entering staging has status approved
+      - The reference validator confirms exactly one approved, hash-matching image per art scene
+      - Approved source paths and hashes are registered in the project NarrativeAssets catalog
+      - Schema-valid short_drama_staging with readFrom=picture for every location
+      - Upstream staging quality gates pass
+      - Approved image hashes and staging locations match one-to-one
       - Schema-valid short_drama_storyboard
       - Upstream storyboard quality gates pass
       - Every segment has ambientMotion and every moving cut has cameraTrigger validated by the storyboard gate
       - sizeDetail, lighting and same-scene baseline checks pass in the storyboard validator
+      - All five design artifacts are complete and checkpointed together
+      - The visual design demand list has no unresolved gaps and every referenced asset is approved
 
   - name: assets
     skill: pipelines/short-drama/assets-director
     required_artifacts_in:
       - proposal_packet
-      - short_drama_storyboard
-      - short_drama_reference_assets
-      - short_drama_script
-      - short_drama_staging
-    optional_artifacts_in:
       - short_drama_characters
       - short_drama_art
+      - short_drama_reference_assets
+      - short_drama_staging
+      - short_drama_storyboard
+      - short_drama_script
+    optional_artifacts_in:
       - decision_log
     produces:
       - asset_manifest

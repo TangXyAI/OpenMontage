@@ -84,40 +84,32 @@ def test_approved_wardrobe_pack_accepts_complete_provenance():
     validate_artifact("short_drama_reference_assets", data)
 
 
-def test_late_wardrobe_reopens_reference_gate_without_replacing_storyboard(tmp_path):
-    import json
+def test_visual_design_completion_requires_all_five_design_artifacts(tmp_path):
     from lib.checkpoint import CheckpointValidationError, init_project, write_checkpoint
     from tests.contracts.test_phase0_contracts import sample_artifact
 
-    project=init_project("wardrobe",title="故事",pipeline_type="short-drama",pipeline_dir=tmp_path)
+    init_project("wardrobe", title="故事", pipeline_type="short-drama", pipeline_dir=tmp_path)
     outline={"source":"故事","params":{"episodes":1,"minutesPerEpisode":1,"genre":"剧情","adaptMode":"忠实"},
              "adaptation":{"core":"故事","keep":["情节"],"cut":[],"merge":[],"risks":[]},"characters":[],"scenes":[],"beats":[],"episodes":[]}
-    art={"source":"故事","scenes":[],"props":[]}
     script={"source":"故事","episodes":[{"ep":1,"targetSeconds":60,"hook":"开场","cliff":"悬念","beatsClaimed":[],"hookBeat":[1,1],"scenes":[]}]}
     inputs=[("idea","brief",sample_artifact("brief")),("adaptation","short_drama_outline",outline),
-            ("characters","short_drama_characters",cast(character())),("art","short_drama_art",art),
-            ("drama_script","short_drama_script",script),("proposal","proposal_packet",sample_artifact("proposal_packet")),
-            ("reference_assets","short_drama_reference_assets",inventory())]
+            ("drama_script","short_drama_script",script),
+            ("proposal","proposal_packet",sample_artifact("proposal_packet"))]
     for stage,name,value in inputs:
         write_checkpoint(tmp_path,"wardrobe",stage,"completed",{name:value},pipeline_type="short-drama",human_approved=True)
     rect={"name":"门","alt":"门","box":[0,0,1,1],"plan":[0,0,1,1],"on":True}
     staging={"source":"故事","locations":[{"sceneId":"S01","name":"房间","readFrom":"picture","referenceImagePath":"assets/scene.png","referenceImageSha256":"a"*64,"items":[rect]*4}],"scenes":[]}
-    write_checkpoint(tmp_path,"wardrobe","staging","completed",{"short_drama_staging":staging},pipeline_type="short-drama",human_approved=True)
     cut={"beats":[1,1],"seconds":3,"size":"中景","camera":"Static Shot","characters":["C01"],"frame":"人物","shot":"行走","lens":"","cameraPosition":"","composition":"","eyeline":"","focus":"","stability":"stable"}
     board={"source":"故事","episodes":[{"ep":1,"segments":[{"id":"E01-01","sceneIndex":1,"ambientMotion":"窗外细雨持续飘落。","cuts":[cut],"h3Prompt":"画面","blocking":"站立"}]}]}
-    write_checkpoint(tmp_path,"wardrobe","storyboard","completed",{"short_drama_storyboard":board},pipeline_type="short-drama",human_approved=True)
-    before=(project/"checkpoint_storyboard.json").read_bytes()
-    updated=inventory(); updated["character_references"][0]["outfits"].append({"outfit_id":"formal","variants":[]})
-    write_checkpoint(tmp_path,"wardrobe","reference_assets","awaiting_human",{"short_drama_reference_assets":updated},pipeline_type="short-drama")
-    assert (project/"checkpoint_storyboard.json").read_bytes()==before
-    archived=list((project/"history").glob("checkpoint_reference_assets_*.json"))
-    assert archived and json.loads(archived[-1].read_text())["status"]=="completed"
-    with pytest.raises(CheckpointValidationError,match="PREREQUISITE VIOLATION"):
-        write_checkpoint(tmp_path,"wardrobe","assets","awaiting_human",{},pipeline_type="short-drama")
-    write_checkpoint(tmp_path,"wardrobe","reference_assets","completed",{"short_drama_reference_assets":updated},pipeline_type="short-drama",human_approved=True)
-    resumed=write_checkpoint(tmp_path,"wardrobe","assets","awaiting_human",{"asset_manifest":sample_artifact("asset_manifest")},pipeline_type="short-drama")
-    assert json.loads(resumed.read_text())["status"]=="awaiting_human"
-    assert (project/"checkpoint_storyboard.json").read_bytes()==before
+    artifacts={"short_drama_characters":cast(character()),"short_drama_art":{"source":"故事","scenes":[],"props":[]},
+               "short_drama_reference_assets":inventory(),"short_drama_staging":staging,"short_drama_storyboard":board}
+    with pytest.raises(CheckpointValidationError, match="short_drama_staging"):
+        write_checkpoint(tmp_path,"wardrobe","visual_design","awaiting_human",
+                         {key:value for key,value in artifacts.items() if key!="short_drama_staging"},
+                         pipeline_type="short-drama")
+    path=write_checkpoint(tmp_path,"wardrobe","visual_design","completed",artifacts,
+                          pipeline_type="short-drama",human_approved=True)
+    assert path.exists()
 
 
 def shared_inventory():

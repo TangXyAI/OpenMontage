@@ -11,7 +11,7 @@ def stage(name):
 
 
 def test_manifest_review_focus_names_both_fields():
-    for name in ("storyboard", "assets"):
+    for name in ("visual_design", "assets"):
         focus = " ".join(stage(name)["review_focus"])
         assert "ambientMotion" in focus
         assert "cameraTrigger" in focus
@@ -87,7 +87,7 @@ def test_gap_closure_fields_are_documented():
         assert token in staging
     manifest = load_pipeline("short-drama")
     focus = " ".join(
-        item for name in ("storyboard", "assets")
+        item for name in ("visual_design", "assets")
         for item in next(stage for stage in manifest["stages"] if stage["name"] == name)["review_focus"]
     )
     assert "sizeDetail" in focus

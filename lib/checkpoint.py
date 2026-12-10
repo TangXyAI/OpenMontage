@@ -38,14 +38,22 @@ CANONICAL_STAGE_ARTIFACTS = {
     "compose": "render_report",
     "publish": "publish_log",
     "adaptation": "short_drama_outline",
-    "characters": "short_drama_characters",
-    "art": "short_drama_art",
     "drama_script": "short_drama_script",
-    "reference_assets": "short_drama_reference_assets",
-    "staging": "short_drama_staging",
-    "storyboard": "short_drama_storyboard",
     "drama_edit": "short_drama_edit_decisions",
     "drama_compose": "short_drama_render_report",
+}
+
+# Some stages produce several canonical artifacts and only count as complete
+# when all of them are present. `CANONICAL_STAGE_ARTIFACTS` holds one name per
+# stage, so merged stages use this parallel map instead.
+CANONICAL_STAGE_ARTIFACT_LISTS = {
+    "visual_design": [
+        "short_drama_characters",
+        "short_drama_art",
+        "short_drama_reference_assets",
+        "short_drama_staging",
+        "short_drama_storyboard",
+    ],
 }
 
 # Additional artifacts that may be produced alongside canonical ones.
@@ -150,6 +158,15 @@ def _validate_artifacts_for_stage(
             f"Stage {stage!r} with status {status!r} must include "
             f"canonical artifact {required_artifact!r}"
         )
+
+    required_artifacts = CANONICAL_STAGE_ARTIFACT_LISTS.get(stage)
+    if required_artifacts is not None and status in {"completed", "awaiting_human"}:
+        missing = [name for name in required_artifacts if name not in artifacts]
+        if missing:
+            raise CheckpointValidationError(
+                f"Stage {stage!r} with status {status!r} must include "
+                f"canonical artifacts {missing!r}"
+            )
 
     # The proposal packet's schema keeps render_runtime optional while its
     # approval is pending, then requires it for approved packets. A proposal

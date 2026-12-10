@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -1520,6 +1520,29 @@ test("storyboard command merges scene-view findings and keeps H3 stability resul
   assert.equal(output.segment_count, 1);
   assert.equal(output.scene_views.status, "fail");
   assert.ok(output.scene_views.findings.some(f => f.code === "unknown_view"));
+});
+
+test("storyboard command accepts explicit script and staging without a reference-assets checkpoint", async (t) => {
+  const projectRoot = await mkdtemp(path.join(os.tmpdir(), "short-drama-design-"));
+  t.after(() => rm(projectRoot, { recursive: true, force: true }));
+  const storyboard = viewStoryboard({
+    cuts: [{ beats: [1, 1], seconds: 3, camera: "Static Shot", locationViewId: "S01-V1" }],
+    segment: { ambientMotion: "窗外细雨持续飘落。" },
+  });
+  const staging = { scenes: [{ ep: 1, scene: 1, sceneId: "S01" }] };
+  const script = { episodes: [{ ep: 1, scenes: [{ sceneId: "S01" }] }] };
+  await writeFile(path.join(projectRoot, "storyboard.json"), JSON.stringify(storyboard));
+  await writeFile(path.join(projectRoot, "staging.json"), JSON.stringify(staging));
+  await writeFile(path.join(projectRoot, "script.json"), JSON.stringify(script));
+  await assert.rejects(stat(path.join(projectRoot, "checkpoint_reference_assets.json")));
+  const args = [
+    validateScript, "storyboard", "--project-root", projectRoot,
+    "--storyboard", path.join(projectRoot, "storyboard.json"),
+    "--staging", path.join(projectRoot, "staging.json"),
+    "--script", path.join(projectRoot, "script.json"),
+  ];
+  const { stdout } = await run(process.execPath, args);
+  assert.equal(JSON.parse(stdout).status, "pass");
 });
 
 test("vendored storyboard validator ignores locationViews without dropping them", async () => {
