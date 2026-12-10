@@ -535,6 +535,11 @@ test("wardrobe-shot CLI uses approved current project snapshots for text-only", 
   for(const name of Object.keys(files)) args.push(`--${name}`,path.join(input.projectRoot,`artifacts/${name}.json`));
   const {stdout}=await run(process.execPath,args);
   assert.equal(JSON.parse(stdout).bindings[0].outfit_id,"daily");
+  const artPath=path.join(input.projectRoot,"artifacts/art.json");
+  const tamperedPath=path.join(input.projectRoot,"artifacts/art-tampered.json");
+  const tamperedArt=structuredClone(input.art); tamperedArt.scenes=[];
+  await writeFile(tamperedPath,JSON.stringify(tamperedArt));
+  await assert.rejects(run(process.execPath,args.map(value=>value===artPath?tamperedPath:value)),/art input differs/i);
   await writeFile(path.join(input.projectRoot,"checkpoint_proposal.json"),JSON.stringify({stage:"proposal",status:"awaiting_human",human_approved:false,artifacts:{proposal_packet:input.proposal}}));
   await assert.rejects(run(process.execPath,args),/approved proposal checkpoint/i);
 });
@@ -560,16 +565,30 @@ test("wardrobe-shot CLI resolves visual-design artifacts without removed stage c
   await writeFile(path.join(input.projectRoot,"checkpoint_adaptation.json"),JSON.stringify({stage:"adaptation",status:"completed",human_approved:true,artifacts:{short_drama_outline:outline}}));
   await writeFile(path.join(input.projectRoot,"checkpoint_drama_script.json"),JSON.stringify({stage:"drama_script",status:"completed",human_approved:true,artifacts:{short_drama_script:script}}));
   const designPath=path.join(input.projectRoot,"checkpoint_visual_design.json");
-  await writeFile(designPath,JSON.stringify({stage:"visual_design",status:"completed",human_approved:true,artifacts:{
+  const design={stage:"visual_design",status:"completed",human_approved:true,artifacts:{
     short_drama_storyboard:board,short_drama_art:input.art,short_drama_characters:input.characters,
-    short_drama_reference_assets:input.referenceAssets,
-  }}));
+    short_drama_reference_assets:input.referenceAssets,short_drama_staging:{source:"故事",locations:[],scenes:[]},
+  }};
+  await writeFile(designPath,JSON.stringify(design));
   const files={storyboard:board,characters:input.characters,"reference-assets":input.referenceAssets,art:input.art,proposal:input.proposal,"decision-log":input.decisionLog,script,outline};
   for(const [name,value] of Object.entries(files)) await writeFile(path.join(input.projectRoot,`artifacts/${name}.json`),JSON.stringify(value));
+  const explicitArgs=[validateScript,"wardrobe-shot","--project-root",input.projectRoot,"--shot-id","E01-01-C01"];
+  for(const name of Object.keys(files)) explicitArgs.push(`--${name}`,path.join(input.projectRoot,`artifacts/${name}.json`));
+  await assert.rejects(run(process.execPath,explicitArgs),/art checkpoint/i);
   const args=[validateScript,"wardrobe-shot","--project-root",input.projectRoot,"--visual-design-checkpoint",designPath,"--shot-id","E01-01-C01"];
   for(const name of Object.keys(files)) args.push(`--${name}`,path.join(input.projectRoot,`artifacts/${name}.json`));
   const {stdout}=await run(process.execPath,args);
   assert.equal(JSON.parse(stdout).bindings[0].outfit_id,"daily");
+
+  const tamperedArt=structuredClone(input.art); tamperedArt.scenes.push({id:"S02"});
+  const tamperedArtPath=path.join(input.projectRoot,"artifacts/art-tampered.json");
+  await writeFile(tamperedArtPath,JSON.stringify(tamperedArt));
+  const artPath=path.join(input.projectRoot,"artifacts/art.json");
+  await assert.rejects(run(process.execPath,args.map(value=>value===artPath?tamperedArtPath:value)),/short_drama_art.*differs/i);
+
+  const replacedDesignPath=path.join(input.projectRoot,"checkpoint_visual_design_replaced.json");
+  await writeFile(replacedDesignPath,JSON.stringify({...design,artifacts:{...design.artifacts,short_drama_art:tamperedArt}}));
+  await assert.rejects(run(process.execPath,args.map(value=>value===designPath?replacedDesignPath:value)),/current checkpoint/i);
 });
 
 test("validates scene files and counts an approved character pack", async (t) => {
@@ -1576,6 +1595,44 @@ test("storyboard command accepts explicit script and staging without a reference
   ];
   const { stdout } = await run(process.execPath, args);
   assert.equal(JSON.parse(stdout).status, "pass");
+});
+
+test("storyboard command binds explicit inputs to the approved visual-design checkpoint", async (t) => {
+  const projectRoot = await mkdtemp(path.join(os.tmpdir(), "short-drama-design-checkpoint-"));
+  t.after(() => rm(projectRoot, { recursive: true, force: true }));
+  const storyboard = viewStoryboard({
+    cuts: [{ beats: [1, 1], seconds: 3, camera: "Static Shot", locationViewId: "S01-V1" }],
+    segment: { ambientMotion: "窗外细雨持续飘落。" },
+  });
+  const staging = { scenes: [{ ep: 1, scene: 1, sceneId: "S01" }] };
+  const art = { scenes: [{ id: "S01", lighting: ["冷白顶灯"] }] };
+  const referenceAssets = { scene_images: [] };
+  const script = { episodes: [{ ep: 1, scenes: [{ sceneId: "S01" }] }] };
+  const design = { stage: "visual_design", status: "completed", human_approved: true, artifacts: {
+    short_drama_storyboard: storyboard, short_drama_staging: staging, short_drama_art: art,
+    short_drama_reference_assets: referenceAssets, short_drama_characters: { characters: [] },
+  } };
+  const files = { storyboard, staging, art, script, "reference-assets": referenceAssets };
+  for (const [name, value] of Object.entries(files)) await writeFile(path.join(projectRoot, `${name}.json`), JSON.stringify(value));
+  const designPath = path.join(projectRoot, "checkpoint_visual_design.json");
+  await writeFile(designPath, JSON.stringify(design));
+  const args = [
+    validateScript, "storyboard", "--project-root", projectRoot,
+    "--visual-design-checkpoint", designPath,
+    "--storyboard", path.join(projectRoot, "storyboard.json"),
+    "--staging", path.join(projectRoot, "staging.json"),
+    "--script", path.join(projectRoot, "script.json"),
+    "--art", path.join(projectRoot, "art.json"),
+    "--reference-assets", path.join(projectRoot, "reference-assets.json"),
+  ];
+  const { stdout } = await run(process.execPath, args);
+  assert.equal(JSON.parse(stdout).status, "pass");
+
+  const tamperedArt = { scenes: [{ id: "S01", lighting: [] }] };
+  await writeFile(path.join(projectRoot, "art-tampered.json"), JSON.stringify(tamperedArt));
+  const artPath = path.join(projectRoot, "art.json");
+  const tamperedArgs = args.map(value => value === artPath ? path.join(projectRoot, "art-tampered.json") : value);
+  await assert.rejects(run(process.execPath, tamperedArgs), /short_drama_art.*differs/i);
 });
 
 test("vendored storyboard validator ignores locationViews without dropping them", async () => {

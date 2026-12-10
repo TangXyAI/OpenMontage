@@ -271,6 +271,12 @@ async function currentApprovedArtifact(projectRoot, stage, artifactName) {
   return { checkpoint, artifact };
 }
 
+async function currentApprovedCheckpoint(projectRoot, stage) {
+  const checkpoint = JSON.parse(await readFile(await requireFile(projectRoot, `checkpoint_${stage}.json`, `Current ${stage} checkpoint`), "utf8"));
+  assert(checkpoint.stage === stage && checkpoint.status === "completed" && checkpoint.human_approved === true, `An approved ${stage} checkpoint is required.`);
+  return checkpoint;
+}
+
 async function approvedArtifactIfPresent(projectRoot, stage, artifactName) {
   const checkpointPath = path.resolve(projectRoot, `checkpoint_${stage}.json`);
   try {
@@ -1240,8 +1246,9 @@ async function main(argv) {
       ["storyboard", "characters", "reference-assets", "art", "proposal", "decision-log", "script", "outline"].map(name => readJson(requireOption(options, name))),
     );
     // Adaptation and screenplay remain standalone checkpoints. Character, art,
-    // reference and storyboard approvals now travel with visual_design, or
-    // arrive as explicit project-local JSON when no checkpoint is supplied.
+    // reference and storyboard approvals travel with visual_design; pre-merge
+    // projects fall back to their old per-stage approved checkpoints. Never
+    // compare a supplied file to itself.
     for (const [stage, artifactName, supplied] of [["adaptation", "short_drama_outline", outline], ["drama_script", "short_drama_script", script]]) {
       const current = await currentApprovedArtifact(projectRoot, stage, artifactName);
       assert(canonicalJson(current.artifact) === canonicalJson(supplied), `${stage} input differs from its current approved checkpoint.`);
@@ -1249,28 +1256,41 @@ async function main(argv) {
     const visualDesignPath = options["visual-design-checkpoint"];
     const storyboardCheckpointPath = options["storyboard-checkpoint"];
     let approvedStoryboardArtifact;
-    let approvedArtifacts = { characters, reference_assets: referenceAssets };
+    let approvedArtifacts;
     let legacyStoryboardCheckpoint;
     if (visualDesignPath) {
       const checkpoint = await readJson(visualDesignPath);
       assert(checkpoint.stage === "visual_design" && checkpoint.status === "completed" && checkpoint.human_approved === true, "An approved visual_design checkpoint is required.");
-      const artifacts = checkpoint.artifacts || {};
+      const canonical = await currentApprovedCheckpoint(projectRoot, "visual_design");
+      assert(canonicalJson(canonical) === canonicalJson(checkpoint), "Supplied visual-design checkpoint differs from the current checkpoint.");
+      const artifacts = canonical.artifacts || {};
+      for (const name of ["short_drama_storyboard", "short_drama_art", "short_drama_characters", "short_drama_reference_assets", "short_drama_staging"]) {
+        assert(artifacts[name] !== undefined, `Visual-design checkpoint lacks ${name}.`);
+      }
       for (const [name, supplied] of [
         ["short_drama_storyboard", storyboard],
         ["short_drama_art", art],
         ["short_drama_characters", characters],
         ["short_drama_reference_assets", referenceAssets],
       ]) {
-        assert(artifacts[name] !== undefined, `Visual-design checkpoint lacks ${name}.`);
         assert(canonicalJson(artifacts[name]) === canonicalJson(supplied), `${name} input differs from the approved visual_design checkpoint.`);
       }
       approvedStoryboardArtifact = artifacts.short_drama_storyboard;
       approvedArtifacts = { characters: artifacts.short_drama_characters, reference_assets: artifacts.short_drama_reference_assets };
-    } else if (storyboardCheckpointPath) {
-      // Legacy pre-merge project: keep its separate storyboard checkpoint.
-      legacyStoryboardCheckpoint = await readJson(storyboardCheckpointPath);
     } else {
-      approvedStoryboardArtifact = storyboard;
+      // Fail closed against the legacy approved per-stage checkpoints.
+      const [artCheckpoint, charactersCheckpoint, referenceCheckpoint] = await Promise.all([
+        currentApprovedArtifact(projectRoot, "art", "short_drama_art"),
+        currentApprovedArtifact(projectRoot, "characters", "short_drama_characters"),
+        currentApprovedArtifact(projectRoot, "reference_assets", "short_drama_reference_assets"),
+      ]);
+      assert(canonicalJson(artCheckpoint.artifact) === canonicalJson(art), "art input differs from its current approved checkpoint.");
+      assert(canonicalJson(charactersCheckpoint.artifact) === canonicalJson(characters), "characters input differs from its current approved checkpoint.");
+      assert(canonicalJson(referenceCheckpoint.artifact) === canonicalJson(referenceAssets), "reference assets input differs from its current approved checkpoint.");
+      approvedArtifacts = { characters: charactersCheckpoint.artifact, reference_assets: referenceCheckpoint.artifact };
+      legacyStoryboardCheckpoint = storyboardCheckpointPath
+        ? await readJson(storyboardCheckpointPath)
+        : await currentApprovedCheckpoint(projectRoot, "storyboard");
     }
     const cut = await resolveApprovedStoryboardCut({
       projectRoot, storyboard, checkpoint: legacyStoryboardCheckpoint,
@@ -1338,16 +1358,49 @@ async function main(argv) {
       assert(canonicalJson(current) === canonicalJson(suppliedArtifact), "Supplied checkpoint differs from the project's current approved storyboard.");
       assert(canonicalJson(current) === canonicalJson(storyboard), "Storyboard differs from the approved checkpoint artifact.");
     }
-    // visual_design produces staging, art and reference assets inside one
-    // stage, so there is no separate approved checkpoint to read them from.
-    // Explicit project-local JSON wins; approved checkpoints remain a
-    // read-only fallback for pre-merge projects.
+    // visual_design produces storyboard, staging, art and reference assets
+    // inside one stage, so there is no separate approved checkpoint to read
+    // them from. Supply its checkpoint to bind every explicit input to the
+    // approved artifacts; approved stage checkpoints remain a read-only
+    // fallback for pre-merge projects.
+    const visualDesignPath = options["visual-design-checkpoint"];
+    let approvedDesign;
+    if (visualDesignPath) {
+      const checkpoint = await readJson(visualDesignPath);
+      assert(checkpoint.stage === "visual_design" && checkpoint.status === "completed" && checkpoint.human_approved === true, "An approved visual_design checkpoint is required.");
+      const canonical = await currentApprovedCheckpoint(projectRoot, "visual_design");
+      assert(canonicalJson(canonical) === canonicalJson(checkpoint), "Supplied visual-design checkpoint differs from the current checkpoint.");
+      approvedDesign = canonical.artifacts || {};
+      for (const name of ["short_drama_storyboard", "short_drama_staging", "short_drama_art", "short_drama_reference_assets"]) {
+        assert(approvedDesign[name] !== undefined, `Visual-design checkpoint lacks ${name}.`);
+      }
+      assert(canonicalJson(approvedDesign.short_drama_storyboard) === canonicalJson(storyboard), "Storyboard differs from the approved visual-design checkpoint.");
+    }
     const explicit = async (name) => options[name] ? readJson(options[name]) : undefined;
     const explicitSceneMap = await explicit("scene-map");
-    const staging = (await explicit("staging")) ?? await approvedArtifactIfPresent(projectRoot, "staging", "short_drama_staging");
-    const art = (await explicit("art")) ?? await approvedArtifactIfPresent(projectRoot, "art", "short_drama_art");
+    const explicitStaging = await explicit("staging");
+    const explicitArt = await explicit("art");
+    const explicitReferenceAssets = await explicit("reference-assets");
+    let staging, art, referenceAssets;
+    if (approvedDesign) {
+      for (const [name, supplied] of [
+        ["short_drama_staging", explicitStaging],
+        ["short_drama_art", explicitArt],
+        ["short_drama_reference_assets", explicitReferenceAssets],
+      ]) {
+        if (supplied !== undefined) {
+          assert(canonicalJson(approvedDesign[name]) === canonicalJson(supplied), `${name} input differs from the approved visual-design checkpoint.`);
+        }
+      }
+      staging = approvedDesign.short_drama_staging;
+      art = approvedDesign.short_drama_art;
+      referenceAssets = approvedDesign.short_drama_reference_assets;
+    } else {
+      staging = explicitStaging ?? await approvedArtifactIfPresent(projectRoot, "staging", "short_drama_staging");
+      art = explicitArt ?? await approvedArtifactIfPresent(projectRoot, "art", "short_drama_art");
+      referenceAssets = explicitReferenceAssets ?? { scene_images: [] };
+    }
     const script = (await explicit("script")) ?? await approvedArtifactIfPresent(projectRoot, "drama_script", "short_drama_script");
-    const referenceAssets = (await explicit("reference-assets")) ?? { scene_images: [] };
     const stability = validateStoryboardH3Stability(storyboard, { staging, art });
     const sceneViews = validateStoryboardSceneViews(storyboard, {
       referenceAssets,

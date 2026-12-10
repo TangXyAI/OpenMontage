@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Present a reviewable production plan after story and screenplay are approved. Lock both reference visual styles, the character conditioning strategy and the selected character IDs so `visual_design` can generate only what the approved plan needs.
+Present a reviewable production plan after story and screenplay are approved. Lock both reference visual styles and the character conditioning strategy, plus the selected character IDs for `identity_refmod`, so `visual_design` can generate only what the approved plan needs.
 
 ## Inputs and Outputs
 
@@ -21,7 +21,7 @@ Present a reviewable production plan after story and screenplay are approved. Lo
 7. Present the output profile selected for the requested platform. Read valid choices from `lib.media_profiles.ALL_PROFILES`; show resolution, aspect ratio and fps. Require a profile whose aspect ratio matches the approved brief, and store `{profile_id, width, height, fps, aspect_ratio, fit}` under `proposal_packet.metadata.short_drama.output_profile`.
 8. Inspect music, TTS, image tools, both composition runtimes and authoring modes. Present both Remotion and HyperFrames (`hyperframes`) when both are installed, plus FFmpeg when applicable; recommend one and state the tradeoffs. Keep `production_plan.render_runtime` unset while pending. After approval, append a `decision_log` item with `category="render_runtime_selection"`, a stable runtime subject, and every available option in `options_considered`; also record music, VO, profile and composition decisions.
 9. Convert the chosen local H3 row with `variant_route()` and `variant_option()`. Append `record_selection()` to `decision_log` using `category="provider_selection"` and subject `Local H3 variant`. Persist the complete route and selected variant in proposal metadata.
-10. Apply the reference visual style rules below. Draft a schema-valid proposal with the treatments, selected plan, costs and approval gates. Keep both style objects, the selected character IDs and the estimated design-image spend explicit. While pending, keep `proposal_packet.approval.status="pending"` and leave `production_plan.render_runtime` unset. Present the runtime shortlist, authoring mode and output profile, then request proposal approval and end the turn.
+10. Apply the reference visual style rules below. Draft a schema-valid proposal with the treatments, selected plan, costs and approval gates. Keep both style objects, the selected character IDs when the strategy is `identity_refmod`, and the estimated design-image spend explicit. While pending, keep `proposal_packet.approval.status="pending"` and leave `production_plan.render_runtime` unset. Present the runtime shortlist, authoring mode and output profile, then request proposal approval and end the turn.
 11. Only after explicit user approval and resolution of any style send-back, append the approved runtime/composition/profile decisions to the decision log. Record the approved conditioning mode with `record_reference_conditioning_selection()` using `project_refmod` for `identity_refmod` or `native_ref2va` for `text_only`. Set `production_plan.render_runtime`, `renderer_family`, and `composition_mode`, update approval status, and checkpoint the proposal as completed. All design images (character packs, scene anchors, views), H3 shots, TTS and music wait for proposal approval.
 
 ## Reference Visual Styles
@@ -32,8 +32,8 @@ Present a reviewable production plan after story and screenplay are approved. Lo
 
 ## Approval Contents
 
-The user sees the selected treatment, Singularity V2 variant and complete model stack, live workflow/server/hardware readiness, identity-reference choice and selected character IDs, both reference visual styles, output profile, image/shot counts, cost/resource assumptions, music plan, TTS path, both available composition runtimes, authoring mode, and per-stage plan.
+The user sees the selected treatment, Singularity V2 variant and complete model stack, live workflow/server/hardware readiness, identity-reference choice and, for `identity_refmod`, the selected character IDs, both reference visual styles, output profile, image/shot counts, cost/resource assumptions, music plan, TTS path, both available composition runtimes, authoring mode, and per-stage plan.
 
 ## Review
 
-Reject a proposal that hides a missing API workflow or LoRA, claims readiness when ComfyUI is stopped, treats checkpoint size as proof of VRAM fit, sets a runtime while approval is pending, chooses an output profile with the wrong aspect ratio, changes the story, omits music choices, omits either reference style or the selected character IDs, or leaves provider/model/runtime/profile choices unlogged.
+Reject a proposal that hides a missing API workflow or LoRA, claims readiness when ComfyUI is stopped, treats checkpoint size as proof of VRAM fit, sets a runtime while approval is pending, chooses an output profile with the wrong aspect ratio, changes the story, omits music choices, omits either reference style, or omits the selected character IDs for `identity_refmod`, or leaves provider/model/runtime/profile choices unlogged.
