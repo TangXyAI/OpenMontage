@@ -8,7 +8,7 @@ Present a reviewable production plan after story and screenplay are approved. Lo
 
 - Inputs: `brief`, `short_drama_outline`, `short_drama_script`, `short_drama_shot_outline`, and the cumulative project `decision_log`.
 - Outputs: a pending `proposal_packet` draft and cumulative `decision_log`; after approval, the completed proposal packet with all locked decisions.
-- Required proposal metadata: `character_reference_style`, `scene_reference_style`, `character_reference_strategy`, and `character_reference_ids` (the selected `Cxx` IDs allocated by the outline). Do not redesign or renumber those IDs here.
+- Required proposal metadata: `character_reference_style`, `scene_reference_style`, and `character_reference_strategy`; when the strategy is `identity_refmod`, also `character_reference_ids` (the selected `Cxx` IDs allocated by the outline). Do not redesign or renumber those IDs here.
 
 ## Process
 

@@ -166,13 +166,13 @@ stages:
       - Singularity V2 Ref2VA route, workflow readiness, full model stack, and hardware limits are explicit
       - Cost, music, voiceover, runtime, and composition mode are presented before production asset generation
       - Both reference styles are locked in proposal metadata as character_reference_style and scene_reference_style
-      - The character conditioning strategy and selected character IDs are recorded before visual design
+      - The character conditioning strategy is recorded before visual design, and identity_refmod also records the selected character IDs
       - No model substitution is implied by a fallback field
     success_criteria:
       - Schema-valid proposal_packet with approved production plan
       - Singularity V2 route decision recorded before H3 generation
       - Music plan and both available composition runtimes presented
-      - Proposal metadata locks character_reference_style, scene_reference_style, character_reference_strategy, and character_reference_ids
+      - Proposal metadata locks character_reference_style, scene_reference_style and character_reference_strategy, plus character_reference_ids when the strategy is identity_refmod
 
 
   - name: visual_design
@@ -202,7 +202,8 @@ stages:
       - Stable character identity and IDs match the outline
       - Profiles and image/voice prompts preserve source evidence
       - No generated images are mixed into the character bible
-      - Character image generation starts only after an approved exact batch plan
+      - Character image generation starts only after text approval and an approved exact batch plan
+      - Character-reference images are optional and derive only from the approved character bible
       - The approved sample and each character's approved anchor precede derived views
       - Location and prop IDs reconcile with outline and character bible
       - Scene prompts preserve continuity anchors and contain no people

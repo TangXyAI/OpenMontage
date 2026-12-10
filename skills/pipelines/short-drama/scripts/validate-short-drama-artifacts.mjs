@@ -329,12 +329,19 @@ function shotInventory(storyboard) {
   return episodes;
 }
 
-export async function resolveApprovedStoryboardCut({ projectRoot, storyboard, checkpoint, shotId, context }) {
-  assert(checkpoint?.stage === "storyboard" && checkpoint.status === "completed" && checkpoint.human_approved === true, "An approved storyboard checkpoint is required.");
-  const current = await currentApprovedArtifact(projectRoot, "storyboard", "short_drama_storyboard");
-  assert(canonicalJson(current.checkpoint) === canonicalJson(checkpoint), "Storyboard checkpoint differs from the current checkpoint.");
-  const approved = current.artifact;
-  assert(approved && canonicalJson(approved) === canonicalJson(storyboard), "Storyboard differs from the approved checkpoint.");
+export async function resolveApprovedStoryboardCut({ projectRoot, storyboard, checkpoint, approvedArtifact, shotId, context }) {
+  let approved = approvedArtifact;
+  if (approved !== undefined) {
+    // Merged visual_design flow: the approved storyboard travels with the
+    // visual_design checkpoint instead of a separate storyboard checkpoint.
+    assert(approved && canonicalJson(approved) === canonicalJson(storyboard), "Storyboard differs from the approved visual-design artifact.");
+  } else {
+    assert(checkpoint?.stage === "storyboard" && checkpoint.status === "completed" && checkpoint.human_approved === true, "An approved storyboard checkpoint is required.");
+    const current = await currentApprovedArtifact(projectRoot, "storyboard", "short_drama_storyboard");
+    assert(canonicalJson(current.checkpoint) === canonicalJson(checkpoint), "Storyboard checkpoint differs from the current checkpoint.");
+    approved = current.artifact;
+    assert(approved && canonicalJson(approved) === canonicalJson(storyboard), "Storyboard differs from the approved checkpoint.");
+  }
   if (context !== undefined) {
     for (const id of ["dialogue-fit", "h3-lang", "frame-prompt", "seedance-shot", "size-phrase"]) {
       assert(semanticVerdict(storyboard, id, context).ok === true, `Storyboard semantic review ${id} is missing, stale or failed.`);
@@ -878,7 +885,7 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
     ...(hasWardrobe ? { approved_wardrobe_packs: wardrobeApproved, stale_wardrobe_keys: wardrobeStale, invalid_wardrobe_packs: wardrobeErrors } : {}) };
 }
 
-export async function resolveShotWardrobeBindings({ cut, characters, referenceAssets, strategy, projectRoot, art, proposal, decisionLog }) {
+export async function resolveShotWardrobeBindings({ cut, characters, referenceAssets, strategy, projectRoot, art, proposal, decisionLog, approvedArtifacts }) {
   assert(["identity_refmod", "text_only"].includes(strategy), "Shot requires an approved character reference strategy.");
   const proposalCheckpoint = JSON.parse(await readFile(await requireFile(projectRoot, "checkpoint_proposal.json", "Current proposal checkpoint"), "utf8"));
   assert(proposalCheckpoint.stage === "proposal" && proposalCheckpoint.status === "completed" && proposalCheckpoint.human_approved === true, "An approved proposal checkpoint is required.");
@@ -889,11 +896,17 @@ export async function resolveShotWardrobeBindings({ cut, characters, referenceAs
   assert(canonicalJson(currentDecisionLog) === canonicalJson(decisionLog), "Decision log differs from the current project decision log.");
   const decision = (currentDecisionLog.decisions || []).findLast(row => row.category === "reference_conditioning_selection" && row.subject === "MiniMax H3 reusable-asset conditioning");
   assert(decision?.user_approved === true && decision.selected === (strategy === "identity_refmod" ? "project_refmod" : "native_ref2va"), "The latest approved conditioning decision does not match the proposal strategy.");
-  const characterCheckpoint = await currentApprovedArtifact(projectRoot, "characters", "short_drama_characters");
-  assert(canonicalJson(characterCheckpoint.artifact) === canonicalJson(characters), "Characters differ from the approved characters checkpoint.");
+  // Merged visual_design flow supplies its approved artifacts directly; the
+  // legacy stage checkpoints remain a fallback for pre-merge projects.
+  const approvedCharacters = approvedArtifacts
+    ? approvedArtifacts.characters
+    : (await currentApprovedArtifact(projectRoot, "characters", "short_drama_characters")).artifact;
+  assert(canonicalJson(approvedCharacters) === canonicalJson(characters), "Characters differ from the approved characters artifact.");
   if (strategy === "identity_refmod") {
-    const referenceCheckpoint = await currentApprovedArtifact(projectRoot, "reference_assets", "short_drama_reference_assets");
-    assert(canonicalJson(referenceCheckpoint.artifact) === canonicalJson(referenceAssets), "Reference assets differ from the approved reference-assets checkpoint.");
+    const approvedReferenceAssets = approvedArtifacts
+      ? approvedArtifacts.reference_assets
+      : (await currentApprovedArtifact(projectRoot, "reference_assets", "short_drama_reference_assets")).artifact;
+    assert(canonicalJson(approvedReferenceAssets) === canonicalJson(referenceAssets), "Reference assets differ from the approved reference-assets artifact.");
   }
   assert(Array.isArray(cut?.characters), "Shot character list is missing.");
   const visible = cut.characters.filter(id => id !== "VO");
@@ -1223,16 +1236,49 @@ async function main(argv) {
     return;
   }
   if (command === "wardrobe-shot") {
-    const [storyboard, checkpoint, characters, referenceAssets, art, proposal, decisionLog, script, outline] = await Promise.all(
-      ["storyboard", "storyboard-checkpoint", "characters", "reference-assets", "art", "proposal", "decision-log", "script", "outline"].map(name => readJson(requireOption(options, name))),
+    const [storyboard, characters, referenceAssets, art, proposal, decisionLog, script, outline] = await Promise.all(
+      ["storyboard", "characters", "reference-assets", "art", "proposal", "decision-log", "script", "outline"].map(name => readJson(requireOption(options, name))),
     );
-    for (const [stage, artifactName, supplied] of [["adaptation", "short_drama_outline", outline], ["art", "short_drama_art", art], ["drama_script", "short_drama_script", script]]) {
+    // Adaptation and screenplay remain standalone checkpoints. Character, art,
+    // reference and storyboard approvals now travel with visual_design, or
+    // arrive as explicit project-local JSON when no checkpoint is supplied.
+    for (const [stage, artifactName, supplied] of [["adaptation", "short_drama_outline", outline], ["drama_script", "short_drama_script", script]]) {
       const current = await currentApprovedArtifact(projectRoot, stage, artifactName);
       assert(canonicalJson(current.artifact) === canonicalJson(supplied), `${stage} input differs from its current approved checkpoint.`);
     }
-    const cut = await resolveApprovedStoryboardCut({ projectRoot, storyboard, checkpoint, shotId: requireOption(options, "shot-id"), context: {script,outline,cast:characters,art} });
+    const visualDesignPath = options["visual-design-checkpoint"];
+    const storyboardCheckpointPath = options["storyboard-checkpoint"];
+    let approvedStoryboardArtifact;
+    let approvedArtifacts = { characters, reference_assets: referenceAssets };
+    let legacyStoryboardCheckpoint;
+    if (visualDesignPath) {
+      const checkpoint = await readJson(visualDesignPath);
+      assert(checkpoint.stage === "visual_design" && checkpoint.status === "completed" && checkpoint.human_approved === true, "An approved visual_design checkpoint is required.");
+      const artifacts = checkpoint.artifacts || {};
+      for (const [name, supplied] of [
+        ["short_drama_storyboard", storyboard],
+        ["short_drama_art", art],
+        ["short_drama_characters", characters],
+        ["short_drama_reference_assets", referenceAssets],
+      ]) {
+        assert(artifacts[name] !== undefined, `Visual-design checkpoint lacks ${name}.`);
+        assert(canonicalJson(artifacts[name]) === canonicalJson(supplied), `${name} input differs from the approved visual_design checkpoint.`);
+      }
+      approvedStoryboardArtifact = artifacts.short_drama_storyboard;
+      approvedArtifacts = { characters: artifacts.short_drama_characters, reference_assets: artifacts.short_drama_reference_assets };
+    } else if (storyboardCheckpointPath) {
+      // Legacy pre-merge project: keep its separate storyboard checkpoint.
+      legacyStoryboardCheckpoint = await readJson(storyboardCheckpointPath);
+    } else {
+      approvedStoryboardArtifact = storyboard;
+    }
+    const cut = await resolveApprovedStoryboardCut({
+      projectRoot, storyboard, checkpoint: legacyStoryboardCheckpoint,
+      approvedArtifact: approvedStoryboardArtifact,
+      shotId: requireOption(options, "shot-id"), context: {script,outline,cast:characters,art},
+    });
     const strategy = proposal.metadata?.character_reference_strategy;
-    const bindings = await resolveShotWardrobeBindings({ cut, characters, referenceAssets, strategy, projectRoot, art, proposal, decisionLog });
+    const bindings = await resolveShotWardrobeBindings({ cut, characters, referenceAssets, strategy, projectRoot, art, proposal, decisionLog, approvedArtifacts });
     process.stdout.write(JSON.stringify({ shot_id: requireOption(options, "shot-id"), strategy, bindings }) + "\n");
     return;
   }
@@ -1292,9 +1338,9 @@ async function main(argv) {
       assert(canonicalJson(current) === canonicalJson(suppliedArtifact), "Supplied checkpoint differs from the project's current approved storyboard.");
       assert(canonicalJson(current) === canonicalJson(storyboard), "Storyboard differs from the approved checkpoint artifact.");
     }
-    // visual_design produces staging, script, art and reference assets inside
-    // one stage, so there is no separate approved checkpoint to read them
-    // from. Explicit project-local JSON wins; approved checkpoints remain a
+    // visual_design produces staging, art and reference assets inside one
+    // stage, so there is no separate approved checkpoint to read them from.
+    // Explicit project-local JSON wins; approved checkpoints remain a
     // read-only fallback for pre-merge projects.
     const explicit = async (name) => options[name] ? readJson(options[name]) : undefined;
     const explicitSceneMap = await explicit("scene-map");

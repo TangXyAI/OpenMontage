@@ -26,7 +26,7 @@ def test_directors_gate_the_new_fields():
     assert "validate-short-drama-artifacts.mjs storyboard" in storyboard
     assets = (REPO / "skills/pipelines/short-drama/assets-director.md").read_text(encoding="utf-8")
     assert "validate-short-drama-artifacts.mjs storyboard" in assets
-    assert "--storyboard-checkpoint" in assets
+    assert "--staging" in assets and "--script" in assets
     assert "ambientMotion" in assets
 
 

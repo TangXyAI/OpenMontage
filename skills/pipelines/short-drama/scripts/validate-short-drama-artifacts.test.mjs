@@ -539,6 +539,39 @@ test("wardrobe-shot CLI uses approved current project snapshots for text-only", 
   await assert.rejects(run(process.execPath,args),/approved proposal checkpoint/i);
 });
 
+test("wardrobe-shot CLI resolves visual-design artifacts without removed stage checkpoints", async (t) => {
+  const input=await wardrobeFixture(t);
+  const record=input.referenceAssets.character_references[0],variant=record.outfits[0].variants[0];
+  const bundle=path.join(input.projectRoot,"registration.json");
+  await writeFile(bundle,JSON.stringify({variant,baseline:record.identity_baseline}));
+  const python='import json,sys; from lib.narrative_assets import NarrativeAssets; data=json.load(open(sys.argv[2])); print(NarrativeAssets(sys.argv[1]).put_wardrobe_asset("C01","daily",data["variant"],data["baseline"],description="常服"))';
+  const registration=await run("python3",["-c",python,input.projectRoot,bundle]);
+  variant.catalog_asset_id=registration.stdout.trim();
+  for(const stage of ["characters","reference_assets","art","storyboard"]) {
+    await rm(path.join(input.projectRoot,`checkpoint_${stage}.json`),{force:true});
+    await assert.rejects(stat(path.join(input.projectRoot,`checkpoint_${stage}.json`)));
+  }
+  const script={source:"故事"},outline={source:"故事"};
+  const cut={seconds:3,characters:["C01"],character_outfits:[{character_id:"C01",outfit_id:"daily",variant_id:"base",version:1}]};
+  const board={episodes:[{ep:1,segments:[{id:"E01-01",cuts:[cut]}]}]};
+  const context={script,outline,cast:input.characters,art:input.art};
+  board.semantic_review={method:"llm",model:"test",source:semanticSource(board,context),checks:Object.fromEntries(["dialogue-fit","h3-lang","frame-prompt","seedance-shot","size-phrase"].map(id=>[id,{ok:true,detail:"reviewed"}]))};
+  await mkdir(path.join(input.projectRoot,"artifacts"),{recursive:true});
+  await writeFile(path.join(input.projectRoot,"checkpoint_adaptation.json"),JSON.stringify({stage:"adaptation",status:"completed",human_approved:true,artifacts:{short_drama_outline:outline}}));
+  await writeFile(path.join(input.projectRoot,"checkpoint_drama_script.json"),JSON.stringify({stage:"drama_script",status:"completed",human_approved:true,artifacts:{short_drama_script:script}}));
+  const designPath=path.join(input.projectRoot,"checkpoint_visual_design.json");
+  await writeFile(designPath,JSON.stringify({stage:"visual_design",status:"completed",human_approved:true,artifacts:{
+    short_drama_storyboard:board,short_drama_art:input.art,short_drama_characters:input.characters,
+    short_drama_reference_assets:input.referenceAssets,
+  }}));
+  const files={storyboard:board,characters:input.characters,"reference-assets":input.referenceAssets,art:input.art,proposal:input.proposal,"decision-log":input.decisionLog,script,outline};
+  for(const [name,value] of Object.entries(files)) await writeFile(path.join(input.projectRoot,`artifacts/${name}.json`),JSON.stringify(value));
+  const args=[validateScript,"wardrobe-shot","--project-root",input.projectRoot,"--visual-design-checkpoint",designPath,"--shot-id","E01-01-C01"];
+  for(const name of Object.keys(files)) args.push(`--${name}`,path.join(input.projectRoot,`artifacts/${name}.json`));
+  const {stdout}=await run(process.execPath,args);
+  assert.equal(JSON.parse(stdout).bindings[0].outfit_id,"daily");
+});
+
 test("validates scene files and counts an approved character pack", async (t) => {
   assert.deepEqual(await validateReferenceAssets(await fixture(t)), {
     scene_count: 1, approved_character_count: 1, stale_character_ids: [], scene_views: LEGACY_SCENE_VIEWS,
