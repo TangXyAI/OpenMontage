@@ -46,18 +46,19 @@ assets, drama_edit, drama_compose
 
 以下旧阶段 checkpoint 与当前 manifest 的阶段不再对应，**不能在 `assets` 前直接续跑**：
 
+- `checkpoint_art.json`
 - `checkpoint_characters.json`
 - `checkpoint_reference_assets.json`
 - `checkpoint_staging.json`
 - `checkpoint_storyboard.json`
 
-同一次重排中 `art` 阶段也已并入 `visual_design`。旧阶段 checkpoint 的历史证据应保留，但不再作为新流程的批准来源。旧 storyboard 若缺少 `locationViews` / `locationViewId` 等视图字段，按 `legacy: implicit anchor` 处理，仅在结构校验中兼容，不代表自动迁移。
+`art`、`characters`、`reference_assets`、`staging`、`storyboard` 都已并入 `visual_design`。旧阶段 checkpoint 的历史证据应保留，但不再作为新流程的批准来源。旧 storyboard 若缺少 `locationViews` / `locationViewId` 等视图字段，按 `legacy: implicit anchor` 处理，仅在结构校验中兼容，不代表自动迁移。
 
 ## 3. 在制项目的处理方式
 
 二选一：
 
-1. **在旧版本上完成在制项目。** 已进入或越过旧 `characters` / `reference_assets` / `staging` / `storyboard` 的项目，继续用旧版本跑到交付，不中途切到新 manifest。
+1. **在旧版本上完成在制项目。** 已进入或越过旧 `art` / `characters` / `reference_assets` / `staging` / `storyboard` 的项目，继续用旧版本跑到交付，不中途切到新 manifest。
 2. **按新流程重跑。** 从 `drama_script` 或 `proposal` 起重新执行。已经生成的人物图、场景图和分镜可以作为“用户提供”的输入重新提交并重新批准；系统不做自动迁移，也不把旧图自动视为已批准资产。
 
 无论选哪种，都不要手工改写旧 checkpoint 来伪装成 `visual_design` checkpoint；旧审批记录与旧图片路径保留作历史。
@@ -86,11 +87,44 @@ H3 prompt review 的版本从 `1.2` 升到 `1.3`，`REQUIRED_CHECKS` 新增 `sce
 
 ## 6. `wardrobe-generation` / `wardrobe-shot` 的输入解析
 
-两个校验命令不再依赖已删除的分阶段 checkpoint，改为从显式路径或当前 `visual_design` checkpoint 解析产物：
+两个校验命令的新流程都以 `visual_design` checkpoint 为准，但旧项目仍有 fail-closed 的 legacy 回退。参数必须与实际 CLI 一致。
 
-- `wardrobe-generation` 使用 `--visual-design-checkpoint` 读取 `short_drama_characters` 与 `short_drama_reference_assets`；也接受显式的 `--characters` / `--reference-assets` 路径。它不会读取 `checkpoint_characters.json` 或 `checkpoint_reference_assets.json`。
-- `wardrobe-shot` 使用 `--visual-design-checkpoint` 加显式输入（`--storyboard`、`--characters`、`--reference-assets`、`--art`、`--script`、`--outline`、`--proposal`、`--decision-log`）解析并绑定已批准产物；不再使用 `checkpoint_storyboard.json`。
-- 已存在旧 `checkpoint_*` 文件不会让命令回退到旧阶段；以显式输入和 `visual_design` checkpoint 为准。
+### `wardrobe-generation`
+
+始终必需：`--project-root`、`--request`。
+
+新流程模式：
+
+- 必需 `--visual-design-checkpoint <checkpoint_visual_design.json>`，其 `stage` 必须是 `visual_design`，且包含 `short_drama_characters` 与 `short_drama_reference_assets`。
+- 可选 `--characters`、`--reference-assets`、`--checkpoint`；若提供，内容必须与该 `visual_design` checkpoint 完全一致（用于防漂移校验）。
+
+显式模式（不传 `--visual-design-checkpoint`）：
+
+- 必需 `--characters`、`--reference-assets`、`--checkpoint`；缺少任一都会报 `Missing required option --...`。
+- `--checkpoint` 必须是 `reference_assets` 或 `visual_design` 阶段，并携带已批准的 wardrobe plan。
+- 需同时提供 `--characters-checkpoint` 指向已批准的 `characters` checkpoint，供人物圣经的 fail-closed 校验；不提供会因缺少已批准人物来源而报错。
+- 命令不会自动发现旧文件；`checkpoint_characters.json` 只有通过 `--characters-checkpoint` 显式传入才会被读取。
+
+### `wardrobe-shot`
+
+始终必需：`--project-root`、`--storyboard`、`--characters`、`--reference-assets`、`--art`、`--proposal`、`--decision-log`、`--script`、`--outline`、`--shot-id`。`--script` 与 `--outline` 始终会与当前已批准的 `drama_script` / `adaptation` checkpoint 比较。
+
+新流程模式：
+
+- 必需 `--visual-design-checkpoint <checkpoint_visual_design.json>`，且该 checkpoint 必须已完成并获人工批准；它必须包含 `short_drama_storyboard`、`short_drama_art`、`short_drama_characters`、`short_drama_reference_assets`、`short_drama_staging` 五份产物。
+- 显式的 `--storyboard`、`--art`、`--characters`、`--reference-assets` 必须与该 checkpoint 中的对应产物一致。
+- 此模式不回退读取旧阶段 checkpoint。
+
+Legacy 回退（不传 `--visual-design-checkpoint`，用于 pre-merge 项目）：
+
+- 回退读取当前已批准的 `checkpoint_art.json`、`checkpoint_characters.json`、`checkpoint_reference_assets.json` 和 `checkpoint_storyboard.json`，并 fail-closed 比较显式输入。
+- 可用 `--storyboard-checkpoint` 显式指定 storyboard checkpoint；不指定时读取当前已批准的 `checkpoint_storyboard.json`。
+- 因此，只要项目里存在这些旧 checkpoint，命令就会回退到旧阶段；迁移时应按下面的选择清理或保留，不要假设新流程会忽略它们。
+
+### 共同要点
+
+- 新流程只信任 `--visual-design-checkpoint` 和显式输入；旧的 `checkpoint_*` 文件不会自动升级为 `visual_design`。
+- 在制项目按第 3 节处理：旧版本完成，或从 `drama_script` / `proposal` 重跑并重新批准已有图片。
 
 ## 7. 检查清单
 
@@ -99,4 +133,4 @@ H3 prompt review 的版本从 `1.2` 升到 `1.3`，`REQUIRED_CHECKS` 新增 `sce
 - [ ] 已有图片按“用户提供”输入重新提交并逐张批准。
 - [ ] 重建全部 H3 评审报告，版本必须为 `1.3` 且包含 `scene_view_binding`。
 - [ ] 单图切把同一锚图绑到两个位置键，提示词只点名一个位置角色。
-- [ ] 用 `--visual-design-checkpoint` 或显式路径运行 wardrobe 校验命令。
+- [ ] 用 `--visual-design-checkpoint` 运行 wardrobe 校验；只有 pre-merge 回退才使用 `--characters` / `--reference-assets` / `--checkpoint` / `--characters-checkpoint` 或 `--storyboard-checkpoint`。
