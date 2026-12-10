@@ -3,7 +3,7 @@ phase references. None of the four phase files is an independent stage."""
 
 from pathlib import Path
 
-BASE = Path("skills/pipelines/short-drama")
+BASE = Path(__file__).resolve().parents[2] / "skills" / "pipelines" / "short-drama"
 INTERNAL_PHASES = [
     "characters-director.md",
     "art-director.md",

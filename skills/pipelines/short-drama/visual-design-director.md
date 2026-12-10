@@ -139,8 +139,14 @@ node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs ref
 
 node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs staging --project-root "<project_root>" --reference-assets "<merged_inventory_json>" --staging-json "<staging.json>"
 
-node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs storyboard --project-root "<project_root>" --storyboard "<storyboard.json>" --visual-design-checkpoint "<checkpoint_visual_design.json>"
+node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs storyboard --project-root "<project_root>" --storyboard "<storyboard.json>" --staging "<staging.json>" --script "<script.json>" --scene-map "<scene_map.json>" --art "<art.json>" --reference-assets "<merged_inventory_json>"
 ```
+
+The `storyboard` command above is the mid-stage check: it uses explicit inputs
+because `--visual-design-checkpoint` requires a completed, human-approved
+checkpoint. After the stage's final approval, re-run the same command with
+`--visual-design-checkpoint "<checkpoint_visual_design.json>"` as the final
+consistency re-check bound to the completed checkpoint.
 
 The wardrobe gate runs before **every** image call. It accepts explicit
 `--characters` / `--reference-assets` / `--checkpoint` inputs, or a single

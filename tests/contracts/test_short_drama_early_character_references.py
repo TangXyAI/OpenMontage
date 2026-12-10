@@ -29,6 +29,7 @@ def test_visual_design_stage_keeps_its_human_gate_and_emits_the_design_artifacts
     visual_design = stage(manifest, "visual_design")
     assert _stage_requires_approval("short-drama", "visual_design") is True
     assert set(visual_design["produces"]) == {
+        "visual_design_demand",
         "short_drama_characters", "short_drama_art", "short_drama_reference_assets",
         "short_drama_staging", "short_drama_storyboard", "decision_log",
     }

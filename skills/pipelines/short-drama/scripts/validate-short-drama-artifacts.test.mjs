@@ -295,11 +295,11 @@ test("wardrobe generation requires exact approved plan and approved source image
   await writeFile(path.join(input.projectRoot, planPath), bytes);
   const checkpoint = { status: "in_progress", artifacts: {short_drama_reference_assets:input.referenceAssets}, metadata: { wardrobe_image_batch_approval: { user_approved: true, plan_sha256: hash(bytes) }, review_artifacts: { wardrobe_image_batch_plan: { path: planPath, sha256: hash(bytes) } } } };
   const characterCheckpoint = { stage: "characters", status: "completed", human_approved: true, artifacts: { short_drama_characters: input.characters } };
-  const request = { projectRoot: input.projectRoot, profile, baseline: record.identity_baseline, variant, checkpoint, item, characterCheckpoint };
+  const request = { projectRoot: input.projectRoot, characters: input.characters, profile, baseline: record.identity_baseline, variant, checkpoint, item, characterCheckpoint };
   checkpoint.stage = "reference_assets";
   assert.equal(typeof wardrobe.validateWardrobeGenerationRequest, "function");
   await wardrobe.validateWardrobeGenerationRequest(request);
-  const inputFiles = {characters:input.characters,"reference-assets":input.referenceAssets,request:item};
+  const inputFiles = {characters:input.characters,"reference-assets":input.referenceAssets,"characters-checkpoint":characterCheckpoint,request:item};
   for(const [name,value] of Object.entries(inputFiles)) await writeFile(path.join(input.projectRoot,`artifacts/${name}.json`),JSON.stringify(value));
   await writeFile(path.join(input.projectRoot,"checkpoint_reference_assets.json"),JSON.stringify(checkpoint));
   const args=[validateScript,"wardrobe-generation","--project-root",input.projectRoot,"--checkpoint",path.join(input.projectRoot,"checkpoint_reference_assets.json")];
@@ -330,7 +330,7 @@ test("wardrobe generation requires exact approved plan and approved source image
   await assert.rejects(wardrobe.validateWardrobeGenerationRequest({...request,checkpoint:unpinnedCheckpoint,item:unpinned}),/plan item is invalid/i);
 });
 
-test("wardrobe generation accepts explicit inputs or the visual-design checkpoint without removed stage checkpoints", async (t) => {
+test("wardrobe generation binds explicit inputs to approved character sources and fails closed", async (t) => {
   const input = await wardrobeFixture(t);
   const record = input.referenceAssets.character_references[0];
   const variant = record.outfits[0].variants[0];
@@ -349,22 +349,54 @@ test("wardrobe generation accepts explicit inputs or the visual-design checkpoin
     artifacts: { short_drama_characters: input.characters, short_drama_reference_assets: input.referenceAssets },
     metadata: { wardrobe_image_batch_approval: { user_approved: true, plan_sha256: hash(bytes) }, review_artifacts: { wardrobe_image_batch_plan: { path: planPath, sha256: hash(bytes) } } },
   };
+  const characterCheckpoint = { stage: "characters", status: "completed", human_approved: true, artifacts: { short_drama_characters: input.characters } };
   // The single visual_design stage no longer writes these legacy checkpoints.
   await rm(path.join(input.projectRoot, "checkpoint_characters.json"));
   await rm(path.join(input.projectRoot, "checkpoint_reference_assets.json"));
-  const files = { characters: input.characters, "reference-assets": input.referenceAssets, checkpoint, request: item };
+  const files = { characters: input.characters, "reference-assets": input.referenceAssets, checkpoint, "characters-checkpoint": characterCheckpoint, request: item };
   for (const [name, value] of Object.entries(files)) await writeFile(path.join(input.projectRoot, `artifacts/${name}.json`), JSON.stringify(value));
+  const artifact = name => path.join(input.projectRoot, `artifacts/${name}.json`);
   const explicitArgs = [validateScript, "wardrobe-generation", "--project-root", input.projectRoot];
-  for (const name of ["characters", "reference-assets", "checkpoint", "request"]) explicitArgs.push(`--${name}`, path.join(input.projectRoot, `artifacts/${name}.json`));
+  for (const name of ["characters", "reference-assets", "checkpoint", "characters-checkpoint", "request"]) explicitArgs.push(`--${name}`, artifact(name));
   const explicit = await run(process.execPath, explicitArgs);
   assert.equal(JSON.parse(explicit.stdout).valid, true);
 
+  // The canonical visual-design checkpoint supplies every input.
   const designPath = path.join(input.projectRoot, "checkpoint_visual_design.json");
   await writeFile(designPath, JSON.stringify(checkpoint));
   const designArgs = [validateScript, "wardrobe-generation", "--project-root", input.projectRoot,
-    "--visual-design-checkpoint", designPath, "--request", path.join(input.projectRoot, "artifacts/request.json")];
+    "--visual-design-checkpoint", designPath, "--request", artifact("request")];
   const design = await run(process.execPath, designArgs);
   assert.equal(JSON.parse(design.stdout).valid, true);
+
+  // Fail closed: explicit --characters must match the approved characters checkpoint.
+  const tamperedCharacters = structuredClone(input.characters); tamperedCharacters.characters[0].name = "另一个";
+  const tamperedPath = artifact("characters-tampered");
+  await writeFile(tamperedPath, JSON.stringify(tamperedCharacters));
+  const tamperedArgs = explicitArgs.map(value => value === artifact("characters") ? tamperedPath : value);
+  await assert.rejects(run(process.execPath, tamperedArgs), /differs from the approved character source/i);
+
+  // Fail closed: explicit mode without an approved character source is rejected.
+  const missingSourceArgs = explicitArgs.filter((value, index) => value !== "--characters-checkpoint" && explicitArgs[index - 1] !== "--characters-checkpoint");
+  await assert.rejects(run(process.execPath, missingSourceArgs), /requires an approved character source/i);
+
+  // Fail closed: a non-visual_design checkpoint cannot be passed as the stage source.
+  const wrongStagePath = artifact("checkpoint-wrong-stage");
+  await writeFile(wrongStagePath, JSON.stringify({ ...checkpoint, stage: "reference_assets" }));
+  const wrongStageArgs = [validateScript, "wardrobe-generation", "--project-root", input.projectRoot,
+    "--visual-design-checkpoint", wrongStagePath, "--request", artifact("request")];
+  await assert.rejects(run(process.execPath, wrongStageArgs), /stage must be visual_design/i);
+
+  // Fail closed: the supplied visual-design checkpoint must match the canonical project checkpoint.
+  const tamperedDesignPath = artifact("checkpoint-visual-design-tampered");
+  await writeFile(tamperedDesignPath, JSON.stringify({ ...checkpoint, artifacts: { ...checkpoint.artifacts, short_drama_characters: tamperedCharacters } }));
+  const tamperedDesignArgs = [validateScript, "wardrobe-generation", "--project-root", input.projectRoot,
+    "--visual-design-checkpoint", tamperedDesignPath, "--request", artifact("request")];
+  await assert.rejects(run(process.execPath, tamperedDesignArgs), /differs from the current checkpoint/i);
+
+  // Fail closed: an explicit --characters that differs from the visual-design checkpoint is rejected.
+  const designCharactersArgs = [...designArgs, "--characters", tamperedPath];
+  await assert.rejects(run(process.execPath, designCharactersArgs), /--characters differs from the visual-design checkpoint/i);
 });
 
 test("wardrobe generation refuses a character directory symlink to another character", async (t) => {
@@ -381,9 +413,8 @@ test("wardrobe generation refuses a character directory symlink to another chara
   await mkdir(path.join(input.projectRoot,"artifacts"),{recursive:true});
   await writeFile(path.join(input.projectRoot,"artifacts/wardrobe-plan.json"),plan);
   const checkpoint={stage:"reference_assets",status:"in_progress",artifacts:{short_drama_reference_assets:input.referenceAssets},metadata:{wardrobe_image_batch_approval:{user_approved:true,plan_sha256:hash(plan)},review_artifacts:{wardrobe_image_batch_plan:{path:"artifacts/wardrobe-plan.json",sha256:hash(plan)}}}};
-  await writeFile(path.join(input.projectRoot,"checkpoint_reference_assets.json"),JSON.stringify(checkpoint));
-  await writeFile(path.join(input.projectRoot,"checkpoint_characters.json"),JSON.stringify({stage:"characters",status:"completed",human_approved:true,artifacts:{short_drama_characters:input.characters}}));
-  await assert.rejects(wardrobe.validateWardrobeGenerationRequest({projectRoot:input.projectRoot,profile,baseline:record.identity_baseline,variant,checkpoint,item}),/character directory/i);
+  const characterCheckpoint={stage:"characters",status:"completed",human_approved:true,artifacts:{short_drama_characters:input.characters}};
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest({projectRoot:input.projectRoot,characters:input.characters,profile,baseline:record.identity_baseline,variant,checkpoint,item,characterCheckpoint}),/character directory/i);
 });
 
 test("wardrobe generation cannot use a style different from the approved proposal", async (t) => {
@@ -395,8 +426,8 @@ test("wardrobe generation cannot use a style different from the approved proposa
   await mkdir(path.join(input.projectRoot,"assets/images/characters/C01/v2"),{recursive:true});
   await writeFile(path.join(input.projectRoot,"artifacts/wardrobe-plan.json"),plan);
   const checkpoint={stage:"reference_assets",status:"in_progress",artifacts:{short_drama_reference_assets:input.referenceAssets},metadata:{wardrobe_image_batch_approval:{user_approved:true,plan_sha256:hash(plan)},review_artifacts:{wardrobe_image_batch_plan:{path:"artifacts/wardrobe-plan.json",sha256:hash(plan)}}}};
-  await writeFile(path.join(input.projectRoot,"checkpoint_reference_assets.json"),JSON.stringify(checkpoint));
-  await assert.rejects(wardrobe.validateWardrobeGenerationRequest({projectRoot:input.projectRoot,profile,baseline:record.identity_baseline,variant,checkpoint,item}),/style.*approved/i);
+  const characterCheckpoint={stage:"characters",status:"completed",human_approved:true,artifacts:{short_drama_characters:input.characters}};
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest({projectRoot:input.projectRoot,characters:input.characters,profile,baseline:record.identity_baseline,variant,checkpoint,item,characterCheckpoint}),/style.*approved/i);
 });
 
 test("wardrobe first generation approves plans after each source image exists", async (t) => {
@@ -408,6 +439,7 @@ test("wardrobe first generation approves plans after each source image exists", 
   input.referenceAssets.character_references[0].identity_baseline=baseline;
   input.referenceAssets.character_references[0].outfits[0].variants[0]=variant;
   const root=input.projectRoot;
+  const characterCheckpoint={stage:"characters",status:"completed",human_approved:true,artifacts:{short_drama_characters:input.characters}};
   await mkdir(path.join(root,"artifacts"),{recursive:true});
   await mkdir(path.join(root,"assets/images/characters/C01/v2"),{recursive:true});
   async function approve(stage, reference) {
@@ -416,7 +448,7 @@ test("wardrobe first generation approves plans after each source image exists", 
     await writeFile(path.join(root,"artifacts/wardrobe-plan.json"),bytes);
     const checkpoint={stage:"reference_assets",status:"in_progress",artifacts:{short_drama_reference_assets:input.referenceAssets},metadata:{wardrobe_image_batch_approval:{user_approved:true,plan_sha256:hash(bytes)},review_artifacts:{wardrobe_image_batch_plan:{path:"artifacts/wardrobe-plan.json",sha256:hash(bytes)}}}};
     await writeFile(path.join(root,"checkpoint_reference_assets.json"),JSON.stringify(checkpoint));
-    await wardrobe.validateWardrobeGenerationRequest({projectRoot:root,profile,baseline,variant,checkpoint,item});
+    await wardrobe.validateWardrobeGenerationRequest({projectRoot:root,characters:input.characters,profile,baseline,variant,checkpoint,item,characterCheckpoint});
     await writeFile(path.join(root,item.output_path),stage);
     return item;
   }
@@ -1210,8 +1242,9 @@ async function sharedRequestFixture(t) {
     const bytes=Buffer.from(JSON.stringify({visual_style_sha256:variant.visual_style_sha256,estimated_cost:1,items:[value]}));
     await writeFile(path.join(root,'artifacts/wardrobe-plan.json'),bytes);
     const checkpoint={stage:'reference_assets',status:'in_progress',artifacts:{short_drama_reference_assets:input.referenceAssets},metadata:{wardrobe_image_batch_approval:{user_approved:true,plan_sha256:hash(bytes)},review_artifacts:{wardrobe_image_batch_plan:{path:'artifacts/wardrobe-plan.json',sha256:hash(bytes)}}}};
+    const characterCheckpoint={stage:'characters',status:'completed',human_approved:true,artifacts:{short_drama_characters:input.characters}};
     await writeFile(path.join(root,'checkpoint_reference_assets.json'),JSON.stringify(checkpoint));
-    return {projectRoot:root,profile,baseline,variant,checkpoint,item:value};
+    return {projectRoot:root,characters:input.characters,profile,baseline,variant,checkpoint,item:value,characterCheckpoint};
   }
   return {input,record,baseline,variant,item,approvedRequest};
 }
@@ -1267,7 +1300,8 @@ test('shared wardrobe request CLI accepts identity-level portrait without outfit
   const {outfit_id,variant_id,version,outfit_sha256,variant_sha256,anchor_sha256,...common}=f.item;
   const item={...common,stage:'shared_portrait',role:'portrait_front',inputs:[f.item.inputs[0]]};
   await f.approvedRequest(item);
-  const files={characters:f.input.characters,'reference-assets':f.input.referenceAssets,request:item};
+  const characterCheckpoint={stage:'characters',status:'completed',human_approved:true,artifacts:{short_drama_characters:f.input.characters}};
+  const files={characters:f.input.characters,'reference-assets':f.input.referenceAssets,'characters-checkpoint':characterCheckpoint,request:item};
   for(const [name,value] of Object.entries(files))await writeFile(path.join(f.input.projectRoot,`artifacts/${name}.json`),JSON.stringify(value));
   const args=[validateScript,'wardrobe-generation','--project-root',f.input.projectRoot,'--checkpoint',path.join(f.input.projectRoot,'checkpoint_reference_assets.json')];
   for(const name of Object.keys(files))args.push(`--${name}`,path.join(f.input.projectRoot,`artifacts/${name}.json`));

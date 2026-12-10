@@ -187,6 +187,7 @@ stages:
     optional_artifacts_in:
       - decision_log
     produces:
+      - visual_design_demand
       - short_drama_characters
       - short_drama_art
       - short_drama_reference_assets
