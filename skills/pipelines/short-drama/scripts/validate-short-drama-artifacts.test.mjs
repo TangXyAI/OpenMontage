@@ -1443,6 +1443,20 @@ function shotOutlineFixture({ beatRange = ["B01", "B02"], outlineBeats = ["B01",
   return { shotOutline, script, outline };
 }
 
+test("shot outline can partition script flow even when an episode has no outline beat", () => {
+  const script = { episodes: [{ ep: 2, scenes: [{ sceneId: "S01", flow: [{ action: "a" }, { speaker: "C01", line: "b" }, { action: "c" }] }] }] };
+  const outline = { beats: [], scenes: [{ id: "S01" }], characters: [{ id: "C01" }], props: [] };
+  const segment = (id, flowRange, dialogueRefs) => ({ id, sceneId: "S01", sceneIndex: 0, flowRange, characters: ["C01"], props: [], summary: "戏", approxSeconds: 5, dialogueRefs });
+  const shotOutline = { episodes: [{ ep: 2, segments: [segment("E02-NS01", [0, 1], [1]), segment("E02-NS02", [2, 2], [])] }] };
+  assert.equal(validateShotOutline(shotOutline, { script, outline }).status, "pass");
+  const missing = structuredClone(shotOutline);
+  missing.episodes[0].segments.pop();
+  assert.ok(validateShotOutline(missing, { script, outline }).findings.some(f => f.code === "flow_coverage"));
+  const overlap = structuredClone(shotOutline);
+  overlap.episodes[0].segments[1].flowRange = [1, 2];
+  assert.ok(validateShotOutline(overlap, { script, outline }).findings.some(f => f.code === "flow_overlap"));
+});
+
 test("shot outline covers every beat once and every segment maps to a cut", async () => {
   const shotOutline = { episodes: [{ ep: 1, segments: [
     { id: "E01-NS01", sceneId: "S01", beatRange: ["B01", "B02"], characters: ["C01"], props: [], summary: "a", approxSeconds: 4, dialogueRefs: [] },

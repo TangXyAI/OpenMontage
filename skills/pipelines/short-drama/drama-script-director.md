@@ -8,17 +8,18 @@ Turn the approved outline into a scene-based screenplay with alternating action 
 
 - Inputs: brief and short_drama_outline.
 - Output: short_drama_script, preserving the native script.json structure.
-- Companion output: short_drama_shot_outline — the narrative cut breakdown. It records scenes, outline beat ranges, present characters and props, summaries, approximate durations, and dialogue references only; no camera, lens, or view data. Each episode covers every outline beat exactly once and segments never overlap.
+- Companion output: short_drama_shot_outline — the narrative cut breakdown. New work partitions each script scene's flow using zero-based `sceneIndex` and inclusive `flowRange`; every script flow beat appears exactly once in script order. Outline `Bxx` identifiers denote major story events, not individual script beats. Record their narrative realization in the script review rather than manufacturing IDs. No camera, lens, or view data belongs here.
 
 ## Process
 
 1. Read skills/short-drama/upstream/novel-script/SKILL.md and its script-pass/schema references.
 2. Seed episode and scene structure from the approved outline. Consume the stable Cxx/Sxx/Pxx IDs it allocates and never renumber them; the character and art bibles are built later in `visual_design` from these same IDs.
 3. Write in batches of at most three episodes, preserving the approved adaptation, locations, lighting states and props.
+   Save each in-progress episode as `artifacts/script-work/episode-NN-draft.json`, a JSON object with `source` and exactly one matching episode in `episodes`. The Dashboard previews these files live while `drama_script` is `in_progress`; they are drafts, not approval evidence. Continue to checkpoint the completed canonical screenplay and review normally.
 4. Keep actions and dialogue as separate flow beats. Dialogue must retain its speaker ID and delivery; do not convert the screenplay into narration paragraphs.
 5. The orchestrating language model reviews the finished script for `duration`, `hook-open`, and `action-prose`, using the actual actions, dialogue, dramatic context and requested duration. Record `semantic_review` with `method: "llm"`, the actual `model` identifier, `source` from `semanticSource(script)` in `skills/short-drama/upstream/semantic-review.mjs`, and `checks` mapping each id to `{ok: boolean, detail: "<specific evidence>"}`. Do not infer action duration, causality, or dialogue semantics from fixed seconds, keywords, or regex. Re-review after any script change; unavailable or stale results remain pending.
-6. Use the vendored script validator to check the model verdicts, line length, hook location, speaker IDs and upstream references. Save structured checks for the Dashboard; do not embed HTML.
-7. Derive short_drama_shot_outline from the approved script as its companion artifact: one segment per narrative cut, with `id` (`E01-NS01`), `sceneId`, `beatRange` over the outline's `Bxx` beats, `characters`, `props`, `summary`, `approxSeconds`, and `dialogueRefs` (indices into that scene's `flow`). Do not add camera, lens, shot size, or view fields.
+6. Run `node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs script-stage --project-root "<project_root>" --script "<script.json>"`. This checks the current approved adaptation checkpoint and combines the vendored structure/semantic checks with outline character, scene and prop checks; missing semantic reviews remain pending. Save its structured checks for the Dashboard; do not embed HTML or report the later art check here.
+7. Derive short_drama_shot_outline from the script as its companion artifact: one segment per narrative cut, with `id` (`E01-NS01`), `sceneId`, zero-based `sceneIndex`, inclusive `flowRange` into that exact scene, `characters`, `props`, `summary`, `approxSeconds`, and `dialogueRefs` (indices into the same scene's `flow`). Preserve legacy `beatRange` only when resuming existing artifacts. Do not add camera, lens, shot size, or view fields.
 8. Save short_drama_script and short_drama_shot_outline and request approval.
 
 ## Boundaries
@@ -29,4 +30,4 @@ Turn the approved outline into a scene-based screenplay with alternating action 
 
 ## Review
 
-Check every episode against the brief's target duration, verify source and ID references, and confirm the upstream screenplay quality gates pass before approval. Confirm the shot outline covers every outline beat in each episode exactly once, with no overlapping beat ranges and no orphan dialogue references.
+Check every episode against the brief's target duration, verify source and ID references, and confirm the upstream screenplay quality gates pass before approval. Confirm the shot outline covers every script flow beat exactly once, in order, with no orphan dialogue references; independently review the realization of each applicable outline event.

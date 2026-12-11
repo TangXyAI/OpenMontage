@@ -107,8 +107,13 @@ def test_visual_design_completion_requires_all_five_design_artifacts(tmp_path):
         write_checkpoint(tmp_path,"wardrobe","visual_design","awaiting_human",
                          {key:value for key,value in artifacts.items() if key!="short_drama_staging"},
                          pipeline_type="short-drama")
+    import hashlib, json
+    from lib.checkpoint import _script_art_report
+    report=tmp_path/'wardrobe'/'artifacts'/'visual-design-checks.json'
+    report.write_text(json.dumps(_script_art_report(script,artifacts['short_drama_art'])))
+    metadata={'review_artifacts':{'quality_checks':{'path':'artifacts/visual-design-checks.json','sha256':hashlib.sha256(report.read_bytes()).hexdigest()}}}
     path=write_checkpoint(tmp_path,"wardrobe","visual_design","completed",artifacts,
-                          pipeline_type="short-drama",human_approved=True)
+                          pipeline_type="short-drama",human_approved=True,metadata=metadata)
     assert path.exists()
 
 

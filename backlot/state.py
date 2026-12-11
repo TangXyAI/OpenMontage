@@ -192,6 +192,30 @@ def _collect_history(project_dir: Path) -> dict[str, list[dict]]:
     return out
 
 
+def _screenplay_drafts(project_dir: Path) -> dict | None:
+    """Read explicit per-episode drafts for preview, never as approval evidence."""
+    directory = project_dir / "artifacts" / "script-work"
+    episodes = []
+    source = None
+    for path in sorted(directory.glob("episode-*-draft.json")):
+        match = re.fullmatch(r"episode-(\d{2})-draft\.json", path.name)
+        if not match:
+            continue
+        try:
+            path.resolve().relative_to(project_dir.resolve())
+        except ValueError:
+            continue
+        data = _read_json(path)
+        rows = data.get("episodes") if isinstance(data, dict) else None
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict) or rows[0].get("ep") != int(match.group(1)):
+            continue
+        source = source or data.get("source")
+        episodes.append(rows[0])
+    if not episodes:
+        return None
+    return {"source": source or project_dir.name, "episodes": episodes, "metadata": {"status": "draft"}}
+
+
 def _build_stage_rail(
     pipeline_meta: dict,
     checkpoints: dict[str, dict],
@@ -237,6 +261,11 @@ def _build_stage_rail(
                 + ([{"status": cp.get("status"), "timestamp": cp.get("timestamp")}] if cp else [])
             ),
         }
+        if pipeline_meta.get('pipeline_type') == 'short-drama' and name == 'drama_script' and status == 'in_progress':
+            draft = _screenplay_drafts(project_dir)
+            if draft:
+                entry['artifacts']['short_drama_script'] = draft
+                entry['draft_preview'] = True
         if pipeline_meta.get('pipeline_type') == 'short-drama' and cp:
             if name == 'idea':
                 entry['source_files'] = _story_sources(project_dir, entry['artifacts'].get('brief', {}))
@@ -251,6 +280,12 @@ def _build_stage_rail(
                 if resolved is None:
                     entry['unavailable_review_artifacts'].append(key)
                 else:
+                    if name == 'drama_script' and key == 'quality_checks' and isinstance(resolved.get('checks'), list):
+                        resolved = {**resolved, 'checks': [check for check in resolved['checks'] if not isinstance(check, dict) or check.get('id') != 'refs-scenes']}
+                    if name == 'visual_design' and key == 'quality_checks':
+                        resolved = {k: v for k, v in resolved.items() if k != 'bindings'}
+                        if isinstance(resolved.get('script_art'), dict):
+                            resolved['script_art'] = {k: v for k, v in resolved['script_art'].items() if k != 'bindings'}
                     entry['review_artifacts'][key] = resolved
         # Gate audit: a gated stage that completed without ever passing
         # through awaiting_human (current or archived) was gate-skipped.

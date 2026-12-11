@@ -50,6 +50,7 @@ function StageNotices({s,stage,awaiting,error,replay,setReplay,setSelected}:Pick
     {awaiting && (stage?.name!==awaiting.name||replay)&&<div className="studio-alert"><span className="studio-alert-dot"/><div><b>{stageInfo(awaiting.name).title}等待审阅</b><p>你可以随时返回待审阅的阶段。</p></div><Button variant="outline" onClick={()=>{setReplay(null);setSelected(awaiting.name);}}>返回待审阅阶段</Button></div>}
     {!s.has_pipeline_state&&<div className="studio-alert">此项目没有检查点，展示磁盘上发现的媒体。</div>}
     {replay&&<div className="studio-alert">回放中未验证的历史内容不会显示。</div>}
+    {!replay&&stage?.draft_preview&&<div className="studio-alert" role="status">当前显示实时分集草稿，内容尚未完成或审核；正式审批以阶段检查点为准。</div>}
     {stage?.gate_skipped&&<div className="studio-alert" role="alert">该阶段已跳过审阅关卡，请检查制作记录。</div>}
     {!!stage?.unavailable_review_artifacts?.length&&<div className="studio-alert" role="alert">部分审阅资料不可用或与检查点绑定版本不一致：{stage.unavailable_review_artifacts.join('、')}。</div>}
     {stage?.name==='assets'&&stage?.status==='awaiting_human'&&!stage?.review_artifacts?.shot_batch_plan&&<div className="studio-alert">当前检查点未提供可核实的镜头批次计划。</div>}

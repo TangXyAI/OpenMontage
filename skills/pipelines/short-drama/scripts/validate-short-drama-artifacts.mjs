@@ -10,6 +10,7 @@ import { semanticVerdict } from "../../../short-drama/upstream/semantic-review.m
 import { SHARED_WARDROBE_LAYOUT, resolveSharedWardrobeViews, validateLineageGraph, checkProposedEditDepth } from "./shared-wardrobe.mjs";
 import { validateStoryboardH3Stability, validateStoryboardSceneViews } from "./storyboard-h3-stability.mjs";
 import { approvedViewRegistry } from "./storyboard-view-contract.mjs";
+import { validateScriptStage, validateScriptArt } from "./stage-script-validation.mjs";
 
 export { validateStoryboardSceneViews } from "./storyboard-h3-stability.mjs";
 
@@ -1198,6 +1199,11 @@ export function validateShotOutline(shotOutline, { script, outline, storyboard }
     seenEpisodes.add(ep);
     const expected = beatsByEpisode.get(ep) || new Set();
     const covered = new Set();
+    const flowMode = (episode.segments || []).some(segment => segment.flowRange !== undefined);
+    const scriptEpisode = (script?.episodes || []).find(row => row.ep === ep);
+    const flowCovered = new Map();
+    let lastSceneIndex = -1;
+    let lastFlowEnd = -1;
     let previousEnd = -1;
     for (const segment of Array.isArray(episode?.segments) ? episode.segments : []) {
       const where = `${label} segment ${segment?.id ?? "?"}`;
@@ -1207,9 +1213,27 @@ export function validateShotOutline(shotOutline, { script, outline, storyboard }
       for (const id of segment?.characters || []) if (!characterIds.has(id)) report("character_missing", `${where} references unknown character ${id}.`);
       for (const id of segment?.props || []) if (!propIds.has(id)) report("prop_missing", `${where} references unknown prop ${id}.`);
       if (!(Number.isFinite(segment?.approxSeconds) && segment.approxSeconds > 0)) report("approx_seconds", `${where} requires a positive approxSeconds.`);
-      const scene = (script?.episodes || []).find((row) => row.ep === ep)?.scenes?.find((row) => row.sceneId === segment?.sceneId);
+      const scene = flowMode ? scriptEpisode?.scenes?.[segment.sceneIndex] : scriptEpisode?.scenes?.find((row) => row.sceneId === segment?.sceneId);
       for (const ref of segment?.dialogueRefs || []) {
         if (scene && (!Number.isInteger(ref) || ref < 0 || ref >= (scene.flow || []).length)) report("dialogue_ref", `${where} dialogueRef ${ref} is outside the scene flow.`);
+      }
+      if (flowMode) {
+        const [start, end] = segment.flowRange || [];
+        if (!Number.isInteger(segment.sceneIndex) || !scene || scene.sceneId !== segment.sceneId || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end >= scene.flow.length) {
+          report("flow_range", `${where} has an invalid script scene or flow range.`);
+          continue;
+        }
+        if (segment.sceneIndex < lastSceneIndex || (segment.sceneIndex === lastSceneIndex && start <= lastFlowEnd)) report("flow_order", `${where} is out of script order.`);
+        lastSceneIndex = segment.sceneIndex;
+        lastFlowEnd = end;
+        const used = flowCovered.get(segment.sceneIndex) || new Set();
+        for (let i = start; i <= end; i++) {
+          if (used.has(i)) report("flow_overlap", `${where} repeats flow beat ${i}.`);
+          used.add(i);
+        }
+        flowCovered.set(segment.sceneIndex, used);
+        for (const ref of segment.dialogueRefs || []) if (ref < start || ref > end || !scene.flow[ref]?.line) report("dialogue_ref", `${where} dialogueRef ${ref} is not dialogue in the segment.`);
+        continue;
       }
       const range = segment?.beatRange;
       const start = beatNumber(range?.[0]);
@@ -1231,9 +1255,14 @@ export function validateShotOutline(shotOutline, { script, outline, storyboard }
         else covered.add(beatId);
       }
     }
-    for (const beatId of expected) if (!covered.has(beatId)) report("beat_coverage", `${label} does not cover beat ${beatId}.`);
+    if (flowMode) {
+      for (const [index, scene] of (scriptEpisode?.scenes || []).entries()) for (let i = 0; i < scene.flow.length; i++) if (!flowCovered.get(index)?.has(i)) report("flow_coverage", `${label} scene ${index} omits flow beat ${i}.`);
+    } else for (const beatId of expected) if (!covered.has(beatId)) report("beat_coverage", `${label} does not cover beat ${beatId}.`);
   }
   for (const ep of beatsByEpisode.keys()) if (!seenEpisodes.has(ep)) report("beat_coverage", `Episode ${ep} is missing from the shot outline.`);
+  if (episodes.some(row => (row.segments || []).some(segment => segment.flowRange !== undefined))) {
+    for (const episode of script?.episodes || []) if (!seenEpisodes.has(episode.ep)) report("flow_coverage", `Episode ${episode.ep} is missing from the shot outline.`);
+  }
   if (storyboard) {
     const referenced = new Set();
     for (const episode of storyboard?.episodes || []) {
@@ -1267,6 +1296,21 @@ function requireOption(options, name) {
 async function main(argv) {
   const { command, options } = parseArgs(argv);
   const projectRoot = requireOption(options, "project-root");
+  if (command === "script-stage" || command === "script-art") {
+    const script = await readJson(requireOption(options, "script"));
+    let report;
+    if (command === "script-stage") {
+      const {artifact: outline} = await currentApprovedArtifact(projectRoot, "adaptation", "short_drama_outline");
+      report = validateScriptStage(script, outline);
+    } else {
+      const {artifact: approvedScript} = await currentApprovedArtifact(projectRoot, "drama_script", "short_drama_script");
+      assert(canonicalJson(script) === canonicalJson(approvedScript), "Script differs from the approved screenplay.");
+      report = validateScriptArt(script, await readJson(requireOption(options, "art")));
+    }
+    process.stdout.write(JSON.stringify(report) + "\n");
+    if (report.status !== "pass") process.exitCode = 2;
+    return;
+  }
   if (command === "wardrobe-generation") {
     const item = await readJson(requireOption(options, "request"));
     const designPath = options["visual-design-checkpoint"];

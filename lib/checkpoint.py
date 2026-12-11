@@ -7,6 +7,8 @@ checkpoints to resume pipelines and to present state at human checkpoints.
 from __future__ import annotations
 
 import json
+import hashlib
+import subprocess
 from functools import lru_cache
 from datetime import datetime, timezone
 from pathlib import Path
@@ -110,6 +112,36 @@ HISTORY_DIRNAME = "history"
 
 class CheckpointValidationError(ValueError):
     """Raised when a checkpoint or its canonical artifacts are invalid."""
+
+
+def _script_art_report(script: dict, art: dict) -> dict:
+    module = (Path(__file__).resolve().parent.parent / 'skills/pipelines/short-drama/scripts/stage-script-validation.mjs').as_uri()
+    code = f"import {{validateScriptArt}} from {json.dumps(module)}; let s=''; for await (const c of process.stdin) s+=c; const x=JSON.parse(s); console.log(JSON.stringify(validateScriptArt(x.script,x.art)));"
+    try:
+        completed = subprocess.run(['node', '--input-type=module', '-e', code], input=json.dumps({'script':script,'art':art}, ensure_ascii=False), text=True, capture_output=True, check=True, timeout=30)
+        return json.loads(completed.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise CheckpointValidationError('视觉设计剧本美术对账无法执行') from exc
+
+
+def _enforce_visual_design_script_art(project_dir: Path, art: dict, metadata: dict) -> None:
+    try:
+        cp = json.loads((project_dir / 'checkpoint_drama_script.json').read_text(encoding='utf-8'))
+        if cp.get('stage') != 'drama_script' or cp.get('status') != 'completed' or cp.get('human_approved') is not True:
+            raise ValueError('剧本尚未批准')
+        script = cp['artifacts']['short_drama_script']
+        ref = metadata['review_artifacts']['quality_checks']
+        report_path = (project_dir / ref['path']).resolve()
+        report_path.relative_to(project_dir.resolve())
+        raw = report_path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != ref['sha256']:
+            raise ValueError('检查结果摘要不一致')
+        report = json.loads(raw)
+        actual = _script_art_report(script, art)
+        if not isinstance(report, dict) or actual.get('status') != 'pass' or report.get('script_art', report) != actual:
+            raise ValueError('对账未通过或结果与当前输入不一致')
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        raise CheckpointValidationError(f'视觉设计剧本美术对账未通过：{exc}') from exc
 
 
 def _validate_style_playbook(style_playbook: str | None) -> None:
@@ -590,6 +622,9 @@ def write_checkpoint(
                     plan_or_top["decision_log_ref"] = log_ref
 
     validate_checkpoint(checkpoint)
+
+    if pipeline_type == 'short-drama' and stage == 'visual_design' and status in {'awaiting_human', 'completed'}:
+        _enforce_visual_design_script_art(pipeline_dir / project_id, artifacts['short_drama_art'], metadata or {})
 
     # Reject invalid stage/artifact payloads before persisting their decisions.
     if "decision_log" in artifacts and isinstance(artifacts["decision_log"], dict):

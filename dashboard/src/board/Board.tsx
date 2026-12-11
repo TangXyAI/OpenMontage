@@ -31,7 +31,7 @@ function Artifact({name,value,project,images,projectTitle}:{name:string;value:Re
 }
 export function Board() {
   const {projectId=''}=useParams(); const qc=useQueryClient(); const key=['board',projectId];
-  const {data,error,isLoading}=useQuery({queryKey:key,queryFn:()=>getJSON<RecordData>(`/api/project/${encodeURIComponent(projectId)}/state`)});
+  const {data,error,isLoading}=useQuery({queryKey:key,queryFn:()=>getJSON<RecordData>(`/api/project/${encodeURIComponent(projectId)}/state`),refetchInterval:new URLSearchParams(location.search).has('static')?false:5000});
   const [selected,setSelected]=useState(''); const [replay,setReplay]=useState<{t:number;playing:boolean}|null>(null); const [renderIndex,setRenderIndex]=useState(0); const [previews,setPreviews]=useState<Record<string,string>>({});
   useEffect(()=>subscribe(`/api/project/${encodeURIComponent(projectId)}/events`,()=>void qc.invalidateQueries({queryKey:['board',projectId]})),[qc,projectId]);
   const state=data ? normalize(data) : null; const bounds=state ? replayBounds(state) : null;

@@ -20,8 +20,11 @@
             "minItems": 1,
             "items": {
               "type": "object",
-              "required": ["id", "sceneId", "beatRange", "characters", "props", "summary", "approxSeconds", "dialogueRefs"],
+              "required": ["id", "sceneId", "characters", "props", "summary", "approxSeconds", "dialogueRefs"],
+              "oneOf": [{"required": ["beatRange"]}, {"required": ["sceneIndex", "flowRange"]}],
               "properties": {
+                "sceneIndex": {"type": "integer", "minimum": 0},
+                "flowRange": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 0}},
                 "id": { "type": "string", "pattern": "^E[0-9]{2}-NS[0-9]{2}$" },
                 "sceneId": { "type": "string", "pattern": "^S[0-9]{2}$" },
                 "beatRange": {

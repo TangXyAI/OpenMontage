@@ -53,6 +53,24 @@ SCRIPT = {
 
 
 class TestBoardState:
+    def test_live_screenplay_drafts_refresh_without_overriding_approved_snapshot(self, projects_root):
+        project = _make_project(projects_root, "drafts")
+        _write(project / "project.json", {"pipeline_type": "short-drama", "title": "剧"})
+        checkpoint = project / "checkpoint_drama_script.json"
+        snapshot = {"source": "剧", "episodes": [{"ep": 1, "scenes": []}]}
+        _write(checkpoint, {"status": "in_progress", "artifacts": {"short_drama_script": snapshot}})
+        draft = project / "artifacts" / "script-work" / "episode-01-draft.json"
+        _write(draft, {"source": "剧", "episodes": [{"ep": 1, "scenes": [{"sceneId": "S01"}]}]})
+        def stage():
+            return next(s for s in load_board_state(project)["stages"] if s["name"] == "drama_script")
+        assert stage()["draft_preview"] is True
+        assert stage()["artifacts"]["short_drama_script"]["episodes"][0]["scenes"][0]["sceneId"] == "S01"
+        _write(draft, {"source": "剧", "episodes": [{"ep": 1, "scenes": [{"sceneId": "S02"}]}]})
+        assert stage()["artifacts"]["short_drama_script"]["episodes"][0]["scenes"][0]["sceneId"] == "S02"
+        _write(checkpoint, {"status": "completed", "artifacts": {"short_drama_script": snapshot}, "human_approved": True})
+        assert stage()["artifacts"]["short_drama_script"] == snapshot
+        assert not stage().get("draft_preview")
+
     def test_canonical_reference_inventory_wins_over_partial_checkpoint_snapshots(self, projects_root):
         project = _make_project(projects_root, "drama")
         _write(project / "project.json", {"pipeline_type": "short-drama"})

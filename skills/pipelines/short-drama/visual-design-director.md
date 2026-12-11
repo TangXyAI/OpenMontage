@@ -102,6 +102,7 @@ or an approved image changes. The order is a dependency order, not a gate.
    `locationViewId` exists; blocking and inventory match the approved anchors;
    the `visual_design_demand.json` list has no unresolved gaps; and every
    asset referenced by the final storyboard is approved.
+   Run `node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs script-art --project-root "<project_root>" --script "<approved_script.json>" --art "<art.json>"`. Save its complete JSON output as `script_art` inside `artifacts/reviews/visual_design-checks.json` (or as the whole file), then bind that file's project-relative path and byte SHA-256 as `metadata.review_artifacts.quality_checks`. The checkpoint writer recomputes the report against the current approved script and submitted art; missing, failed, or stale evidence blocks `awaiting_human` and `completed`. Resolve missing scene/prop or lighting references before closing the gate.
 
 ## Outfit binding is two-stage
 
