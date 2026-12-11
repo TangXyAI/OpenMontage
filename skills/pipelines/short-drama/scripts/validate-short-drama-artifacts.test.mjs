@@ -654,7 +654,7 @@ test("wardrobe-shot CLI resolves visual-design artifacts without removed stage c
   for(const [name,value] of Object.entries(files)) await writeFile(path.join(input.projectRoot,`artifacts/${name}.json`),JSON.stringify(value));
   const explicitArgs=[validateScript,"wardrobe-shot","--project-root",input.projectRoot,"--shot-id","E01-01-C01"];
   for(const name of Object.keys(files)) explicitArgs.push(`--${name}`,path.join(input.projectRoot,`artifacts/${name}.json`));
-  await assert.rejects(run(process.execPath,explicitArgs),/art checkpoint/i);
+  await assert.rejects(run(process.execPath,explicitArgs),/checkpoint.*(missing|differs)/i);
   const args=[validateScript,"wardrobe-shot","--project-root",input.projectRoot,"--visual-design-checkpoint",designPath,"--shot-id","E01-01-C01"];
   for(const name of Object.keys(files)) args.push(`--${name}`,path.join(input.projectRoot,`artifacts/${name}.json`));
   const {stdout}=await run(process.execPath,args);
