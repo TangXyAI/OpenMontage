@@ -1,3 +1,4 @@
+import type { RefObject } from 'react';
 import { mediaURL } from '../lib/api';
 import {
   inventoryLabel,
@@ -23,6 +24,7 @@ interface AssetInspectorProps {
   onSelectAsset: (asset: SelectedAsset) => void;
   onOpenReport: (kind: VisualDesignReportKind, trigger: HTMLElement) => void;
   availableReports: ReadonlySet<VisualDesignReportKind>;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
 }
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
@@ -155,7 +157,7 @@ function SceneDetail({ scene, onSelectAsset }: {
 }
 
 export function AssetInspector({
-  asset, shot, shots, views, characters, scenes, projectId, onBack, onSelectShot, onSelectAsset, onOpenReport, availableReports,
+  asset, shot, shots, views, characters, scenes, projectId, onBack, onSelectShot, onSelectAsset, onOpenReport, availableReports, headingRef,
 }: AssetInspectorProps) {
   const kindLabel = ASSET_KIND_LABELS[asset.kind];
   const view = asset.kind === 'view' || asset.kind === 'anchor'
@@ -182,7 +184,7 @@ export function AssetInspector({
       </nav>
       <header className="vd-asset-head">
         <span className="vd-caption">{asset.kind === 'anchor' ? 'ANCHOR' : 'ASSET'}</span>
-        <h2>{title}</h2>
+        <h2 ref={headingRef} tabIndex={-1}>{title}</h2>
         {subtitle ? <p>{subtitle}</p> : null}
       </header>
       {view ? <ViewDetail view={view} projectId={projectId} kindLabel={kindLabel}/> : null}

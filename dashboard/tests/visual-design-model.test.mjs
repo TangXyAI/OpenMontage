@@ -45,6 +45,17 @@ test("counts 34 shots / 10 segments and one unbound shot", () => {
   assert.equal(model.shots[0].gaps.some(g => g.code === "unbound_view"), true);
 });
 
+test("derived views inherit the scene anchor inventory", () => {
+  const model = buildVisualDesignModel(fixture());
+  assert.equal(model.legacy, false);
+  assert.equal(model.coverage.views, 2);
+  const derived = model.views.find(v => v.id === "S01-V2");
+  assert.deepEqual(derived.visibleInventory, [{ name: "门", count: 1 }]);
+  assert.deepEqual(derived.anchorInventory, [{ name: "门", count: 1 }]);
+  const shot = model.shots.find(s => s.viewId === "S01-V2");
+  assert.deepEqual(shot.view.anchorInventory, [{ name: "门", count: 1 }]);
+});
+
 test("merges reference assets and storyboard views by view_id", () => {
   const data = fixture();
   // Reference assets own status/path; storyboard owns role/facing/elements.
@@ -67,6 +78,7 @@ test("legacy storyboard without view fields is not marked unbound", () => {
     seg.cuts.forEach(cut => { delete cut.locationViewId; delete cut.outfit_context; });
   });
   const model = buildVisualDesignModel(data);
+  assert.equal(model.legacy, true);
   assert.equal(model.coverage.unbound, 0);
   assert.equal(model.shots.every(s => s.gaps.every(g => g.code !== "unbound_view")), true);
 });

@@ -34,7 +34,10 @@ function visualDesignState() {
   const outline = { characters: [{ id: 'C01', name: '沈知微' }], scenes: [{ id: 'S01', name: '渡船' }] };
   return { project_id: 'fixture', title: '视觉设计演示', pipeline: { pipeline_type: 'short-drama' }, has_pipeline_state: true,
     stages: [{ name: 'visual_design', status: 'awaiting_human', produces: Object.keys(artifacts), artifacts, report_path: '' }],
-    artifacts: { ...artifacts, short_drama_shot_outline: shotOutline, short_drama_script: script, short_drama_outline: outline }, storyboard: null, media: { renders: [], snapshots: [], music: [] }, events: [], character_images: {} };
+    artifacts: {
+      ...artifacts, short_drama_shot_outline: shotOutline, short_drama_script: script, short_drama_outline: outline,
+      proposal_packet: { metadata: { character_reference_strategy: 'text_only' } },
+    }, storyboard: null, media: { renders: [], snapshots: [], music: [] }, events: [], character_images: {} };
 }
 
 async function open(page: Page, state = visualDesignState()) {
@@ -46,7 +49,13 @@ async function open(page: Page, state = visualDesignState()) {
 test('visual_design page shows coverage and shot canvas, not stacked reports', async ({ page }) => {
   await open(page);
   await expect(page.getByRole('button', { name: '筛选：未绑定机位' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '筛选：未批准人物包' })).toBeVisible();
+  await expect(page.locator('.vd-coverage-summary')).toContainText('2 视图');
   await expect(page.locator('.vd-shot-card')).toHaveCount(3);
+  await expect(page.locator('.vd-shot-card').first().getByText('沈知微')).toBeVisible();
+  const segmentHead = page.locator('.vd-segment-head').first();
+  await expect(segmentHead.locator('.vd-caption').first()).toHaveText('SEQUENCE');
+  await expect(segmentHead.locator('.vd-segment-motion summary')).toContainText('雾在动');
   await expect(page.locator('.drama-report')).toHaveCount(0);
   await page.locator('.vd-shot-card').nth(1).click();
   await expect(page.locator('.vd-shot-card').nth(1)).toHaveAttribute('aria-current', 'true');
@@ -144,13 +153,26 @@ test('drawer closes with its close button and returns focus', async ({ page }) =
   await expect(trigger).toBeFocused();
 });
 
-test('full report buttons disable when the checkpoint artifact is missing', async ({ page }) => {
+test('full report buttons disable when neither checkpoint nor project artifact is present', async ({ page }) => {
   const state: any = visualDesignState();
   delete state.stages[0].artifacts.short_drama_staging;
+  delete state.artifacts.short_drama_staging;
   await open(page, state);
   await page.locator('.vd-shot-card').nth(1).click();
   await expect(page.getByRole('button', { name: '打开完整场面调度' })).toBeDisabled();
   await expect(page.getByRole('button', { name: '打开完整分镜报告' })).toBeEnabled();
+});
+
+test('full report artifacts fall back to the project artifacts', async ({ page }) => {
+  const state: any = visualDesignState();
+  delete state.stages[0].artifacts.short_drama_staging;
+  await open(page, state);
+  await page.locator('.vd-shot-card').nth(1).click();
+  const trigger = page.getByRole('button', { name: '打开完整场面调度' });
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  await expect(page.getByRole('dialog').getByText('STAGING')).toBeVisible();
+  await page.keyboard.press('Escape');
 });
 
 test('every full report entry opens its artifact and returns focus to the trigger', async ({ page }) => {
@@ -212,7 +234,17 @@ test('375px has no horizontal overflow and the inspector is reachable', async ({
   await page.locator('.vd-shot-card').nth(1).click();
   await expect(page.locator('.vd-inspector')).toBeVisible();
   await expect(page.locator('.vd-inspector')).toBeInViewport();
+  await expect(page.locator('.vd-inspector-head h2')).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('1000px uses a two-column shot grid', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await open(page);
+  const columns = await page.locator('.vd-shot-grid').first().evaluate(
+    element => getComputedStyle(element).gridTemplateColumns.split(' ').length,
+  );
+  expect(columns).toBe(2);
 });
 
 test('filters shots by unapproved view and keeps the selection valid', async ({ page }) => {
@@ -256,6 +288,7 @@ test('character and scene asset modes render from the model', async ({ page }) =
   await inspector.getByRole('button', { name: '人物 沈知微' }).click();
   await expect(inspector.locator('.vd-asset-mode')).toContainText('主角');
   await expect(inspector.locator('.vd-asset-mode')).toContainText('outfit 包');
+  await expect(inspector.locator('.vd-asset-mode')).toContainText('纯文本');
   await expect(inspector.getByRole('button', { name: '打开完整角色档案' })).toBeVisible();
   await expect(inspector.locator('.vd-asset-mode').getByText('被 3 个镜头使用')).toBeVisible();
   await inspector.getByRole('button', { name: '返回镜头' }).click();
@@ -268,4 +301,118 @@ test('character and scene asset modes render from the model', async ({ page }) =
   await expect(inspector.locator('.vd-asset-kind')).toHaveText('锚图');
   await expect(inspector.locator('.vd-asset-thumb')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('shot cards mark unapproved and missing views separately from unbound', async ({ page }) => {
+  const state: any = visualDesignState();
+  state.stages[0].artifacts.short_drama_reference_assets.scene_images[1].status = 'pending';
+  state.stages[0].artifacts.short_drama_reference_assets.scene_images[1].approved = false;
+  state.stages[0].artifacts.short_drama_storyboard.episodes[0].segments[1].cuts[0].locationViewId = 'S01-V9';
+  await open(page, state);
+  const cards = page.locator('.vd-shot-card');
+  await expect(cards.nth(0)).toHaveAttribute('data-gap', 'unbound');
+  await expect(cards.nth(1)).toHaveAttribute('data-gap', 'unapproved');
+  await expect(cards.nth(1).getByText('视图未批准')).toBeVisible();
+  await expect(cards.nth(2)).toHaveAttribute('data-gap', 'unapproved');
+  await expect(cards.nth(2).getByText('无视图资产')).toBeVisible();
+});
+
+test('coverage filters shots by unapproved character packs', async ({ page }) => {
+  const state: any = visualDesignState();
+  state.stages[0].artifacts.short_drama_characters.characters.push({ id: 'C02', name: '老周' });
+  state.stages[0].artifacts.short_drama_storyboard.episodes[0].segments[0].cuts[1].characters = ['C01', 'C02'];
+  state.stages[0].artifacts.short_drama_reference_assets.character_references = [
+    { character_id: 'C01', status: 'approved', approved: true },
+  ];
+  state.artifacts.proposal_packet = { metadata: { character_reference_strategy: 'identity_refmod' } };
+  await open(page, state);
+  const button = page.getByRole('button', { name: '筛选：未批准人物包' });
+  await expect(button).toContainText('1');
+  await button.click();
+  await expect(page.locator('.vd-shot-card')).toHaveCount(1);
+  await expect(page.locator('.vd-shot-card')).toContainText('镜头 02');
+  await expect(page.locator('.vd-filter-note')).toContainText('未批准人物包');
+});
+
+test('coverage strip surfaces an unknown character strategy diagnostic', async ({ page }) => {
+  const state: any = visualDesignState();
+  state.artifacts.proposal_packet = { metadata: { character_reference_strategy: 'mystery' } };
+  await open(page, state);
+  await expect(page.locator('.vd-diagnostic')).toContainText('未识别人物参考策略：mystery');
+});
+
+test('keyboard selection moves focus into the inspector', async ({ page }) => {
+  await open(page);
+  const card = page.locator('.vd-shot-card').nth(1);
+  await card.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.vd-inspector-head h2')).toBeFocused();
+  await expect(page.locator('.vd-sr-only')).toContainText('已选择镜头 02');
+  await page.locator('.vd-inspector').getByRole('button', { name: '人物 沈知微' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.vd-asset-head h2')).toBeFocused();
+  await page.getByRole('button', { name: '返回镜头' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.vd-inspector-head h2')).toBeFocused();
+});
+
+test('episode switches and used-by links keep the selection consistent', async ({ page }) => {
+  const state: any = visualDesignState();
+  const storyboard = state.stages[0].artifacts.short_drama_storyboard;
+  storyboard.episodes.push({ ep: 2, segments: [{ id: 'E02-01', sceneIndex: 1, narrativeSegmentId: 'E02-NS01', ambientMotion: '雨', cuts: [
+    { seconds: 3, size: 'medium', camera: 'Static Shot', characters: ['C01'], locationViewId: 'S01-V1', frame: 'f4', shot: 's4' },
+  ] }] });
+  state.artifacts.short_drama_shot_outline.episodes.push({ ep: 2, segments: [{ id: 'E02-NS01', summary: '第二集', approxSeconds: 3 }] });
+  await open(page, state);
+  const episodeTwo = page.getByRole('button', { name: '第 2 集' });
+  await episodeTwo.click();
+  await expect(episodeTwo).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.vd-inspector-head h2')).toHaveText('镜头 01');
+  await page.getByRole('button', { name: '查看视图资产' }).click();
+  await expect(page.locator('.vd-asset-mode')).toBeVisible();
+  await page.getByRole('button', { name: '第 1 集' }).click();
+  await expect(page.locator('.vd-asset-mode')).toHaveCount(0);
+  await expect(page.locator('.vd-inspector-head h2')).toHaveText('镜头 01');
+  await episodeTwo.click();
+  await page.getByRole('button', { name: '查看视图资产' }).click();
+  await expect(page.locator('.vd-asset-mode').getByText('被 2 个镜头使用')).toBeVisible();
+  // The first-episode shot is identified by its frame; segment-local shot
+  // numbers repeat across episodes.
+  await page.locator('.vd-asset-mode .vd-used-by-shot').filter({ hasText: 'f3' }).click();
+  await expect(page.getByRole('button', { name: '第 1 集' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.vd-shot-card[aria-current="true"]')).toContainText('f3');
+  await expect(page.locator('.vd-inspector-head h2')).toHaveText('镜头 01');
+  await expect(page.locator('.vd-asset-mode')).toHaveCount(0);
+});
+
+test('absent visual design artifacts render empty states without errors', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('pageerror', error => errors.push(error.message));
+  const state: any = visualDesignState();
+  state.stages[0].artifacts = {};
+  state.stages[0].produces = [];
+  state.artifacts = {};
+  await open(page, state);
+  await expect(page.locator('.vd-coverage-summary')).toContainText('镜头 0');
+  await expect(page.locator('.vd-coverage-summary')).toContainText('0 视图');
+  await expect(page.locator('.vd-shot-card')).toHaveCount(0);
+  await expect(page.getByText('暂无可展示的镜头。')).toBeVisible();
+  await expect(page.getByText('选一个镜头')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('legacy storyboard uses implicit anchors and shows the hint', async ({ page }) => {
+  const state: any = visualDesignState();
+  const storyboard = state.stages[0].artifacts.short_drama_storyboard;
+  delete storyboard.locationViews;
+  storyboard.episodes[0].segments.forEach((segment: any) => {
+    delete segment.narrativeSegmentId;
+    segment.cuts.forEach((cut: any) => { delete cut.locationViewId; delete cut.outfit_context; });
+  });
+  await open(page, state);
+  await expect(page.getByText('旧分镜：使用锚图')).toBeVisible();
+  await expect(page.getByText('未绑定机位视图')).toHaveCount(0);
+  await expect(page.locator('.vd-shot-card')).toHaveCount(3);
+  await expect(page.locator('.vd-shot-card').first().getByText('S01-V1', { exact: true })).toBeVisible();
 });

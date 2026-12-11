@@ -1,4 +1,5 @@
 import { Film } from 'lucide-react';
+import type { RefObject } from 'react';
 import type { VisualDesignReportKind } from './VisualDesignReportDrawer';
 
 export type SelectedAsset = { kind: 'view' | 'character' | 'scene' | 'anchor'; id: string } | null;
@@ -39,6 +40,7 @@ export interface VisualDesignGap {
 
 export interface VisualDesignShot {
   id: string;
+  episode: number;
   index: number;
   seconds: number | null;
   size: string | null;
@@ -92,6 +94,7 @@ interface ShotInspectorProps {
   onOpenReport: (kind: VisualDesignReportKind, trigger: HTMLElement) => void;
   availableReports: ReadonlySet<VisualDesignReportKind>;
   report: VisualDesignReportKind | null;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
 }
 
 const fullReports: Array<[VisualDesignReportKind, string]> = [
@@ -216,12 +219,12 @@ const assetKindLabel = (kind: NonNullable<SelectedAsset>['kind']) => {
   return '锚图';
 };
 
-export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, onOpenReport, availableReports, report }: ShotInspectorProps) {
+export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, onOpenReport, availableReports, report, headingRef }: ShotInspectorProps) {
   return <aside className="vd-inspector" aria-label="镜头检视" data-report={report ?? undefined} data-asset={selectedAsset ? `${selectedAsset.kind}:${selectedAsset.id}` : undefined}>
     {shot ? <>
       <header className="vd-inspector-head">
         <span className="vd-caption">SHOT</span>
-        <h2>镜头 {pad2(shot.index)}</h2>
+        <h2 ref={headingRef} tabIndex={-1}>镜头 {pad2(shot.index)}</h2>
         <Meta shot={shot}/>
       </header>
       {shot.view ? <ViewBlock view={shot.view} onSelectAsset={onSelectAsset}/> : null}

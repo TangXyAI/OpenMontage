@@ -405,7 +405,10 @@ export function buildVisualDesignModel(input = {}) {
   // Present (including an explicit empty array) means only the selected ids
   // receive identity conditioning; absent means every cast character does.
   const packScope = hasSelectedCharacterIds ? new Set(selectedCharacterIds) : null;
-  const legacy = !hasStoryboardViewFields(storyboard);
+  // An absent storyboard is empty, not "legacy": the hint should only appear
+  // when there really is an old storyboard using implicit anchors.
+  const hasStoryboard = array(storyboard.episodes).length > 0;
+  const legacy = hasStoryboard && !hasStoryboardViewFields(storyboard);
   const diagnostics = [];
 
   const sceneMap = new Map();
@@ -541,6 +544,11 @@ export function buildVisualDesignModel(input = {}) {
       diagnostics.push({ code: "implicit_anchor_missing", message: `旧分镜的隐式锚图 ${viewId} 没有参考素材。` });
     }
   }
+  // Derived views usually only carry `visible_inventory`; expose the scene
+  // anchor's inventory so the UI can compare both on every view row.
+  for (const view of viewMap.values()) {
+    view.anchorInventory = anchorInventoryFor(view, viewMap);
+  }
 
   const refsByCharacter = new Map();
   for (const reference of array(referenceAssets.character_references)) {
@@ -625,6 +633,7 @@ export function buildVisualDesignModel(input = {}) {
   const coverage = {
     shots: shots.length,
     segments: segmentCount,
+    views: views.length,
     unbound: legacy ? 0 : shots.filter(shot => !shot.viewId).length,
     unapprovedViews: views.filter(view => !view.approved).length,
     orphanViews: views.filter(view => view.approved && !isAnchorView(view) && view.usedByShotIds.length === 0).length,
@@ -633,6 +642,7 @@ export function buildVisualDesignModel(input = {}) {
   };
 
   return {
+    legacy,
     episodes,
     shots,
     views: views.map(viewModel),
