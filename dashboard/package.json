@@ -8,6 +8,7 @@
     "demo": "node scripts/dev.mjs --demo",
     "build": "tsc -b && vite build",
     "test": "node --test scripts/*.test.mjs",
+    "test:model": "node --test tests/visual-design-model.test.mjs",
     "test:ui": "playwright test"
   },
   "dependencies": {
