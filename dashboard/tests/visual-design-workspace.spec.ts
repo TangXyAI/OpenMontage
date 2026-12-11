@@ -83,11 +83,47 @@ test('shot inspector collapses the H3 prompt, shows gaps, and selects assets', a
   await inspector.getByRole('button', { name: '人物 沈知微' }).click();
   await expect(inspector).toHaveAttribute('data-asset', 'character:C01');
   await expect(inspector.getByText('已选择 人物 C01')).toBeVisible();
+  await inspector.getByRole('button', { name: '返回镜头' }).click();
+  await expect(inspector.locator('.vd-block-view')).toHaveCount(1);
   await inspector.getByRole('button', { name: '查看视图资产' }).click();
   await expect(inspector).toHaveAttribute('data-asset', 'view:S01-V2');
   await page.locator('.vd-shot-card').nth(0).click();
   await expect(inspector.locator('.vd-block-view')).toHaveCount(0);
   await expect(inspector.locator('.vd-gaps')).toContainText('未绑定机位视图');
   await expect(inspector.locator('.vd-asset-hint')).toHaveText('点击资产查看详情');
+  expect(errors).toEqual([]);
+});
+
+test('view asset mode shows used-by shots and returns to the shot', async ({ page }) => {
+  await open(page);
+  await page.locator('.vd-shot-card').nth(1).click();
+  await page.getByRole('button', { name: '查看视图资产' }).click();
+  await expect(page.locator('.vd-asset-mode')).toBeVisible();
+  await expect(page.locator('.vd-asset-mode').getByText('被 1 个镜头使用')).toBeVisible();
+  await page.locator('.vd-asset-mode').getByRole('button', { name: '镜头 02' }).click();
+  await expect(page.locator('.vd-inspector').getByText('reverse_180')).toBeVisible();
+});
+
+test('character and scene asset modes render from the model', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('pageerror', error => errors.push(error.message));
+  await open(page);
+  await page.locator('.vd-shot-card').nth(1).click();
+  const inspector = page.locator('.vd-inspector');
+  await inspector.getByRole('button', { name: '人物 沈知微' }).click();
+  await expect(inspector.locator('.vd-asset-mode')).toContainText('主角');
+  await expect(inspector.locator('.vd-asset-mode')).toContainText('outfit 包');
+  await expect(inspector.getByRole('button', { name: '打开完整角色档案' })).toBeVisible();
+  await expect(inspector.locator('.vd-asset-mode').getByText('被 3 个镜头使用')).toBeVisible();
+  await inspector.getByRole('button', { name: '返回镜头' }).click();
+  await inspector.getByRole('button', { name: '场景 渡船' }).click();
+  await expect(inspector.locator('.vd-asset-mode')).toContainText('木船');
+  await expect(inspector.getByRole('button', { name: '打开完整美术设定' })).toBeVisible();
+  await expect(inspector.locator('.vd-asset-mode').getByText('被 3 个镜头使用')).toBeVisible();
+  await inspector.getByRole('button', { name: '返回镜头' }).click();
+  await inspector.getByRole('button', { name: '锚图 S01-V1' }).click();
+  await expect(inspector.locator('.vd-asset-kind')).toHaveText('锚图');
+  await expect(inspector.locator('.vd-asset-thumb')).toBeVisible();
   expect(errors).toEqual([]);
 });

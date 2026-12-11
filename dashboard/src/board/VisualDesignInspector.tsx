@@ -7,6 +7,10 @@ export interface VisualDesignInventoryItem {
   count: number;
 }
 
+export interface VisualDesignDerivedFrom {
+  view_id: string;
+}
+
 export interface VisualDesignView {
   id: string;
   sceneId: string | null;
@@ -14,6 +18,7 @@ export interface VisualDesignView {
   status: string | null;
   approved: boolean;
   path: string | null;
+  derivedFrom: VisualDesignDerivedFrom | null;
   facing: string | null;
   anchorInventory: VisualDesignInventoryItem[] | null;
   visibleInventory: VisualDesignInventoryItem[] | null;
@@ -52,16 +57,29 @@ export interface VisualDesignShot {
   gaps: VisualDesignGap[];
 }
 
+export interface VisualDesignOutfitPack {
+  outfitId: string | null;
+  label: string | null;
+  approval: string | null;
+}
+
 export interface VisualDesignCharacter {
   id: string;
   name: string;
   role: string | null;
+  outfits: VisualDesignOutfitPack[];
+  packStatus: string;
+  usedByShotIds: string[];
+  missing: boolean;
 }
 
 export interface VisualDesignScene {
   id: string;
   name: string;
+  description: string | null;
   anchor: VisualDesignView | null;
+  views: VisualDesignView[];
+  usedByShotIds: string[];
 }
 
 interface ShotInspectorProps {
@@ -84,13 +102,13 @@ const VIEW_STATUS_LABELS: Record<string, string> = {
   rejected: '已拒绝',
 };
 
-const statusLabel = (view: VisualDesignView) => {
+export const statusLabel = (view: VisualDesignView) => {
   if (view.approved) return '已批准';
   if (!view.status) return '未批准';
   return VIEW_STATUS_LABELS[view.status] ?? view.status;
 };
 
-function inventoryLabel(items: VisualDesignInventoryItem[] | null) {
+export function inventoryLabel(items: VisualDesignInventoryItem[] | null) {
   if (!items?.length) return null;
   return items.map(item => `${item.name}×${item.count}`).join(' · ');
 }
@@ -133,7 +151,9 @@ function AssetsBlock({ shot, characters, scenes, onSelectAsset }: {
 }) {
   const scene = shot.sceneId ? scenes.find(item => item.id === shot.sceneId) ?? null : null;
   const anchor = scene?.anchor ?? null;
-  const cast = shot.characterIds.map(id => characters.find(item => item.id === id) ?? { id, name: id, role: null });
+  const cast = shot.characterIds.map(id => characters.find(item => item.id === id) ?? {
+    id, name: id, role: null, outfits: [], packStatus: 'unknown', usedByShotIds: [], missing: true,
+  });
   const boundOutfits = shot.outfits.filter(outfit => outfit.outfitId);
   return <section className="vd-block">
     <h3>本镜资产</h3>

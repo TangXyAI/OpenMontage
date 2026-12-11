@@ -115,6 +115,31 @@
 .vd-block-empty{color:var(--studio-quiet)}
 .vd-asset-hint{margin:14px 0 0;padding-top:10px;border-top:1px dashed var(--line);color:var(--accent);font-size:10.5px;line-height:1.6;overflow-wrap:anywhere}
 
+/* Asset mode -------------------------------------------------------------- */
+.vd-asset-mode{display:block;min-width:0}
+.vd-asset-crumb{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:0 0 12px;border-bottom:1px solid var(--line)}
+.vd-asset-back{appearance:none;display:inline-flex;align-items:center;min-height:26px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface2);color:var(--muted);font-size:10.5px;cursor:pointer;transition:background .16s,border-color .16s,color .16s}
+.vd-asset-back:hover{color:var(--text);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--accent) 7%,var(--surface2))}
+.vd-asset-back:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vd-asset-kind{padding:2px 7px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-radius:999px;color:var(--accent);font-size:9.5px;letter-spacing:.06em;white-space:nowrap}
+.vd-asset-id{color:var(--muted);font-family:ui-monospace,SFMono-Regular,monospace;font-size:10.5px;letter-spacing:.02em;overflow-wrap:anywhere}
+.vd-asset-head .vd-caption{display:block;margin-top:14px}
+.vd-asset-head h2{font-family:'Songti SC',STSong,Georgia,serif;font-size:19px;font-weight:600;letter-spacing:.03em;margin:6px 0 4px;overflow-wrap:anywhere}
+.vd-asset-head p{margin:0;color:var(--muted);font-size:11px;line-height:1.6;overflow-wrap:anywhere}
+.vd-asset-thumb{display:grid;place-items:center;aspect-ratio:16/9;margin:14px 0 0;overflow:hidden;background:var(--studio-field);border:1px solid var(--line);border-radius:8px}
+.vd-asset-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.vd-asset-description{margin:14px 0 0;color:var(--text);font-size:11.5px;line-height:1.7;overflow-wrap:anywhere}
+.vd-asset-outfits{list-style:none;display:grid;gap:6px;margin:0;padding:0}
+.vd-asset-outfits li{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:6px 9px;border:1px solid var(--line);border-radius:5px;background:var(--surface2);color:var(--text);font-size:10.5px;line-height:1.5}
+.vd-asset-outfits small{flex:none;color:var(--studio-quiet);font-size:9.5px}
+.vd-used-by-list{display:grid;gap:6px}
+.vd-used-by-shot{appearance:none;display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-height:30px;padding:5px 9px;border:1px solid var(--line);border-left:2px solid color-mix(in srgb,var(--accent) 55%,var(--line));border-radius:0 6px 6px 0;background:var(--surface2);color:var(--text);font-size:11px;text-align:left;cursor:pointer;transition:background .16s,border-color .16s}
+.vd-used-by-shot:hover{background:color-mix(in srgb,var(--accent) 9%,var(--surface2));border-color:color-mix(in srgb,var(--accent) 45%,var(--line));border-left-color:var(--accent)}
+.vd-used-by-shot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vd-used-by-shot small{color:var(--studio-quiet);font-size:9.5px;line-height:1.5;text-align:right;overflow-wrap:anywhere}
+.vd-asset-actions{margin:15px 0 0}
+.vd-asset-missing{margin:15px 0 0;color:var(--muted);font-size:11.5px;line-height:1.6}
+
 /* Responsive -------------------------------------------------------------- */
 @media(max-width:900px){
   .vd-layout{grid-template-columns:minmax(0,1fr)}
@@ -129,5 +154,5 @@
 @media(prefers-reduced-motion:reduce){
   .vd-shot-card{transition:none}
   .vd-shot-card:hover{transform:none}
-  .vd-button,.vd-chip{transition:none}
+  .vd-button,.vd-chip,.vd-asset-back,.vd-used-by-shot{transition:none}
 }

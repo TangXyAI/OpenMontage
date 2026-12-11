@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { mediaURL } from '../lib/api';
 import { buildVisualDesignModel } from './visual-design-model.mjs';
+import { AssetInspector } from './VisualDesignAssetInspector';
 import {
   ShotInspector,
   type SelectedAsset,
@@ -173,18 +174,33 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
 
   const toggleFilter = (filter: GapFilter) => setGapFilter(current => current === filter ? null : filter);
   // Selecting a shot leaves asset mode and closes an open report drawer; the
-  // asset mode and drawer themselves arrive in the follow-up tasks.
+  // drawer itself arrives in a follow-up task.
   const selectShot = (id: string) => {
     setSelectedShotId(id);
     setSelectedAsset(null);
     setReport(null);
   };
+  const openFullAsset = (asset: NonNullable<SelectedAsset>) => setReport(`${asset.kind}:${asset.id}`);
 
   return <div className="vd-workspace">
     <CoverageStrip coverage={coverage} demandCount={demandGapCount(stageArtifacts.visual_design_demand)} gapFilter={gapFilter} onFilter={toggleFilter}/>
     <div className="vd-layout">
       <ShotCanvas model={model} projectId={projectId} selectedShotId={selectedShotId} onSelectShot={selectShot} episode={episode} onSelectEpisode={setEpisodeNumber}/>
-      <ShotInspector shot={selectedShot} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} report={report}/>
+      {selectedAsset
+        ? <AssetInspector
+            asset={selectedAsset}
+            shot={selectedShot}
+            shots={model.shots}
+            views={model.views}
+            characters={model.characters}
+            scenes={model.scenes}
+            projectId={projectId}
+            onBack={() => setSelectedAsset(null)}
+            onSelectShot={selectShot}
+            onSelectAsset={setSelectedAsset}
+            onOpenFull={openFullAsset}
+          />
+        : <ShotInspector shot={selectedShot} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} report={report}/>}
     </div>
   </div>;
 }
