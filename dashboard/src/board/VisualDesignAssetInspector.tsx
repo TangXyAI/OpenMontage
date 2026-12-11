@@ -8,6 +8,7 @@ import {
   type VisualDesignShot,
   type VisualDesignView,
 } from './VisualDesignInspector';
+import type { VisualDesignReportKind } from './VisualDesignReportDrawer';
 
 interface AssetInspectorProps {
   asset: NonNullable<SelectedAsset>;
@@ -20,7 +21,7 @@ interface AssetInspectorProps {
   onBack: () => void;
   onSelectShot: (id: string) => void;
   onSelectAsset: (asset: SelectedAsset) => void;
-  onOpenFull: (asset: NonNullable<SelectedAsset>) => void;
+  onOpenReport: (kind: VisualDesignReportKind) => void;
 }
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
@@ -153,7 +154,7 @@ function SceneDetail({ scene, onSelectAsset }: {
 }
 
 export function AssetInspector({
-  asset, shot, shots, views, characters, scenes, projectId, onBack, onSelectShot, onSelectAsset, onOpenFull,
+  asset, shot, shots, views, characters, scenes, projectId, onBack, onSelectShot, onSelectAsset, onOpenReport,
 }: AssetInspectorProps) {
   const kindLabel = ASSET_KIND_LABELS[asset.kind];
   const view = asset.kind === 'view' || asset.kind === 'anchor'
@@ -191,10 +192,10 @@ export function AssetInspector({
       {character ? <UsedByShots shotIds={character.usedByShotIds} shots={shots} onSelectShot={onSelectShot}/> : null}
       {scene ? <UsedByShots shotIds={scene.usedByShotIds} shots={shots} onSelectShot={onSelectShot}/> : null}
       {character ? <div className="vd-asset-actions">
-        <button type="button" className="vd-button" onClick={() => onOpenFull(asset)}>打开完整角色档案</button>
+        <button type="button" className="vd-button" onClick={() => onOpenReport('short_drama_characters')}>打开完整角色档案</button>
       </div> : null}
       {scene ? <div className="vd-asset-actions">
-        <button type="button" className="vd-button" onClick={() => onOpenFull(asset)}>打开完整美术设定</button>
+        <button type="button" className="vd-button" onClick={() => onOpenReport('short_drama_art')}>打开完整美术设定</button>
       </div> : null}
       <p className="vd-asset-hint" aria-live="polite">已选择 {kindLabel} {asset.id}</p>
     </div>

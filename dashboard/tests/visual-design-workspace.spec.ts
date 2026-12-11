@@ -104,6 +104,59 @@ test('view asset mode shows used-by shots and returns to the shot', async ({ pag
   await expect(page.locator('.vd-inspector').getByText('reverse_180')).toBeVisible();
 });
 
+test('opens the full storyboard report in a drawer', async ({ page }) => {
+  await open(page);
+  await page.locator('.vd-shot-card').nth(1).click();
+  await page.getByRole('button', { name: '打开完整分镜报告' }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByText('STORYBOARD')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+});
+
+test('every full report entry opens its artifact and returns focus to the trigger', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('pageerror', error => errors.push(error.message));
+  await open(page);
+  await page.locator('.vd-shot-card').nth(1).click();
+  const entries: Array<[string, string]> = [
+    ['打开完整分镜报告', 'STORYBOARD'],
+    ['打开完整参考素材', 'VISUAL REFERENCES'],
+    ['打开完整人物档案', 'CAST STATUS'],
+    ['打开完整美术设定', 'ART DIRECTION'],
+    ['打开完整场面调度', 'STAGING'],
+  ];
+  for (const [button, marker] of entries) {
+    const trigger = page.getByRole('button', { name: button });
+    await trigger.click();
+    const drawer = page.getByRole('dialog');
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByText(marker, { exact: false })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  }
+  expect(errors).toEqual([]);
+});
+
+test('asset mode report buttons open the matching artifact', async ({ page }) => {
+  await open(page);
+  await page.locator('.vd-shot-card').nth(1).click();
+  const inspector = page.locator('.vd-inspector');
+  await inspector.getByRole('button', { name: '人物 沈知微' }).click();
+  await inspector.getByRole('button', { name: '打开完整角色档案' }).click();
+  await expect(page.getByRole('dialog').getByText('CAST STATUS')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await inspector.getByRole('button', { name: '返回镜头' }).click();
+  await inspector.getByRole('button', { name: '场景 渡船' }).click();
+  await inspector.getByRole('button', { name: '打开完整美术设定' }).click();
+  await expect(page.getByRole('dialog').getByText('ART DIRECTION')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 test('character and scene asset modes render from the model', async ({ page }) => {
   const errors: string[] = [];
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });

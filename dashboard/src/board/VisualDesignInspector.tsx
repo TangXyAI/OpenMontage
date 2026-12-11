@@ -1,4 +1,5 @@
 import { Film } from 'lucide-react';
+import type { VisualDesignReportKind } from './VisualDesignReportDrawer';
 
 export type SelectedAsset = { kind: 'view' | 'character' | 'scene' | 'anchor'; id: string } | null;
 
@@ -88,8 +89,17 @@ interface ShotInspectorProps {
   scenes: VisualDesignScene[];
   selectedAsset: SelectedAsset;
   onSelectAsset: (asset: SelectedAsset) => void;
-  report: string | null;
+  onOpenReport: (kind: VisualDesignReportKind) => void;
+  report: VisualDesignReportKind | null;
 }
+
+const fullReports: Array<[VisualDesignReportKind, string]> = [
+  ['short_drama_storyboard', '打开完整分镜报告'],
+  ['short_drama_reference_assets', '打开完整参考素材'],
+  ['short_drama_characters', '打开完整人物档案'],
+  ['short_drama_art', '打开完整美术设定'],
+  ['short_drama_staging', '打开完整场面调度'],
+];
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
 
@@ -205,7 +215,7 @@ const assetKindLabel = (kind: NonNullable<SelectedAsset>['kind']) => {
   return '锚图';
 };
 
-export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, report }: ShotInspectorProps) {
+export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, onOpenReport, report }: ShotInspectorProps) {
   return <aside className="vd-inspector" aria-label="镜头检视" data-report={report ?? undefined} data-asset={selectedAsset ? `${selectedAsset.kind}:${selectedAsset.id}` : undefined}>
     {shot ? <>
       <header className="vd-inspector-head">
@@ -217,6 +227,10 @@ export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelec
       <AssetsBlock shot={shot} characters={characters} scenes={scenes} onSelectAsset={onSelectAsset}/>
       <ScriptBlock shot={shot}/>
       <GapsBlock gaps={shot.gaps}/>
+      <section className="vd-block vd-report-actions" aria-label="完整报告">
+        <h3>完整报告</h3>
+        <div className="vd-report-buttons">{fullReports.map(([kind, label]) => <button key={kind} type="button" className="vd-report-button" onClick={() => onOpenReport(kind)}>{label}</button>)}</div>
+      </section>
       <p className="vd-asset-hint" aria-live="polite">{selectedAsset ? `已选择 ${assetKindLabel(selectedAsset.kind)} ${selectedAsset.id}` : '点击资产查看详情'}</p>
     </> : <div className="vd-inspector-empty">
       <span className="vd-inspector-icon" aria-hidden="true"><Film size={18}/></span>

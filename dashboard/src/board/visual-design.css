@@ -140,6 +140,27 @@
 .vd-asset-actions{margin:15px 0 0}
 .vd-asset-missing{margin:15px 0 0;color:var(--muted);font-size:11.5px;line-height:1.6}
 
+/* Inspector full-report actions ------------------------------------------- */
+.vd-report-actions{margin-top:15px}
+.vd-report-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.vd-report-button{appearance:none;min-height:32px;padding:6px 9px;border:1px solid var(--line);border-radius:6px;background:var(--surface2);color:var(--text);font-size:10.5px;line-height:1.4;text-align:left;cursor:pointer;transition:background .16s,border-color .16s,color .16s}
+.vd-report-button:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--accent) 8%,var(--surface2))}
+.vd-report-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Full report drawer ------------------------------------------------------- */
+.vd-drawer-overlay{position:fixed;inset:0;z-index:60;background:#000a;backdrop-filter:blur(2px);animation:vd-fade .18s ease-out}
+.vd-drawer{position:fixed;z-index:61;top:0;right:0;bottom:0;display:flex;flex-direction:column;width:min(1120px,100vw);outline:none;background:var(--surface);border-left:1px solid var(--line);box-shadow:-24px 0 80px #000a;animation:vd-slide .22s cubic-bezier(.16,1,.3,1)}
+.vd-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;padding:13px 22px;border-bottom:1px solid var(--line)}
+.vd-drawer-title{margin:0;color:var(--accent);font-family:ui-monospace,SFMono-Regular,monospace;font-size:11px;font-weight:700;letter-spacing:.12em}
+.vd-drawer-close{appearance:none;display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--surface2);color:var(--muted);cursor:pointer;transition:background .16s,border-color .16s,color .16s}
+.vd-drawer-close:hover{color:var(--text);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.vd-drawer-close:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vd-drawer-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:22px 26px 44px}
+.vd-drawer-body .report-masthead h2{margin:10px 0 0;font-family:'Songti SC',STSong,Georgia,serif;font-size:22px;font-weight:600;letter-spacing:.025em}
+.vd-drawer-empty{margin:32px 0;color:var(--muted);font-size:12px;line-height:1.7}
+@keyframes vd-fade{from{opacity:0}to{opacity:1}}
+@keyframes vd-slide{from{transform:translateX(28px);opacity:0}to{transform:none;opacity:1}}
+
 /* Responsive -------------------------------------------------------------- */
 @media(max-width:900px){
   .vd-layout{grid-template-columns:minmax(0,1fr)}
@@ -150,9 +171,12 @@
   .vd-coverage{gap:9px 12px;padding:13px 14px}
   .vd-demand{margin-left:0;padding-left:0;border-left:0}
   .vd-segment{padding:13px 13px 15px}
+  .vd-drawer-head{padding:11px 14px}
+  .vd-drawer-body{padding:18px 14px 32px}
 }
 @media(prefers-reduced-motion:reduce){
   .vd-shot-card{transition:none}
   .vd-shot-card:hover{transform:none}
-  .vd-button,.vd-chip,.vd-asset-back,.vd-used-by-shot{transition:none}
+  .vd-button,.vd-chip,.vd-asset-back,.vd-used-by-shot,.vd-report-button{transition:none}
+  .vd-drawer,.vd-drawer-overlay{animation:none}
 }

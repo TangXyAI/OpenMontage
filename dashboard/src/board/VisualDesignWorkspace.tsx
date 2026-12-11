@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { mediaURL } from '../lib/api';
 import { buildVisualDesignModel } from './visual-design-model.mjs';
 import { AssetInspector } from './VisualDesignAssetInspector';
+import { VisualDesignReportDrawer, type VisualDesignReportKind } from './VisualDesignReportDrawer';
+import { ShortDramaReport } from './ShortDramaReports';
 import {
   ShotInspector,
   type SelectedAsset,
@@ -152,8 +154,9 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
   const [selectedShotId, setSelectedShotId] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<SelectedAsset>(null);
   const [gapFilter, setGapFilter] = useState<GapFilter | null>(null);
-  const [report, setReport] = useState<string | null>(null);
+  const [report, setReport] = useState<VisualDesignReportKind | null>(null);
   const [episodeNumber, setEpisodeNumber] = useState<number | null>(null);
+  const reportTrigger = useRef<HTMLElement | null>(null);
 
   const stageArtifacts = stage?.artifacts ?? {};
   const projectArtifacts = s?.artifacts ?? {};
@@ -173,14 +176,20 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
   const coverage = model.coverage;
 
   const toggleFilter = (filter: GapFilter) => setGapFilter(current => current === filter ? null : filter);
-  // Selecting a shot leaves asset mode and closes an open report drawer; the
-  // drawer itself arrives in a follow-up task.
+  // Selecting a shot leaves asset mode and closes an open report drawer.
   const selectShot = (id: string) => {
     setSelectedShotId(id);
     setSelectedAsset(null);
     setReport(null);
   };
-  const openFullAsset = (asset: NonNullable<SelectedAsset>) => setReport(`${asset.kind}:${asset.id}`);
+  const openReport = (kind: VisualDesignReportKind) => {
+    const active = document.activeElement;
+    reportTrigger.current = active instanceof HTMLElement ? active : null;
+    setReport(kind);
+  };
+  const closeReport = () => setReport(null);
+  const restoreReportFocus = () => reportTrigger.current?.focus();
+  const reportValue = report ? stageArtifacts[report] : null;
 
   return <div className="vd-workspace">
     <CoverageStrip coverage={coverage} demandCount={demandGapCount(stageArtifacts.visual_design_demand)} gapFilter={gapFilter} onFilter={toggleFilter}/>
@@ -198,9 +207,22 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
             onBack={() => setSelectedAsset(null)}
             onSelectShot={selectShot}
             onSelectAsset={setSelectedAsset}
-            onOpenFull={openFullAsset}
+            onOpenReport={openReport}
           />
-        : <ShotInspector shot={selectedShot} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} report={report}/>}
+        : <ShotInspector shot={selectedShot} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} onOpenReport={openReport} report={report}/>}
     </div>
+    <VisualDesignReportDrawer open={report !== null} kind={report} onClose={closeReport} onRestoreFocus={restoreReportFocus}>
+      {report && reportValue
+        ? <ShortDramaReport
+            name={report}
+            value={reportValue}
+            project={projectId}
+            images={s.character_images || {}}
+            context={stage.artifacts || s.artifacts}
+            quality={stage.review_artifacts?.quality_checks}
+            approved={stage.human_approved === true}
+          />
+        : <p className="vd-drawer-empty">该阶段暂无可用的完整报告。</p>}
+    </VisualDesignReportDrawer>
   </div>;
 }
