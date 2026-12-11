@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Film } from 'lucide-react';
 import { mediaURL } from '../lib/api';
 import { buildVisualDesignModel } from './visual-design-model.mjs';
+import { ShotInspector, type SelectedAsset } from './VisualDesignInspector';
 import './visual-design.css';
 
 type Data = Record<string, any>;
@@ -14,6 +14,8 @@ interface VisualDesignView {
   approved: boolean;
   path: string | null;
   facing: string | null;
+  anchorInventory: Array<{ name: string; count: number }> | null;
+  visibleInventory: Array<{ name: string; count: number }> | null;
   usedByShotIds: string[];
 }
 
@@ -36,12 +38,14 @@ interface VisualDesignShot {
   shot: string | null;
   cameraTrigger: string | null;
   ambientMotion: string | null;
+  h3Prompt: string | null;
   lighting: string | null;
   viewId: string | null;
   view: VisualDesignView | null;
   sceneId: string | null;
   characterIds: string[];
   outfitContext: string | null;
+  outfits: Array<{ characterId: string | null; outfitId: string | null; variantId: string | null; version: number | null }>;
   outfitStatus: string;
   gaps: VisualDesignGap[];
 }
@@ -85,7 +89,6 @@ interface VisualDesignWorkspaceProps {
 }
 
 type GapFilter = 'unbound' | 'unapprovedViews' | 'orphanViews';
-type SelectedAsset = { kind: 'view' | 'character' | 'scene' | 'anchor'; id: string } | null;
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
 
@@ -181,20 +184,6 @@ function ShotCanvas({ model, projectId, selectedShotId, onSelectShot, episode, o
   </section>;
 }
 
-function Inspector({ shot, report, selectedAsset }: { shot: VisualDesignShot | null; report: string | null; selectedAsset: SelectedAsset }) {
-  return <aside className="vd-inspector" aria-label="镜头检视" data-report={report ?? undefined} data-asset={selectedAsset ? `${selectedAsset.kind}:${selectedAsset.id}` : undefined}>
-    {shot ? <header className="vd-inspector-head">
-      <span className="vd-caption">SHOT</span>
-      <h2>镜头 {pad2(shot.index)}</h2>
-      <p>{shot.id} · {shot.segmentId}</p>
-    </header> : <div className="vd-inspector-empty">
-      <span className="vd-inspector-icon" aria-hidden="true"><Film size={18}/></span>
-      <h2>选一个镜头</h2>
-      <p>从左侧镜头画布选择镜头，查看机位、资产与缺口。</p>
-    </div>}
-  </aside>;
-}
-
 export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorkspaceProps) {
   const [selectedShotId, setSelectedShotId] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<SelectedAsset>(null);
@@ -232,7 +221,7 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
     <CoverageStrip coverage={coverage} demandCount={demandGapCount(stageArtifacts.visual_design_demand)} gapFilter={gapFilter} onFilter={toggleFilter}/>
     <div className="vd-layout">
       <ShotCanvas model={model} projectId={projectId} selectedShotId={selectedShotId} onSelectShot={selectShot} episode={episode} onSelectEpisode={setEpisodeNumber}/>
-      <Inspector shot={selectedShot} report={report} selectedAsset={selectedAsset}/>
+      <ShotInspector shot={selectedShot} views={model.views} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} report={report}/>
     </div>
   </div>;
 }

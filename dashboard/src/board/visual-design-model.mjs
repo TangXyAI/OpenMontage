@@ -470,6 +470,7 @@ export function buildVisualDesignModel(input = {}) {
         ?? singleSceneId
         ?? null;
       const ambientMotion = text(segment.ambientMotion);
+      const segmentH3Prompt = text(segment.h3Prompt);
       const narrativeSegment = narrative
         ? {
             id: text(narrative.id),
@@ -507,6 +508,7 @@ export function buildVisualDesignModel(input = {}) {
           shot: text(cut.shot),
           cameraTrigger: text(cut.cameraTrigger),
           ambientMotion: text(cut.ambientMotion) ?? ambientMotion,
+          h3Prompt: text(cut.h3Prompt) ?? segmentH3Prompt,
           lighting: text(cut.lighting) ?? text(stagingByScene.get(sceneId)?.lighting) ?? null,
           cast: array(cut.characters).map(text).filter(id => id && id !== "VO"),
           outfitContext: text(cut.outfit_context),
@@ -587,6 +589,7 @@ export function buildVisualDesignModel(input = {}) {
     shot: shot.shot,
     cameraTrigger: shot.cameraTrigger,
     ambientMotion: shot.ambientMotion,
+    h3Prompt: shot.h3Prompt,
     lighting: shot.lighting,
     viewId: shot.viewId,
     view: shot.view ? viewModel(shot.view) : null,

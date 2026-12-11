@@ -1,0 +1,199 @@
+import { Film } from 'lucide-react';
+
+export type SelectedAsset = { kind: 'view' | 'character' | 'scene' | 'anchor'; id: string } | null;
+
+interface InspectorInventoryItem {
+  name: string;
+  count: number;
+}
+
+interface InspectorView {
+  id: string;
+  sceneId: string | null;
+  role: string | null;
+  status: string | null;
+  approved: boolean;
+  anchorInventory: InspectorInventoryItem[] | null;
+  visibleInventory: InspectorInventoryItem[] | null;
+}
+
+interface InspectorOutfit {
+  characterId: string | null;
+  outfitId: string | null;
+  variantId: string | null;
+  version: number | null;
+}
+
+interface InspectorGap {
+  code: string;
+  message: string;
+  characterId?: string;
+}
+
+interface InspectorShot {
+  id: string;
+  index: number;
+  seconds: number | null;
+  size: string | null;
+  sizeDetail: string | null;
+  camera: string | null;
+  frame: string | null;
+  shot: string | null;
+  cameraTrigger: string | null;
+  ambientMotion: string | null;
+  lighting: string | null;
+  h3Prompt: string | null;
+  view: InspectorView | null;
+  sceneId: string | null;
+  characterIds: string[];
+  outfitContext: string | null;
+  outfits: InspectorOutfit[];
+  outfitStatus: string;
+  gaps: InspectorGap[];
+}
+
+interface InspectorCharacter {
+  id: string;
+  name: string;
+  role: string | null;
+}
+
+interface InspectorScene {
+  id: string;
+  name: string;
+}
+
+interface ShotInspectorProps {
+  shot: InspectorShot | null;
+  views: InspectorView[];
+  characters: InspectorCharacter[];
+  scenes: InspectorScene[];
+  selectedAsset: SelectedAsset;
+  onSelectAsset: (asset: SelectedAsset) => void;
+  report: string | null;
+}
+
+const pad2 = (value: number) => String(value).padStart(2, '0');
+
+const statusLabel = (view: InspectorView) => {
+  if (view.approved) return '已批准';
+  if (view.status) return view.status;
+  return '未批准';
+};
+
+function inventoryLabel(items: InspectorInventoryItem[] | null) {
+  if (!items?.length) return null;
+  return items.map(item => `${item.name}×${item.count}`).join(' · ');
+}
+
+function Meta({ shot }: { shot: InspectorShot }) {
+  const size = [shot.size, shot.sizeDetail].filter(Boolean).join(' · ');
+  return <p className="vd-inspector-meta">
+    <span className="vd-inspector-id">{shot.id}</span>
+    <span>{shot.seconds != null ? `${shot.seconds}s` : '时长未定'}</span>
+    {size ? <span>{size}</span> : null}
+    {shot.camera ? <span>{shot.camera}</span> : null}
+  </p>;
+}
+
+function ViewBlock({ view, onSelectAsset }: { view: InspectorView; onSelectAsset: (asset: SelectedAsset) => void }) {
+  const anchor = inventoryLabel(view.anchorInventory);
+  const visible = inventoryLabel(view.visibleInventory);
+  return <section className="vd-block vd-block-view">
+    <h3>机位</h3>
+    <div className="vd-view-head">
+      <span className="vd-view-id">{view.id}</span>
+      <span className="vd-status" data-status={view.approved ? 'approved' : 'pending'}>{statusLabel(view)}</span>
+    </div>
+    <dl className="vd-facts">
+      <div><dt>角色</dt><dd>{view.role ?? '未填写'}</dd></div>
+      <div><dt>场景</dt><dd>{view.sceneId ?? '未填写'}</dd></div>
+    </dl>
+    {anchor || visible
+      ? <p className="vd-inventory">清单{anchor ? `：锚图 ${anchor}` : ''}{visible ? `${anchor ? ' · ' : '：'}可见 ${visible}` : ''}</p>
+      : <p className="vd-inventory">清单未填写</p>}
+    <button type="button" className="vd-button" onClick={() => onSelectAsset({ kind: 'view', id: view.id })}>查看视图资产</button>
+  </section>;
+}
+
+function AssetsBlock({ shot, views, characters, scenes, onSelectAsset }: {
+  shot: InspectorShot;
+  views: InspectorView[];
+  characters: InspectorCharacter[];
+  scenes: InspectorScene[];
+  onSelectAsset: (asset: SelectedAsset) => void;
+}) {
+  const scene = shot.sceneId ? scenes.find(item => item.id === shot.sceneId) ?? null : null;
+  const anchor = shot.sceneId ? views.find(item => item.id === `${shot.sceneId}-V1`) ?? null : null;
+  const cast = shot.characterIds.map(id => characters.find(item => item.id === id) ?? { id, name: id, role: null });
+  const boundOutfits = shot.outfits.filter(outfit => outfit.outfitId);
+  return <section className="vd-block">
+    <h3>本镜资产</h3>
+    <div className="vd-chips">
+      {anchor ? <button type="button" className="vd-chip" aria-label={`锚图 ${anchor.id}`} onClick={() => onSelectAsset({ kind: 'anchor', id: anchor.id })}><span className="vd-chip-kind">锚图</span>{anchor.id}</button> : null}
+      {scene ? <button type="button" className="vd-chip" aria-label={`场景 ${scene.name}`} onClick={() => onSelectAsset({ kind: 'scene', id: scene.id })}><span className="vd-chip-kind">场景</span>{scene.name}</button> : null}
+      {cast.map(character => <button type="button" key={character.id} className="vd-chip" aria-label={`人物 ${character.name}`} onClick={() => onSelectAsset({ kind: 'character', id: character.id })}><span className="vd-chip-kind">人物</span>{character.name}</button>)}
+      {boundOutfits.map(outfit => <button type="button" key={`${outfit.characterId}-${outfit.outfitId}`} className="vd-chip" aria-label={`服装 ${outfit.outfitId}`} onClick={() => outfit.characterId && onSelectAsset({ kind: 'character', id: outfit.characterId })}><span className="vd-chip-kind">服装</span>{outfit.outfitId}</button>)}
+      {!boundOutfits.length && shot.outfitContext ? <span className="vd-chip is-static"><span className="vd-chip-kind">服装意图</span>{shot.outfitContext}</span> : null}
+      {!anchor && !scene && !cast.length && !boundOutfits.length && !shot.outfitContext ? <p className="vd-block-empty">未填写</p> : null}
+    </div>
+  </section>;
+}
+
+function ScriptBlock({ shot }: { shot: InspectorShot }) {
+  const fields: Array<[string, string | null]> = [
+    ['画面', shot.frame],
+    ['动作', shot.shot],
+    ['运镜触发', shot.cameraTrigger],
+    ['环境动态', shot.ambientMotion],
+    ['光照', shot.lighting],
+  ];
+  const present = fields.filter(([, value]) => Boolean(value));
+  return <section className="vd-block">
+    <h3>镜头正文</h3>
+    {present.length
+      ? <dl className="vd-script">{present.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      : <p className="vd-block-empty">未填写</p>}
+    {shot.h3Prompt ? <details className="vd-h3">
+      <summary>H3 提示词</summary>
+      <pre>{shot.h3Prompt}</pre>
+    </details> : null}
+  </section>;
+}
+
+function GapsBlock({ gaps }: { gaps: InspectorGap[] }) {
+  return <section className="vd-block vd-block-gaps">
+    <h3>缺口</h3>
+    {gaps.length
+      ? <ul className="vd-gaps">{gaps.map((gap, index) => <li key={`${gap.code}-${gap.characterId ?? index}`} data-code={gap.code}>{gap.message}</li>)}</ul>
+      : <p className="vd-gap-empty">无</p>}
+  </section>;
+}
+
+const assetKindLabel = (kind: NonNullable<SelectedAsset>['kind']) => {
+  if (kind === 'view') return '视图';
+  if (kind === 'character') return '人物';
+  if (kind === 'scene') return '场景';
+  return '锚图';
+};
+
+export function ShotInspector({ shot, views, characters, scenes, selectedAsset, onSelectAsset, report }: ShotInspectorProps) {
+  return <aside className="vd-inspector" aria-label="镜头检视" data-report={report ?? undefined} data-asset={selectedAsset ? `${selectedAsset.kind}:${selectedAsset.id}` : undefined}>
+    {shot ? <>
+      <header className="vd-inspector-head">
+        <span className="vd-caption">SHOT</span>
+        <h2>镜头 {pad2(shot.index)}</h2>
+        <Meta shot={shot}/>
+      </header>
+      {shot.view ? <ViewBlock view={shot.view} onSelectAsset={onSelectAsset}/> : null}
+      <AssetsBlock shot={shot} views={views} characters={characters} scenes={scenes} onSelectAsset={onSelectAsset}/>
+      <ScriptBlock shot={shot}/>
+      <GapsBlock gaps={shot.gaps}/>
+      {selectedAsset ? <p className="vd-asset-hint" aria-live="polite">已选择 {assetKindLabel(selectedAsset.kind)} {selectedAsset.id}</p> : null}
+    </> : <div className="vd-inspector-empty">
+      <span className="vd-inspector-icon" aria-hidden="true"><Film size={18}/></span>
+      <h2>选一个镜头</h2>
+      <p>从左侧镜头画布选择镜头，查看机位、资产与缺口。</p>
+    </div>}
+  </aside>;
+}

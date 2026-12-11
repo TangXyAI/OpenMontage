@@ -19,7 +19,7 @@ function visualDesignState() {
       episodes: [{ ep: 1, segments: [
         { id: 'E01-01', sceneIndex: 1, narrativeSegmentId: 'E01-NS01', ambientMotion: '雾在动', cuts: [
           { seconds: 3, size: 'medium', camera: 'Static Shot', characters: ['C01'], outfit_context: '学生装', frame: 'f1', shot: 's1' },
-          { seconds: 3, size: 'medium', camera: 'Static Shot', characters: ['C01'], locationViewId: 'S01-V2', frame: 'f2', shot: 's2' },
+          { seconds: 3, size: 'medium', camera: 'Static Shot', characters: ['C01'], locationViewId: 'S01-V2', frame: 'f2', shot: 's2', h3Prompt: '镜头提示词' },
         ] },
         { id: 'E01-02', sceneIndex: 1, narrativeSegmentId: 'E01-NS02', ambientMotion: '雾在动', cuts: [
           { seconds: 3, size: 'medium', camera: 'Static Shot', characters: ['C01'], locationViewId: 'S01-V1', frame: 'f3', shot: 's3' },
@@ -46,4 +46,41 @@ test('visual_design page shows coverage and shot canvas, not stacked reports', a
   await expect(page.locator('.drama-report')).toHaveCount(0);
   await page.locator('.vd-shot-card').nth(1).click();
   await expect(page.locator('.vd-shot-card').nth(1)).toHaveAttribute('aria-current', 'true');
+});
+
+test('selecting a shot shows its view, assets, and gaps', async ({ page }) => {
+  await open(page);
+  await page.locator('.vd-shot-card').nth(1).click();
+  const inspector = page.locator('.vd-inspector');
+  await expect(inspector.getByText('S01-V2')).toBeVisible();
+  await expect(inspector.getByText('reverse_180')).toBeVisible();
+  await expect(inspector.getByText('沈知微')).toBeVisible();
+  await page.locator('.vd-shot-card').nth(0).click();
+  await expect(inspector.getByText('未绑定机位视图')).toBeVisible();
+});
+
+test('shot inspector collapses the H3 prompt, shows gaps, and selects assets', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('pageerror', error => errors.push(error.message));
+  await open(page);
+  await page.locator('.vd-shot-card').nth(1).click();
+  const inspector = page.locator('.vd-inspector');
+  const h3 = inspector.locator('details.vd-h3');
+  await expect(h3.getByText('H3 提示词')).toBeVisible();
+  await expect(h3).not.toHaveAttribute('open', '');
+  await h3.locator('summary').click();
+  await expect(h3).toHaveAttribute('open', '');
+  await expect(inspector.locator('.vd-gap-empty')).toHaveText('无');
+  await expect(inspector.locator('.vd-block-view')).toHaveCount(1);
+  await inspector.getByRole('button', { name: '人物 沈知微' }).click();
+  await expect(inspector).toHaveAttribute('data-asset', 'character:C01');
+  await expect(inspector.getByText('已选择 人物 C01')).toBeVisible();
+  await inspector.getByRole('button', { name: '查看视图资产' }).click();
+  await expect(inspector).toHaveAttribute('data-asset', 'view:S01-V2');
+  await page.locator('.vd-shot-card').nth(0).click();
+  await expect(inspector.locator('.vd-block-view')).toHaveCount(0);
+  await expect(inspector.locator('.vd-gaps')).toContainText('未绑定机位视图');
+  await expect(inspector.locator('.vd-asset-hint')).toHaveCount(0);
+  expect(errors).toEqual([]);
 });

@@ -94,6 +94,16 @@ test("shotId is stable", () => {
   assert.equal(shotId(1, "E01-01", 2), "E01-01-C02");
 });
 
+test("exposes the H3 prompt from the cut, falling back to its segment", () => {
+  const data = fixture();
+  data.storyboard.episodes[0].segments[0].h3Prompt = "段落提示词";
+  data.storyboard.episodes[0].segments[0].cuts[1].h3Prompt = "镜头提示词";
+  const model = buildVisualDesignModel(data);
+  assert.equal(model.shots[0].h3Prompt, "段落提示词");
+  assert.equal(model.shots[1].h3Prompt, "镜头提示词");
+  assert.equal(model.shots[4].h3Prompt, null);
+});
+
 test("excludes VO voice-over from cast, characters, used-by and coverage", () => {
   const data = fixture({ identity: "identity_refmod" });
   data.storyboard.episodes[0].segments[0].cuts[1].characters = ["C01", "VO"];
