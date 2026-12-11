@@ -35,16 +35,29 @@ function sceneIdFromViewId(viewId) {
 }
 
 /**
- * Resolve a reference-assets or storyboard row to its view id. Anchor rows
- * without a view id (or with role=establishing) fall back to `Sxx-V1`.
+ * Anchor semantics from the shared storyboard view contract: an establishing
+ * row, a legacy row without a view id, or a row whose view id is the scene's
+ * implicit `Sxx-V1`. Derived rows never qualify.
+ * @param {object} row
+ * @returns {boolean}
+ */
+function isAnchorRow(row) {
+  if (row.role !== undefined) return row.role === "establishing";
+  if (row.view_id !== undefined) return row.view_id === `${row.scene_id}-V1`;
+  return true;
+}
+
+/**
+ * Resolve a reference-assets or storyboard row to its view id. Invalid explicit
+ * ids on anchor rows fall back to `Sxx-V1` instead of dropping the row.
  * @param {object} row
  * @returns {string|null}
  */
 function viewIdFromRow(row) {
   const explicit = text(row.view_id);
-  if (explicit) return VIEW_ID_PATTERN.test(explicit) ? explicit : null;
+  if (explicit && VIEW_ID_PATTERN.test(explicit)) return explicit;
   const sceneId = text(row.scene_id);
-  if (sceneId && SCENE_ID_PATTERN.test(sceneId) && (row.role === undefined || row.role === "establishing")) {
+  if (sceneId && SCENE_ID_PATTERN.test(sceneId) && isAnchorRow(row)) {
     return `${sceneId}-V1`;
   }
   return null;
@@ -291,7 +304,7 @@ function buildCharacterDirectory(bible, outlineCharacters, strategy, refsByChara
  * @param {string|null} strategy
  * @param {Map<string, object>} viewMap
  */
-function shotGaps(shot, view, characterRows, strategy, viewMap, legacy) {
+function shotGaps(shot, view, characterRows, strategy, viewMap, legacy, packScope) {
   const gaps = [];
   // Legacy storyboards have no per-cut view fields; the implicit anchor is the
   // view, so they must never be painted as unbound.
@@ -308,7 +321,7 @@ function shotGaps(shot, view, characterRows, strategy, viewMap, legacy) {
     if (!row) continue;
     if (row.missing) {
       gaps.push({ code: "missing_character", message: `未找到角色档案：${characterId}`, characterId });
-    } else if (strategy === "identity_refmod" && row.packStatus !== "approved") {
+    } else if (strategy === "identity_refmod" && (packScope === null || packScope.has(characterId)) && row.packStatus !== "approved") {
       gaps.push({ code: "character_pack", message: `角色参考包未批准：${row.name}`, characterId });
     }
   }
@@ -377,16 +390,21 @@ function buildScenes({ art, staging, viewMap, shots }) {
  * @returns {object}
  */
 export function buildVisualDesignModel(input = {}) {
-  const storyboard = object(input.storyboard);
-  const referenceAssets = object(input.referenceAssets);
-  const charactersBible = object(input.characters);
-  const art = object(input.art);
-  const staging = object(input.staging);
-  const shotOutline = object(input.shotOutline);
-  const outline = object(input.outline);
-  const proposalMetadata = object(object(input.proposal).metadata);
+  const data = object(input);
+  const storyboard = object(data.storyboard);
+  const referenceAssets = object(data.referenceAssets);
+  const charactersBible = object(data.characters);
+  const art = object(data.art);
+  const staging = object(data.staging);
+  const shotOutline = object(data.shotOutline);
+  const outline = object(data.outline);
+  const proposalMetadata = object(object(data.proposal).metadata);
   const strategy = text(proposalMetadata.character_reference_strategy);
+  const hasSelectedCharacterIds = Object.prototype.hasOwnProperty.call(proposalMetadata, "character_reference_ids");
   const selectedCharacterIds = array(proposalMetadata.character_reference_ids).map(text).filter(Boolean);
+  // Present (including an explicit empty array) means only the selected ids
+  // receive identity conditioning; absent means every cast character does.
+  const packScope = hasSelectedCharacterIds ? new Set(selectedCharacterIds) : null;
   const legacy = !hasStoryboardViewFields(storyboard);
   const diagnostics = [];
 
@@ -490,7 +508,7 @@ export function buildVisualDesignModel(input = {}) {
           cameraTrigger: text(cut.cameraTrigger),
           ambientMotion: text(cut.ambientMotion) ?? ambientMotion,
           lighting: text(cut.lighting) ?? text(stagingByScene.get(sceneId)?.lighting) ?? null,
-          cast: array(cut.characters).map(text).filter(Boolean),
+          cast: array(cut.characters).map(text).filter(id => id && id !== "VO"),
           outfitContext: text(cut.outfit_context),
           outfits: array(cut.character_outfits)
             .map(binding => ({
@@ -553,7 +571,7 @@ export function buildVisualDesignModel(input = {}) {
   }
   const views = [...viewMap.values()];
   for (const shot of rawShots) {
-    shot.gaps = shotGaps(shot, shot.view, characterRows, strategy, viewMap, legacy);
+    shot.gaps = shotGaps(shot, shot.view, characterRows, strategy, viewMap, legacy, packScope);
   }
 
   const shots = rawShots.map(shot => ({
@@ -591,9 +609,13 @@ export function buildVisualDesignModel(input = {}) {
 
   let unapprovedCharacters = 0;
   if (strategy === "identity_refmod") {
-    const targets = [...characterRows.values()].filter(
-      row => selectedCharacterIds.length === 0 || selectedCharacterIds.includes(row.id),
-    );
+    let targets;
+    if (hasSelectedCharacterIds) {
+      targets = selectedCharacterIds.map(characterId => characterRows.get(characterId)).filter(Boolean);
+    } else {
+      const castIds = new Set(rawShots.flatMap(shot => shot.characterIds));
+      targets = [...characterRows.values()].filter(row => castIds.has(row.id));
+    }
     unapprovedCharacters = targets.filter(row => row.packStatus !== "approved").length;
   }
 
