@@ -2,35 +2,36 @@ import { Film } from 'lucide-react';
 
 export type SelectedAsset = { kind: 'view' | 'character' | 'scene' | 'anchor'; id: string } | null;
 
-interface InspectorInventoryItem {
+export interface VisualDesignInventoryItem {
   name: string;
   count: number;
 }
 
-interface InspectorView {
+export interface VisualDesignView {
   id: string;
   sceneId: string | null;
   role: string | null;
   status: string | null;
   approved: boolean;
-  anchorInventory: InspectorInventoryItem[] | null;
-  visibleInventory: InspectorInventoryItem[] | null;
+  path: string | null;
+  facing: string | null;
+  anchorInventory: VisualDesignInventoryItem[] | null;
+  visibleInventory: VisualDesignInventoryItem[] | null;
+  usedByShotIds: string[];
 }
 
-interface InspectorOutfit {
+export interface VisualDesignOutfit {
   characterId: string | null;
   outfitId: string | null;
-  variantId: string | null;
-  version: number | null;
 }
 
-interface InspectorGap {
+export interface VisualDesignGap {
   code: string;
   message: string;
   characterId?: string;
 }
 
-interface InspectorShot {
+export interface VisualDesignShot {
   id: string;
   index: number;
   seconds: number | null;
@@ -43,31 +44,30 @@ interface InspectorShot {
   ambientMotion: string | null;
   lighting: string | null;
   h3Prompt: string | null;
-  view: InspectorView | null;
+  view: VisualDesignView | null;
   sceneId: string | null;
   characterIds: string[];
   outfitContext: string | null;
-  outfits: InspectorOutfit[];
-  outfitStatus: string;
-  gaps: InspectorGap[];
+  outfits: VisualDesignOutfit[];
+  gaps: VisualDesignGap[];
 }
 
-interface InspectorCharacter {
+export interface VisualDesignCharacter {
   id: string;
   name: string;
   role: string | null;
 }
 
-interface InspectorScene {
+export interface VisualDesignScene {
   id: string;
   name: string;
+  anchor: VisualDesignView | null;
 }
 
 interface ShotInspectorProps {
-  shot: InspectorShot | null;
-  views: InspectorView[];
-  characters: InspectorCharacter[];
-  scenes: InspectorScene[];
+  shot: VisualDesignShot | null;
+  characters: VisualDesignCharacter[];
+  scenes: VisualDesignScene[];
   selectedAsset: SelectedAsset;
   onSelectAsset: (asset: SelectedAsset) => void;
   report: string | null;
@@ -75,18 +75,27 @@ interface ShotInspectorProps {
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
 
-const statusLabel = (view: InspectorView) => {
-  if (view.approved) return '已批准';
-  if (view.status) return view.status;
-  return '未批准';
+const VIEW_STATUS_LABELS: Record<string, string> = {
+  approved: '已批准',
+  pending: '待批准',
+  unapproved: '未批准',
+  generated: '已生成待批准',
+  planned: '计划中',
+  rejected: '已拒绝',
 };
 
-function inventoryLabel(items: InspectorInventoryItem[] | null) {
+const statusLabel = (view: VisualDesignView) => {
+  if (view.approved) return '已批准';
+  if (!view.status) return '未批准';
+  return VIEW_STATUS_LABELS[view.status] ?? view.status;
+};
+
+function inventoryLabel(items: VisualDesignInventoryItem[] | null) {
   if (!items?.length) return null;
   return items.map(item => `${item.name}×${item.count}`).join(' · ');
 }
 
-function Meta({ shot }: { shot: InspectorShot }) {
+function Meta({ shot }: { shot: VisualDesignShot }) {
   const size = [shot.size, shot.sizeDetail].filter(Boolean).join(' · ');
   return <p className="vd-inspector-meta">
     <span className="vd-inspector-id">{shot.id}</span>
@@ -96,7 +105,7 @@ function Meta({ shot }: { shot: InspectorShot }) {
   </p>;
 }
 
-function ViewBlock({ view, onSelectAsset }: { view: InspectorView; onSelectAsset: (asset: SelectedAsset) => void }) {
+function ViewBlock({ view, onSelectAsset }: { view: VisualDesignView; onSelectAsset: (asset: SelectedAsset) => void }) {
   const anchor = inventoryLabel(view.anchorInventory);
   const visible = inventoryLabel(view.visibleInventory);
   return <section className="vd-block vd-block-view">
@@ -116,15 +125,14 @@ function ViewBlock({ view, onSelectAsset }: { view: InspectorView; onSelectAsset
   </section>;
 }
 
-function AssetsBlock({ shot, views, characters, scenes, onSelectAsset }: {
-  shot: InspectorShot;
-  views: InspectorView[];
-  characters: InspectorCharacter[];
-  scenes: InspectorScene[];
+function AssetsBlock({ shot, characters, scenes, onSelectAsset }: {
+  shot: VisualDesignShot;
+  characters: VisualDesignCharacter[];
+  scenes: VisualDesignScene[];
   onSelectAsset: (asset: SelectedAsset) => void;
 }) {
   const scene = shot.sceneId ? scenes.find(item => item.id === shot.sceneId) ?? null : null;
-  const anchor = shot.sceneId ? views.find(item => item.id === `${shot.sceneId}-V1`) ?? null : null;
+  const anchor = scene?.anchor ?? null;
   const cast = shot.characterIds.map(id => characters.find(item => item.id === id) ?? { id, name: id, role: null });
   const boundOutfits = shot.outfits.filter(outfit => outfit.outfitId);
   return <section className="vd-block">
@@ -140,7 +148,7 @@ function AssetsBlock({ shot, views, characters, scenes, onSelectAsset }: {
   </section>;
 }
 
-function ScriptBlock({ shot }: { shot: InspectorShot }) {
+function ScriptBlock({ shot }: { shot: VisualDesignShot }) {
   const fields: Array<[string, string | null]> = [
     ['画面', shot.frame],
     ['动作', shot.shot],
@@ -161,7 +169,7 @@ function ScriptBlock({ shot }: { shot: InspectorShot }) {
   </section>;
 }
 
-function GapsBlock({ gaps }: { gaps: InspectorGap[] }) {
+function GapsBlock({ gaps }: { gaps: VisualDesignGap[] }) {
   return <section className="vd-block vd-block-gaps">
     <h3>缺口</h3>
     {gaps.length
@@ -177,7 +185,7 @@ const assetKindLabel = (kind: NonNullable<SelectedAsset>['kind']) => {
   return '锚图';
 };
 
-export function ShotInspector({ shot, views, characters, scenes, selectedAsset, onSelectAsset, report }: ShotInspectorProps) {
+export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, report }: ShotInspectorProps) {
   return <aside className="vd-inspector" aria-label="镜头检视" data-report={report ?? undefined} data-asset={selectedAsset ? `${selectedAsset.kind}:${selectedAsset.id}` : undefined}>
     {shot ? <>
       <header className="vd-inspector-head">
@@ -186,10 +194,10 @@ export function ShotInspector({ shot, views, characters, scenes, selectedAsset, 
         <Meta shot={shot}/>
       </header>
       {shot.view ? <ViewBlock view={shot.view} onSelectAsset={onSelectAsset}/> : null}
-      <AssetsBlock shot={shot} views={views} characters={characters} scenes={scenes} onSelectAsset={onSelectAsset}/>
+      <AssetsBlock shot={shot} characters={characters} scenes={scenes} onSelectAsset={onSelectAsset}/>
       <ScriptBlock shot={shot}/>
       <GapsBlock gaps={shot.gaps}/>
-      {selectedAsset ? <p className="vd-asset-hint" aria-live="polite">已选择 {assetKindLabel(selectedAsset.kind)} {selectedAsset.id}</p> : null}
+      <p className="vd-asset-hint" aria-live="polite">{selectedAsset ? `已选择 ${assetKindLabel(selectedAsset.kind)} ${selectedAsset.id}` : '点击资产查看详情'}</p>
     </> : <div className="vd-inspector-empty">
       <span className="vd-inspector-icon" aria-hidden="true"><Film size={18}/></span>
       <h2>选一个镜头</h2>

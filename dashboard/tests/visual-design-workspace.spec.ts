@@ -71,8 +71,15 @@ test('shot inspector collapses the H3 prompt, shows gaps, and selects assets', a
   await expect(h3).not.toHaveAttribute('open', '');
   await h3.locator('summary').click();
   await expect(h3).toHaveAttribute('open', '');
+  await expect(h3.getByText('镜头提示词')).toBeVisible();
   await expect(inspector.locator('.vd-gap-empty')).toHaveText('无');
   await expect(inspector.locator('.vd-block-view')).toHaveCount(1);
+  await expect(inspector.getByText('已批准')).toBeVisible();
+  await expect(inspector.getByRole('button', { name: '锚图 S01-V1' })).toBeVisible();
+  await expect(inspector.locator('.vd-status')).toHaveCSS('color', 'rgb(129, 174, 145)');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await expect(inspector.locator('.vd-status')).toHaveCSS('color', 'rgb(47, 107, 79)');
+  await expect(inspector.locator('.vd-asset-hint')).toHaveText('点击资产查看详情');
   await inspector.getByRole('button', { name: '人物 沈知微' }).click();
   await expect(inspector).toHaveAttribute('data-asset', 'character:C01');
   await expect(inspector.getByText('已选择 人物 C01')).toBeVisible();
@@ -81,6 +88,6 @@ test('shot inspector collapses the H3 prompt, shows gaps, and selects assets', a
   await page.locator('.vd-shot-card').nth(0).click();
   await expect(inspector.locator('.vd-block-view')).toHaveCount(0);
   await expect(inspector.locator('.vd-gaps')).toContainText('未绑定机位视图');
-  await expect(inspector.locator('.vd-asset-hint')).toHaveCount(0);
+  await expect(inspector.locator('.vd-asset-hint')).toHaveText('点击资产查看详情');
   expect(errors).toEqual([]);
 });

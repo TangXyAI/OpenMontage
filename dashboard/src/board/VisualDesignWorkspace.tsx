@@ -1,54 +1,17 @@
 import { useMemo, useState } from 'react';
 import { mediaURL } from '../lib/api';
 import { buildVisualDesignModel } from './visual-design-model.mjs';
-import { ShotInspector, type SelectedAsset } from './VisualDesignInspector';
+import {
+  ShotInspector,
+  type SelectedAsset,
+  type VisualDesignCharacter,
+  type VisualDesignScene,
+  type VisualDesignShot,
+  type VisualDesignView,
+} from './VisualDesignInspector';
 import './visual-design.css';
 
 type Data = Record<string, any>;
-
-interface VisualDesignView {
-  id: string;
-  sceneId: string | null;
-  role: string | null;
-  status: string | null;
-  approved: boolean;
-  path: string | null;
-  facing: string | null;
-  anchorInventory: Array<{ name: string; count: number }> | null;
-  visibleInventory: Array<{ name: string; count: number }> | null;
-  usedByShotIds: string[];
-}
-
-interface VisualDesignGap {
-  code: string;
-  message: string;
-  characterId?: string;
-}
-
-interface VisualDesignShot {
-  id: string;
-  episode: number;
-  segmentId: string;
-  index: number;
-  seconds: number | null;
-  size: string | null;
-  sizeDetail: string | null;
-  camera: string | null;
-  frame: string | null;
-  shot: string | null;
-  cameraTrigger: string | null;
-  ambientMotion: string | null;
-  h3Prompt: string | null;
-  lighting: string | null;
-  viewId: string | null;
-  view: VisualDesignView | null;
-  sceneId: string | null;
-  characterIds: string[];
-  outfitContext: string | null;
-  outfits: Array<{ characterId: string | null; outfitId: string | null; variantId: string | null; version: number | null }>;
-  outfitStatus: string;
-  gaps: VisualDesignGap[];
-}
 
 interface VisualDesignSegment {
   id: string;
@@ -76,8 +39,8 @@ interface VisualDesignModel {
   episodes: VisualDesignEpisode[];
   shots: VisualDesignShot[];
   views: VisualDesignView[];
-  characters: Array<{ id: string; name: string; role: string | null; packStatus: string; usedByShotIds: string[]; missing: boolean }>;
-  scenes: Array<{ id: string; name: string }>;
+  characters: VisualDesignCharacter[];
+  scenes: VisualDesignScene[];
   coverage: VisualDesignCoverage;
   diagnostics: Array<{ code: string; message: string }>;
 }
@@ -221,7 +184,7 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
     <CoverageStrip coverage={coverage} demandCount={demandGapCount(stageArtifacts.visual_design_demand)} gapFilter={gapFilter} onFilter={toggleFilter}/>
     <div className="vd-layout">
       <ShotCanvas model={model} projectId={projectId} selectedShotId={selectedShotId} onSelectShot={selectShot} episode={episode} onSelectEpisode={setEpisodeNumber}/>
-      <ShotInspector shot={selectedShot} views={model.views} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} report={report}/>
+      <ShotInspector shot={selectedShot} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} report={report}/>
     </div>
   </div>;
 }
