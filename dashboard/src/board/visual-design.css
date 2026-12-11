@@ -29,6 +29,8 @@
 .vd-episode-button:hover{color:var(--text);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
 .vd-episode-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .vd-episode-button.is-active{background:var(--accent);border-color:var(--accent);color:var(--onaccent);font-weight:650}
+.vd-episode-button:disabled{opacity:.42;cursor:not-allowed}
+.vd-episode-button:disabled:hover{color:var(--muted);border-color:var(--line)}
 .vd-episode-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 14px;margin:0 0 12px}
 .vd-episode-head .vd-caption{flex-basis:100%}
 .vd-episode-head h2{font-family:'Songti SC',STSong,Georgia,serif;font-size:21px;font-weight:600;letter-spacing:.03em;margin:0}
@@ -39,7 +41,12 @@
 .vd-segment-head p{margin:0;flex:1 1 220px;min-width:0;color:var(--text);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
 .vd-segment-head small{flex:none;color:var(--studio-quiet);font-size:10px}
 .vd-shot-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;min-width:0}
+.vd-filter-note{margin:0 0 12px;padding:8px 11px;color:var(--muted);font-size:11px;line-height:1.5;background:color-mix(in srgb,var(--accent) 7%,var(--surface));border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));border-radius:7px}
 .vd-canvas-empty{padding:40px 20px;text-align:center;color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:12px;font-size:12px}
+.vd-canvas-empty p{margin:0}
+.vd-canvas-empty p+p{margin-top:10px}
+.vd-orphan-list{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.vd-orphan-id{padding:3px 8px;border:1px solid color-mix(in srgb,var(--warning) 45%,var(--line));border-radius:999px;background:color-mix(in srgb,var(--warning) 7%,var(--surface2));color:var(--text);font-family:ui-monospace,SFMono-Regular,monospace;font-size:10.5px;letter-spacing:.02em}
 
 /* Shot cards -------------------------------------------------------------- */
 .vd-shot-card{appearance:none;display:flex;flex-direction:column;min-width:0;padding:0;overflow:hidden;text-align:left;background:var(--surface2);border:1px solid var(--line);border-radius:9px;color:var(--text);cursor:pointer;transition:border-color .16s,transform .16s,box-shadow .16s}
@@ -167,12 +174,19 @@
 @media(max-width:900px){
   .vd-layout{grid-template-columns:minmax(0,1fr)}
   .vd-shot-grid{grid-template-columns:minmax(0,1fr)}
-  .vd-inspector{position:static}
+  /* Below 900px the inspector is the bottom panel of the single column; the
+     workspace scrolls it into view when a shot is selected. */
+  .vd-inspector{position:static;max-height:none;width:100%;scroll-margin-block:16px 24px;border-radius:14px}
 }
 @media(max-width:520px){
   .vd-coverage{gap:9px 12px;padding:13px 14px}
+  /* The coverage strip scrolls inside itself instead of widening the page. */
+  .vd-coverage-buttons{flex-wrap:nowrap;width:100%;max-width:100%;min-width:0;overflow-x:auto;padding-bottom:3px;overscroll-behavior-x:contain;scrollbar-width:thin}
+  .vd-coverage-button{flex:none}
   .vd-demand{margin-left:0;padding-left:0;border-left:0}
   .vd-segment{padding:13px 13px 15px}
+  /* Full-report drawer spans the whole small viewport. */
+  .vd-drawer{width:100vw;max-width:100vw;border-left:0}
   .vd-drawer-head{padding:11px 14px}
   .vd-drawer-body{padding:18px 14px 32px}
 }

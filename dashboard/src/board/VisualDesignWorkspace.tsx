@@ -54,12 +54,44 @@ interface VisualDesignWorkspaceProps {
   projectId: string;
 }
 
-type GapFilter = 'unbound' | 'unapprovedViews' | 'orphanViews';
+type GapFilter = 'unbound' | 'unapproved_view' | 'orphan_view';
+
+const GAP_FILTER_LABELS: Record<GapFilter, string> = {
+  unbound: '未绑定机位',
+  unapproved_view: '视图待批准',
+  orphan_view: '孤立视图',
+};
+
+const ANCHOR_VIEW_PATTERN = /^S\d{2}-V1$/;
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
 
 function isUnbound(shot: VisualDesignShot) {
   return shot.gaps.some(gap => gap.code === 'unbound_view');
+}
+
+function isAnchorView(view: VisualDesignView) {
+  return view.role === 'establishing' || ANCHOR_VIEW_PATTERN.test(view.id);
+}
+
+function orphanViewsOf(model: VisualDesignModel): VisualDesignView[] {
+  return model.views.filter(view => view.approved && !isAnchorView(view) && view.usedByShotIds.length === 0);
+}
+
+/**
+ * A filter maps to the gap the model records on each shot. Orphan views are
+ * view-level findings, so they never match a shot; the canvas renders their
+ * ids in an explicit empty state instead.
+ */
+function shotMatchesFilter(shot: VisualDesignShot, filter: GapFilter): boolean {
+  if (filter === 'unbound') return shot.gaps.some(gap => gap.code === 'unbound_view');
+  if (filter === 'unapproved_view') return shot.gaps.some(gap => gap.code === 'unapproved_view');
+  return false;
+}
+
+function filteredShotsFor(shots: VisualDesignShot[], filter: GapFilter | null): VisualDesignShot[] {
+  if (!filter) return shots;
+  return shots.filter(shot => shotMatchesFilter(shot, filter));
 }
 
 function demandGapCount(demand: unknown): number | null {
@@ -78,8 +110,8 @@ function CoverageStrip({ coverage, demandCount, gapFilter, onFilter }: {
     <p className="vd-coverage-summary">镜头 <b>{coverage.shots}</b> · <b>{coverage.segments}</b> 段落</p>
     <div className="vd-coverage-buttons" role="group" aria-label="覆盖筛选">
       <button type="button" className={`vd-coverage-button${gapFilter === 'unbound' ? ' is-active' : ''}`} aria-label="筛选：未绑定机位" aria-pressed={gapFilter === 'unbound'} onClick={() => onFilter('unbound')}><b>{coverage.unbound}</b><span>未绑定机位</span></button>
-      <button type="button" className={`vd-coverage-button${gapFilter === 'unapprovedViews' ? ' is-active' : ''}`} aria-label="筛选：视图待批准" aria-pressed={gapFilter === 'unapprovedViews'} onClick={() => onFilter('unapprovedViews')}><b>{coverage.unapprovedViews}</b><span>视图待批准</span></button>
-      <button type="button" className={`vd-coverage-button${gapFilter === 'orphanViews' ? ' is-active' : ''}`} aria-label="筛选：孤立视图" aria-pressed={gapFilter === 'orphanViews'} onClick={() => onFilter('orphanViews')}><b>{coverage.orphanViews}</b><span>孤立视图</span></button>
+      <button type="button" className={`vd-coverage-button${gapFilter === 'unapproved_view' ? ' is-active' : ''}`} aria-label="筛选：视图待批准" aria-pressed={gapFilter === 'unapproved_view'} onClick={() => onFilter('unapproved_view')}><b>{coverage.unapprovedViews}</b><span>视图待批准</span></button>
+      <button type="button" className={`vd-coverage-button${gapFilter === 'orphan_view' ? ' is-active' : ''}`} aria-label="筛选：孤立视图" aria-pressed={gapFilter === 'orphan_view'} onClick={() => onFilter('orphan_view')}><b>{coverage.orphanViews}</b><span>孤立视图</span></button>
     </div>
     {demandCount !== null && <p className="vd-demand">缺口清单 {demandCount} 项</p>}
   </section>;
@@ -114,39 +146,67 @@ function ShotCard({ shot, projectId, selected, onSelect }: {
   </button>;
 }
 
-function ShotCanvas({ model, projectId, selectedShotId, onSelectShot, episode, onSelectEpisode }: {
+function CanvasEmpty({ filter, orphans }: { filter: GapFilter | null; orphans: VisualDesignView[] }) {
+  if (filter === 'orphan_view') {
+    return <div className="vd-canvas-empty">
+      {orphans.length
+        ? <>
+            <p>以下孤立视图没有被任何镜头引用：</p>
+            <p className="vd-orphan-list">{orphans.map(view => <span className="vd-orphan-id" key={view.id}>{view.id}</span>)}</p>
+            <p>给这些视图绑定镜头或删除它们，即可消除孤立视图。</p>
+          </>
+        : <p>没有孤立视图。</p>}
+    </div>;
+  }
+  return <div className="vd-canvas-empty">{filter ? '没有符合筛选的镜头。' : '暂无可展示的镜头。'}</div>;
+}
+
+function ShotCanvas({ model, shots, filter, orphanViews, projectId, selectedShotId, onSelectShot, episode, onSelectEpisode }: {
   model: VisualDesignModel;
+  shots: VisualDesignShot[];
+  filter: GapFilter | null;
+  orphanViews: VisualDesignView[];
   projectId: string;
   selectedShotId: string | null;
   onSelectShot: (id: string) => void;
   episode: VisualDesignEpisode | null;
   onSelectEpisode: (ep: number) => void;
 }) {
-  const shotsById = useMemo(() => new Map(model.shots.map(shot => [shot.id, shot])), [model.shots]);
+  const shotsById = useMemo(() => new Map(shots.map(shot => [shot.id, shot])), [shots]);
+  const visibleEpisodeShots = (item: VisualDesignEpisode) =>
+    item.segments.some(segment => segment.shotIds.some(id => shotsById.has(id)));
+  const visibleShotCount = episode
+    ? episode.segments.reduce((total, segment) => total + segment.shotIds.filter(id => shotsById.has(id)).length, 0)
+    : 0;
   return <section className="vd-canvas" aria-label="镜头画布">
     {model.episodes.length > 1 && <div className="vd-episode-selector" role="group" aria-label="选择集数">
-      {model.episodes.map(item => <button type="button" key={item.ep} className={`vd-episode-button${item.ep === episode?.ep ? ' is-active' : ''}`} aria-pressed={item.ep === episode?.ep} onClick={() => onSelectEpisode(item.ep)}>第 {item.ep} 集</button>)}
+      {model.episodes.map(item => <button type="button" key={item.ep} className={`vd-episode-button${item.ep === episode?.ep ? ' is-active' : ''}`} aria-pressed={item.ep === episode?.ep} disabled={filter !== null && !visibleEpisodeShots(item)} onClick={() => onSelectEpisode(item.ep)}>第 {item.ep} 集</button>)}
     </div>}
-    {episode ? <div className="vd-episode">
-      <header className="vd-episode-head">
-        <span className="vd-caption">EPISODE</span>
-        <h2>第 {episode.ep} 集</h2>
-        <span className="vd-episode-count">{episode.segments.reduce((total, segment) => total + segment.shotIds.length, 0)} 个镜头 · {episode.segments.length} 段落</span>
-      </header>
-      {episode.segments.map(segment => {
-        const shots = segment.shotIds.map(id => shotsById.get(id)).filter((shot): shot is VisualDesignShot => Boolean(shot));
-        return <section className="vd-segment" key={segment.id} aria-label={`段落 ${segment.id}`}>
-          <header className="vd-segment-head">
-            <span className="vd-segment-id">{segment.id}</span>
-            {segment.narrativeSegment?.summary && <p>{segment.narrativeSegment.summary}</p>}
-            <small>{shots.length} 镜头</small>
+    {filter && <p className="vd-filter-note" role="status">当前筛选：{GAP_FILTER_LABELS[filter]} · {shots.length} 个镜头</p>}
+    {!shots.length
+      ? <CanvasEmpty filter={filter} orphans={orphanViews}/>
+      : episode ? <div className="vd-episode">
+          <header className="vd-episode-head">
+            <span className="vd-caption">EPISODE</span>
+            <h2>第 {episode.ep} 集</h2>
+            <span className="vd-episode-count">{visibleShotCount} 个镜头 · {episode.segments.filter(segment => segment.shotIds.some(id => shotsById.has(id))).length} 段落</span>
           </header>
-          <div className="vd-shot-grid">
-            {shots.map(shot => <ShotCard key={shot.id} shot={shot} projectId={projectId} selected={shot.id === selectedShotId} onSelect={() => onSelectShot(shot.id)}/>)}
-          </div>
-        </section>;
-      })}
-    </div> : <div className="vd-canvas-empty">暂无可展示的镜头。</div>}
+          {episode.segments.map(segment => {
+            const segmentShots = segment.shotIds.map(id => shotsById.get(id)).filter((shot): shot is VisualDesignShot => Boolean(shot));
+            if (!segmentShots.length) return null;
+            return <section className="vd-segment" key={segment.id} aria-label={`段落 ${segment.id}`}>
+              <header className="vd-segment-head">
+                <span className="vd-segment-id">{segment.id}</span>
+                {segment.narrativeSegment?.summary && <p>{segment.narrativeSegment.summary}</p>}
+                <small>{segmentShots.length} 镜头</small>
+              </header>
+              <div className="vd-shot-grid">
+                {segmentShots.map(shot => <ShotCard key={shot.id} shot={shot} projectId={projectId} selected={shot.id === selectedShotId} onSelect={() => onSelectShot(shot.id)}/>)}
+              </div>
+            </section>;
+          })}
+        </div>
+      : <CanvasEmpty filter={filter} orphans={orphanViews}/>}
   </section>;
 }
 
@@ -175,16 +235,45 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
     proposal: projectArtifacts.proposal_packet,
   }) as VisualDesignModel, [stageArtifacts, projectArtifacts]);
 
-  const episode = model.episodes.find(item => item.ep === episodeNumber) ?? model.episodes[0] ?? null;
-  const selectedShot = model.shots.find(shot => shot.id === selectedShotId) ?? null;
+  const filteredShots = useMemo(() => filteredShotsFor(model.shots, gapFilter), [model.shots, gapFilter]);
+  const filteredShotIds = useMemo(() => new Set(filteredShots.map(shot => shot.id)), [filteredShots]);
+  const orphanViews = useMemo(() => orphanViewsOf(model), [model.views]);
+  const baseEpisode = model.episodes.find(item => item.ep === episodeNumber) ?? model.episodes[0] ?? null;
+  const episodeHasShots = (item: VisualDesignEpisode) =>
+    item.segments.some(segment => segment.shotIds.some(id => filteredShotIds.has(id)));
+  // A filter may empty the chosen episode; follow the results into the first
+  // episode that still has matches instead of drawing an empty canvas.
+  const episode = baseEpisode && episodeHasShots(baseEpisode)
+    ? baseEpisode
+    : model.episodes.find(episodeHasShots) ?? baseEpisode;
+  const selectedShot = filteredShots.find(shot => shot.id === selectedShotId) ?? null;
   const coverage = model.coverage;
 
-  const toggleFilter = (filter: GapFilter) => setGapFilter(current => current === filter ? null : filter);
+  // Applying or clearing a filter keeps the selection valid: keep a visible
+  // selection, otherwise fall back to the first visible shot (or no shot at
+  // all). Asset mode is dropped so the inspector never references a hidden shot.
+  const toggleFilter = (filter: GapFilter) => {
+    const next = gapFilter === filter ? null : filter;
+    setGapFilter(next);
+    const visible = filteredShotsFor(model.shots, next);
+    if (selectedShotId === null) return;
+    if (visible.some(shot => shot.id === selectedShotId)) return;
+    setSelectedShotId(visible[0]?.id ?? null);
+    setSelectedAsset(null);
+  };
   // Selecting a shot leaves asset mode and closes an open report drawer.
   const selectShot = (id: string) => {
     setSelectedShotId(id);
     setSelectedAsset(null);
     setReport(null);
+    // A shot reached from asset mode (used-by) may be hidden by the active
+    // filter; clearing it keeps the selection and the inspector in sync.
+    if (gapFilter && !filteredShotIds.has(id)) setGapFilter(null);
+    // On narrow layouts the inspector sits below the canvas; reveal it so the
+    // selected shot's details are actually on screen.
+    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches) {
+      requestAnimationFrame(() => document.querySelector('.vd-inspector')?.scrollIntoView({ block: 'start' }));
+    }
   };
   const openReport = (kind: VisualDesignReportKind, trigger?: HTMLElement | null) => {
     const active = document.activeElement;
@@ -198,7 +287,7 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
   return <div className="vd-workspace">
     <CoverageStrip coverage={coverage} demandCount={demandGapCount(stageArtifacts.visual_design_demand)} gapFilter={gapFilter} onFilter={toggleFilter}/>
     <div className="vd-layout">
-      <ShotCanvas model={model} projectId={projectId} selectedShotId={selectedShotId} onSelectShot={selectShot} episode={episode} onSelectEpisode={setEpisodeNumber}/>
+      <ShotCanvas model={model} shots={filteredShots} filter={gapFilter} orphanViews={orphanViews} projectId={projectId} selectedShotId={selectedShotId} onSelectShot={selectShot} episode={episode} onSelectEpisode={setEpisodeNumber}/>
       {selectedAsset
         ? <AssetInspector
             asset={selectedAsset}

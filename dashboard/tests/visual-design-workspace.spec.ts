@@ -195,6 +195,57 @@ test('asset mode report buttons open the matching artifact', async ({ page }) =>
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('filters shots by unbound gap', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.vd-shot-card')).toHaveCount(3);
+  await page.getByRole('button', { name: '筛选：未绑定机位' }).click();
+  await expect(page.locator('.vd-shot-card')).toHaveCount(1);
+  await expect(page.locator('.vd-shot-card').first()).toHaveAttribute('data-gap', 'unbound');
+  await page.getByRole('button', { name: '筛选：未绑定机位' }).click();
+  await expect(page.locator('.vd-shot-card')).toHaveCount(3);
+});
+
+test('375px has no horizontal overflow and the inspector is reachable', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.locator('.vd-shot-card').nth(1).click();
+  await expect(page.locator('.vd-inspector')).toBeVisible();
+  await expect(page.locator('.vd-inspector')).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('filters shots by unapproved view and keeps the selection valid', async ({ page }) => {
+  const state: any = visualDesignState();
+  const views = state.stages[0].artifacts.short_drama_reference_assets.scene_images;
+  views[1].status = 'pending';
+  views[1].approved = false;
+  await open(page, state);
+  await page.locator('.vd-shot-card').nth(2).click();
+  await expect(page.locator('.vd-inspector .vd-view-id')).toHaveText('S01-V1');
+  await page.getByRole('button', { name: '筛选：视图待批准' }).click();
+  await expect(page.locator('.vd-shot-card')).toHaveCount(1);
+  await expect(page.locator('.vd-shot-card')).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('.vd-inspector .vd-view-id')).toHaveText('S01-V2');
+  await expect(page.locator('.vd-inspector')).not.toContainText('未绑定机位视图');
+  await page.getByRole('button', { name: '筛选：视图待批准' }).click();
+  await expect(page.locator('.vd-shot-card')).toHaveCount(3);
+});
+
+test('orphan view filter names the unreferenced views instead of a blank canvas', async ({ page }) => {
+  const state: any = visualDesignState();
+  state.stages[0].artifacts.short_drama_reference_assets.scene_images.push({
+    scene_id: 'S01', view_id: 'S01-V3', role: 'insert', status: 'approved', approved: true, path: 'c.png', sha256: 'c'.repeat(64),
+  });
+  await open(page, state);
+  await page.getByRole('button', { name: '筛选：孤立视图' }).click();
+  await expect(page.locator('.vd-shot-card')).toHaveCount(0);
+  await expect(page.locator('.vd-canvas-empty')).toContainText('S01-V3');
+  await expect(page.locator('.vd-filter-note')).toContainText('孤立视图');
+  await page.getByRole('button', { name: '筛选：孤立视图' }).click();
+  await expect(page.locator('.vd-shot-card')).toHaveCount(3);
+});
+
 test('character and scene asset modes render from the model', async ({ page }) => {
   const errors: string[] = [];
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
