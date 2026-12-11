@@ -28,13 +28,17 @@ function visualDesignState() {
     },
   };
   const shotOutline = { episodes: [{ ep: 1, segments: [{ id: 'E01-NS01', summary: '开场', beatRange: ['B01','B03'], approxSeconds: 9 }, { id: 'E01-NS02', summary: '推进', beatRange: ['B04','B05'], approxSeconds: 3 }] }] };
+  // Script and outline live on the project artifacts, not the visual_design
+  // checkpoint. The report drawer must still resolve them.
+  const script = { episodes: [{ ep: 1, scenes: [{ sceneId: 'S01', lighting: '冷光', flow: [{ speaker: 'C01', line: '你来了。' }] }] }] };
+  const outline = { characters: [{ id: 'C01', name: '沈知微' }], scenes: [{ id: 'S01', name: '渡船' }] };
   return { project_id: 'fixture', title: '视觉设计演示', pipeline: { pipeline_type: 'short-drama' }, has_pipeline_state: true,
     stages: [{ name: 'visual_design', status: 'awaiting_human', produces: Object.keys(artifacts), artifacts, report_path: '' }],
-    artifacts: { ...artifacts, short_drama_shot_outline: shotOutline }, storyboard: null, media: { renders: [], snapshots: [], music: [] }, events: [], character_images: {} };
+    artifacts: { ...artifacts, short_drama_shot_outline: shotOutline, short_drama_script: script, short_drama_outline: outline }, storyboard: null, media: { renders: [], snapshots: [], music: [] }, events: [], character_images: {} };
 }
 
-async function open(page: Page) {
-  await page.route('**/api/project/fixture/state', route => route.fulfill({ json: visualDesignState() }));
+async function open(page: Page, state = visualDesignState()) {
+  await page.route('**/api/project/fixture/state', route => route.fulfill({ json: state }));
   await page.route(/\/(?:media|thumb)\/fixture\//, route => route.fulfill({ contentType: 'image/png', body: fixturePng }));
   await page.goto('/p/fixture?static=1');
 }
@@ -113,6 +117,40 @@ test('opens the full storyboard report in a drawer', async ({ page }) => {
   await expect(drawer.getByText('STORYBOARD')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
+});
+
+test('storyboard drawer resolves project script and outline context', async ({ page }) => {
+  await open(page);
+  await page.locator('.vd-shot-card').nth(1).click();
+  await page.getByRole('button', { name: '打开完整分镜报告' }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer.getByText('STORYBOARD')).toBeVisible();
+  await expect(drawer.getByText('生成批次单')).toBeVisible();
+  await expect(drawer.getByText('未提供对应剧本，无法生成批次。')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '打开完整参考素材' }).click();
+  await expect(page.getByRole('dialog').getByText('渡船', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+});
+
+test('drawer closes with its close button and returns focus', async ({ page }) => {
+  await open(page);
+  await page.locator('.vd-shot-card').nth(1).click();
+  const trigger = page.getByRole('button', { name: '打开完整分镜报告' });
+  await trigger.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('button', { name: '关闭完整报告' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
+test('full report buttons disable when the checkpoint artifact is missing', async ({ page }) => {
+  const state: any = visualDesignState();
+  delete state.stages[0].artifacts.short_drama_staging;
+  await open(page, state);
+  await page.locator('.vd-shot-card').nth(1).click();
+  await expect(page.getByRole('button', { name: '打开完整场面调度' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '打开完整分镜报告' })).toBeEnabled();
 });
 
 test('every full report entry opens its artifact and returns focus to the trigger', async ({ page }) => {

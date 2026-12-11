@@ -146,6 +146,8 @@
 .vd-report-button{appearance:none;min-height:32px;padding:6px 9px;border:1px solid var(--line);border-radius:6px;background:var(--surface2);color:var(--text);font-size:10.5px;line-height:1.4;text-align:left;cursor:pointer;transition:background .16s,border-color .16s,color .16s}
 .vd-report-button:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--accent) 8%,var(--surface2))}
 .vd-report-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vd-report-button:disabled,.vd-asset-actions .vd-button:disabled{opacity:.45;cursor:not-allowed}
+.vd-report-button:disabled:hover,.vd-asset-actions .vd-button:disabled:hover{border-color:var(--line);background:var(--surface2)}
 
 /* Full report drawer ------------------------------------------------------- */
 .vd-drawer-overlay{position:fixed;inset:0;z-index:60;background:#000a;backdrop-filter:blur(2px);animation:vd-fade .18s ease-out}

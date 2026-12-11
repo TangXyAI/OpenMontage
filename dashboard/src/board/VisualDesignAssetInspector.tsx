@@ -21,7 +21,8 @@ interface AssetInspectorProps {
   onBack: () => void;
   onSelectShot: (id: string) => void;
   onSelectAsset: (asset: SelectedAsset) => void;
-  onOpenReport: (kind: VisualDesignReportKind) => void;
+  onOpenReport: (kind: VisualDesignReportKind, trigger: HTMLElement) => void;
+  availableReports: ReadonlySet<VisualDesignReportKind>;
 }
 
 const pad2 = (value: number) => String(value).padStart(2, '0');
@@ -154,7 +155,7 @@ function SceneDetail({ scene, onSelectAsset }: {
 }
 
 export function AssetInspector({
-  asset, shot, shots, views, characters, scenes, projectId, onBack, onSelectShot, onSelectAsset, onOpenReport,
+  asset, shot, shots, views, characters, scenes, projectId, onBack, onSelectShot, onSelectAsset, onOpenReport, availableReports,
 }: AssetInspectorProps) {
   const kindLabel = ASSET_KIND_LABELS[asset.kind];
   const view = asset.kind === 'view' || asset.kind === 'anchor'
@@ -192,10 +193,10 @@ export function AssetInspector({
       {character ? <UsedByShots shotIds={character.usedByShotIds} shots={shots} onSelectShot={onSelectShot}/> : null}
       {scene ? <UsedByShots shotIds={scene.usedByShotIds} shots={shots} onSelectShot={onSelectShot}/> : null}
       {character ? <div className="vd-asset-actions">
-        <button type="button" className="vd-button" onClick={() => onOpenReport('short_drama_characters')}>打开完整角色档案</button>
+        <button type="button" className="vd-button" disabled={!availableReports.has('short_drama_characters')} onClick={event => onOpenReport('short_drama_characters', event.currentTarget)}>打开完整角色档案</button>
       </div> : null}
       {scene ? <div className="vd-asset-actions">
-        <button type="button" className="vd-button" onClick={() => onOpenReport('short_drama_art')}>打开完整美术设定</button>
+        <button type="button" className="vd-button" disabled={!availableReports.has('short_drama_art')} onClick={event => onOpenReport('short_drama_art', event.currentTarget)}>打开完整美术设定</button>
       </div> : null}
       <p className="vd-asset-hint" aria-live="polite">已选择 {kindLabel} {asset.id}</p>
     </div>

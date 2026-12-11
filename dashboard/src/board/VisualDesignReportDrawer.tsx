@@ -9,6 +9,14 @@ export type VisualDesignReportKind =
   | 'short_drama_art'
   | 'short_drama_staging';
 
+export const reportKinds: VisualDesignReportKind[] = [
+  'short_drama_storyboard',
+  'short_drama_reference_assets',
+  'short_drama_characters',
+  'short_drama_art',
+  'short_drama_staging',
+];
+
 export const reportTitles: Record<VisualDesignReportKind, string> = {
   short_drama_storyboard: '完整分镜报告',
   short_drama_reference_assets: '完整参考素材',

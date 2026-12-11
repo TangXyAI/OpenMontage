@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { mediaURL } from '../lib/api';
 import { buildVisualDesignModel } from './visual-design-model.mjs';
 import { AssetInspector } from './VisualDesignAssetInspector';
-import { VisualDesignReportDrawer, type VisualDesignReportKind } from './VisualDesignReportDrawer';
+import { VisualDesignReportDrawer, reportKinds, type VisualDesignReportKind } from './VisualDesignReportDrawer';
 import { ShortDramaReport } from './ShortDramaReports';
 import {
   ShotInspector,
@@ -160,6 +160,10 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
 
   const stageArtifacts = stage?.artifacts ?? {};
   const projectArtifacts = s?.artifacts ?? {};
+  const availableReports = useMemo(
+    () => new Set(reportKinds.filter(kind => Boolean(stage?.artifacts?.[kind]))),
+    [stage?.artifacts],
+  );
   const model = useMemo(() => buildVisualDesignModel({
     storyboard: stageArtifacts.short_drama_storyboard,
     referenceAssets: stageArtifacts.short_drama_reference_assets,
@@ -182,9 +186,9 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
     setSelectedAsset(null);
     setReport(null);
   };
-  const openReport = (kind: VisualDesignReportKind) => {
+  const openReport = (kind: VisualDesignReportKind, trigger?: HTMLElement | null) => {
     const active = document.activeElement;
-    reportTrigger.current = active instanceof HTMLElement ? active : null;
+    reportTrigger.current = trigger ?? (active instanceof HTMLElement ? active : null);
     setReport(kind);
   };
   const closeReport = () => setReport(null);
@@ -208,8 +212,9 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
             onSelectShot={selectShot}
             onSelectAsset={setSelectedAsset}
             onOpenReport={openReport}
+            availableReports={availableReports}
           />
-        : <ShotInspector shot={selectedShot} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} onOpenReport={openReport} report={report}/>}
+        : <ShotInspector shot={selectedShot} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} onOpenReport={openReport} availableReports={availableReports} report={report}/>}
     </div>
     <VisualDesignReportDrawer open={report !== null} kind={report} onClose={closeReport} onRestoreFocus={restoreReportFocus}>
       {report && reportValue
@@ -218,9 +223,12 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
             value={reportValue}
             project={projectId}
             images={s.character_images || {}}
-            context={stage.artifacts || s.artifacts}
-            quality={stage.review_artifacts?.quality_checks}
-            approved={stage.human_approved === true}
+            // Character reviews must use the anchors recorded at this checkpoint,
+            // like DramaWorkspace; every other report needs the project artifacts
+            // (script, outline) that the checkpoint does not carry.
+            context={report === 'short_drama_characters' ? stage?.artifacts : s.artifacts}
+            quality={stage?.review_artifacts?.quality_checks}
+            approved={stage?.human_approved === true}
           />
         : <p className="vd-drawer-empty">该阶段暂无可用的完整报告。</p>}
     </VisualDesignReportDrawer>

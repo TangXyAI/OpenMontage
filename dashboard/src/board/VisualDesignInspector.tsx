@@ -89,7 +89,8 @@ interface ShotInspectorProps {
   scenes: VisualDesignScene[];
   selectedAsset: SelectedAsset;
   onSelectAsset: (asset: SelectedAsset) => void;
-  onOpenReport: (kind: VisualDesignReportKind) => void;
+  onOpenReport: (kind: VisualDesignReportKind, trigger: HTMLElement) => void;
+  availableReports: ReadonlySet<VisualDesignReportKind>;
   report: VisualDesignReportKind | null;
 }
 
@@ -215,7 +216,7 @@ const assetKindLabel = (kind: NonNullable<SelectedAsset>['kind']) => {
   return '锚图';
 };
 
-export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, onOpenReport, report }: ShotInspectorProps) {
+export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, onOpenReport, availableReports, report }: ShotInspectorProps) {
   return <aside className="vd-inspector" aria-label="镜头检视" data-report={report ?? undefined} data-asset={selectedAsset ? `${selectedAsset.kind}:${selectedAsset.id}` : undefined}>
     {shot ? <>
       <header className="vd-inspector-head">
@@ -229,7 +230,7 @@ export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelec
       <GapsBlock gaps={shot.gaps}/>
       <section className="vd-block vd-report-actions" aria-label="完整报告">
         <h3>完整报告</h3>
-        <div className="vd-report-buttons">{fullReports.map(([kind, label]) => <button key={kind} type="button" className="vd-report-button" onClick={() => onOpenReport(kind)}>{label}</button>)}</div>
+        <div className="vd-report-buttons">{fullReports.map(([kind, label]) => <button key={kind} type="button" className="vd-report-button" disabled={!availableReports.has(kind)} onClick={event => onOpenReport(kind, event.currentTarget)}>{label}</button>)}</div>
       </section>
       <p className="vd-asset-hint" aria-live="polite">{selectedAsset ? `已选择 ${assetKindLabel(selectedAsset.kind)} ${selectedAsset.id}` : '点击资产查看详情'}</p>
     </> : <div className="vd-inspector-empty">
