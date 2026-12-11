@@ -1247,7 +1247,7 @@ function visualDesignFixture(active: 'visual_design' | 'drama_script' = 'visual_
 
 test('分镜镜头卡显示机位视图与缺失警告', async ({ page }) => {
   await open(page, visualDesignFixture());
-  const cards = page.locator('[data-artifact="short_drama_storyboard"] .shot-card');
+  const cards = page.locator('.vd-shot-card');
   await expect(cards.nth(0).getByText('S01-V2', { exact: true })).toBeVisible();
   await expect(cards.nth(0).getByText('reverse_180', { exact: true })).toBeVisible();
   await expect(cards.nth(1).getByText('未绑定机位视图', { exact: true })).toBeVisible();
@@ -1279,7 +1279,10 @@ test('隐式锚图补齐切引用的视图类型', async ({ page }) => {
 
 test('场景视图区块显示物件子集对比与批准状态', async ({ page }) => {
   await open(page, visualDesignFixture());
-  const report = page.locator('[data-artifact="short_drama_reference_assets"]');
+  await page.locator('.vd-shot-card').nth(1).click();
+  await page.getByRole('button', { name: '打开完整参考素材' }).click();
+  const report = page.getByRole('dialog').locator('[data-artifact="short_drama_reference_assets"]');
+  await expect(report.locator('.scene-view-groups')).toBeVisible();
   await expect(report.getByText('S01-V2', { exact: true })).toBeVisible();
   await expect(report.getByText(/可见物件/)).toBeVisible();
   await expect(report.getByText(/可见物件：2 项 \/ 锚图：3 项/)).toBeVisible();
@@ -1305,19 +1308,22 @@ test('叙事切分区块显示段意、节拍与未覆盖警告', async ({ page 
 
 test('人物区块显示角色、造型与参考图组批准状态', async ({ page }) => {
   await open(page, visualDesignFixture());
-  const overview = page.locator('[data-artifact="short_drama_characters"] .character-status-overview');
+  await page.locator('.vd-shot-card').nth(1).click();
+  await page.getByRole('button', { name: '打开完整人物档案' }).click();
+  const overview = page.getByRole('dialog').locator('[data-artifact="short_drama_characters"] .character-status-overview');
   await expect(overview.getByText('林夏', { exact: true })).toBeVisible();
   await expect(overview.getByText('日常装 · 已批准', { exact: true })).toBeVisible();
   await expect(overview.getByText('已批准', { exact: true })).toBeVisible();
 });
 
-test('视觉设计新增区块在 375px 可见且不横向溢出', async ({ page }) => {
+test('视觉设计工作在 375px 可见且不横向溢出', async ({ page }) => {
   await open(page, visualDesignFixture('drama_script'));
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(page.locator('[data-artifact="short_drama_shot_outline"] .narrative-cut').first()).toBeVisible();
   await page.getByRole('navigation', { name: '制作阶段' }).getByRole('button', { name: /02 视觉设计/ }).click();
-  await expect(page.locator('[data-artifact="short_drama_reference_assets"] .scene-view-groups')).toBeVisible();
-  await expect(page.locator('[data-artifact="short_drama_characters"] .character-status-overview')).toBeVisible();
-  await expect(page.locator('[data-artifact="short_drama_storyboard"] .shot-location-view').first()).toBeVisible();
+  await expect(page.locator('.vd-coverage')).toBeVisible();
+  await expect(page.locator('.vd-shot-card').first()).toBeVisible();
+  await page.locator('.vd-shot-card').nth(1).click();
+  await expect(page.locator('.vd-inspector')).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
