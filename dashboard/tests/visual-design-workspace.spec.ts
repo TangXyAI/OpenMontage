@@ -1,0 +1,49 @@
+import { test, expect, type Page } from '@playwright/test';
+
+const fixturePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOIq1gBAAK2AX/CkPfYAAAAAElFTkSuQmCC', 'base64');
+
+function visualDesignState() {
+  const artifacts = {
+    short_drama_characters: { characters: [{ id: 'C01', name: '沈知微', role: '主角' }] },
+    short_drama_art: { scenes: [{ id: 'S01', name: '渡船', description: '木船' }] },
+    short_drama_reference_assets: { scene_images: [
+      { scene_id: 'S01', view_id: 'S01-V1', role: 'establishing', status: 'approved', approved: true, path: 'a.png', sha256: 'a'.repeat(64), anchor_inventory: [{ name: '门', count: 1 }] },
+      { scene_id: 'S01', view_id: 'S01-V2', role: 'reverse_180', status: 'approved', approved: true, path: 'b.png', sha256: 'b'.repeat(64), visible_inventory: [{ name: '门', count: 1 }] },
+    ], character_references: [] },
+    short_drama_staging: { scenes: [{ ep: 1, scene: 1, sceneId: 'S01' }] },
+    short_drama_storyboard: {
+      locationViews: [
+        { view_id: 'S01-V1', scene_id: 'S01', role: 'establishing', source: 'reference_assets', facing: '南', visible_elements: ['门'] },
+        { view_id: 'S01-V2', scene_id: 'S01', role: 'reverse_180', source: 'derived', derived_from: 'S01-V1', facing: '北', visible_elements: ['窗'] },
+      ],
+      episodes: [{ ep: 1, segments: [
+        { id: 'E01-01', sceneIndex: 1, narrativeSegmentId: 'E01-NS01', ambientMotion: '雾在动', cuts: [
+          { seconds: 3, size: 'medium', camera: 'Static Shot', characters: ['C01'], outfit_context: '学生装', frame: 'f1', shot: 's1' },
+          { seconds: 3, size: 'medium', camera: 'Static Shot', characters: ['C01'], locationViewId: 'S01-V2', frame: 'f2', shot: 's2' },
+        ] },
+        { id: 'E01-02', sceneIndex: 1, narrativeSegmentId: 'E01-NS02', ambientMotion: '雾在动', cuts: [
+          { seconds: 3, size: 'medium', camera: 'Static Shot', characters: ['C01'], locationViewId: 'S01-V1', frame: 'f3', shot: 's3' },
+        ] },
+      ] }],
+    },
+  };
+  const shotOutline = { episodes: [{ ep: 1, segments: [{ id: 'E01-NS01', summary: '开场', beatRange: ['B01','B03'], approxSeconds: 9 }, { id: 'E01-NS02', summary: '推进', beatRange: ['B04','B05'], approxSeconds: 3 }] }] };
+  return { project_id: 'fixture', title: '视觉设计演示', pipeline: { pipeline_type: 'short-drama' }, has_pipeline_state: true,
+    stages: [{ name: 'visual_design', status: 'awaiting_human', produces: Object.keys(artifacts), artifacts, report_path: '' }],
+    artifacts: { ...artifacts, short_drama_shot_outline: shotOutline }, storyboard: null, media: { renders: [], snapshots: [], music: [] }, events: [], character_images: {} };
+}
+
+async function open(page: Page) {
+  await page.route('**/api/project/fixture/state', route => route.fulfill({ json: visualDesignState() }));
+  await page.route(/\/(?:media|thumb)\/fixture\//, route => route.fulfill({ contentType: 'image/png', body: fixturePng }));
+  await page.goto('/p/fixture?static=1');
+}
+
+test('visual_design page shows coverage and shot canvas, not stacked reports', async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole('button', { name: '筛选：未绑定机位' })).toBeVisible();
+  await expect(page.locator('.vd-shot-card')).toHaveCount(3);
+  await expect(page.locator('.drama-report')).toHaveCount(0);
+  await page.locator('.vd-shot-card').nth(1).click();
+  await expect(page.locator('.vd-shot-card').nth(1)).toHaveAttribute('aria-current', 'true');
+});

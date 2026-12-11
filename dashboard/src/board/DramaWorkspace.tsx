@@ -6,6 +6,7 @@ import { Slider } from '../components/ui/slider';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { mediaURL } from '../lib/api';
 import { ExpandableValue, ShortDramaReport } from './ShortDramaReports';
+import { VisualDesignWorkspace } from './VisualDesignWorkspace';
 import { Scene } from './Scene';
 import './drama-workspace.css';
 
@@ -88,7 +89,7 @@ export function DramaWorkspace({s,stage,awaiting,entries,projectId,backUrl,error
         <main className="studio-content-main" id="studio-main">
           <header className="studio-page-heading"><div className="studio-page-intro"><div className="studio-eyebrow"><span>{String(stageIndex+1).padStart(2,'0')}</span><i/> {info.en}</div><div className="studio-title-row"><h1>{info.title}</h1><ReplayControls bounds={bounds} replay={replay} setReplay={setReplay}/></div><div className="studio-heading-foot"><p>{info.description}</p><div className="studio-page-meta"><span className={`studio-status ${stage?.status||'pending'}`}><i/>{stateLabel(stage?.status)}</span>{displayDate(stage?.timestamp)&&<span className="studio-updated">更新于 {displayDate(stage.timestamp)}</span>}</div></div></div></header>
           <StageNotices s={s} stage={stage} awaiting={awaiting} error={error} replay={replay} setReplay={setReplay} setSelected={setSelected}/>
-          <div className="studio-report-area">{entries.length?entries.map(([name,value])=><ShortDramaReport
+          <div className="studio-report-area">{stage?.name==='visual_design'?<VisualDesignWorkspace s={s} stage={stage} projectId={projectId}/>:entries.length?entries.map(([name,value])=><ShortDramaReport
             key={name==='quality_checks'?`${stage?.name}:${name}`:name} name={name} value={value} project={projectId} images={s.character_images||{}}
             // Character reviews must use the anchors recorded at this checkpoint.
             context={['short_drama_characters','character_anchor_sample'].includes(name) ? stage?.artifacts : s.artifacts}
