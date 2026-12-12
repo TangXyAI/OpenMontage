@@ -118,3 +118,19 @@
 .studio-report-area>.cast-report{min-width:0}
 .studio-report-area>.cast-report .characters,.studio-report-area>.cast-report .character-status-overview{min-width:0}
 .character-status-overview .drama-table{min-width:0}
+
+/* The episode strip must shrink with its grid cell instead of widening the page. */
+.studio-content-main,.studio-report-area,.studio-report-area>.screenplay-report{min-width:0}
+.screenplay-report .episode-selector{max-width:100%;min-width:0;flex-wrap:wrap;overflow-x:visible;padding-top:0}
+.screenplay-report .script-episode-head h4{scroll-margin-top:24px}
+.screenplay-report .script-dialogue{margin:16px auto}
+.screenplay-report .script-dialogue .report-copy{opacity:0;transition:opacity .15s}
+.screenplay-report .script-dialogue:hover .report-copy,.screenplay-report .script-dialogue:focus-within .report-copy{opacity:1}
+.script-review-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px}
+.script-review-actions a{color:var(--accent)}
+.script-review-actions .button{min-height:36px}
+.script-replay{margin:0 0 12px;color:var(--muted);font-size:12px}
+.script-replay summary{cursor:pointer}.script-replay .studio-replay{margin-top:10px;max-width:600px;min-width:0}
+.script-support,.script-quality{border-top:1px solid var(--line);padding:20px 0}
+.script-quality details{padding:8px 0}.script-quality li{margin:10px 0}.script-quality li p{margin:4px 0;color:var(--muted)}
+@media(hover:none){.screenplay-report .script-dialogue .report-copy{opacity:1}}

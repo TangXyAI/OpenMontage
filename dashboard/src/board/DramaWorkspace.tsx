@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowUpRight, Clapperboard, Film, PanelRightOpen, Pause, Play, X } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -44,9 +45,13 @@ function StudioContext({s,decisions}:{s:Data;decisions:Data[]}) {
 }
 
 function StageNotices({s,stage,awaiting,error,replay,setReplay,setSelected}:Pick<Props,'s'|'stage'|'awaiting'|'error'|'replay'|'setReplay'|'setSelected'>) {
+  const [copyStatus,setCopyStatus]=useState('');
+  const limitations=Array.isArray(stage?.review_artifacts?.quality_checks?.limitations)?stage.review_artifacts.quality_checks.limitations.filter((item:unknown)=>typeof item==='string'):[];
+  const structuredEpisodes=Array.from(new Set<number>((Array.isArray(stage?.review?.findings)?stage.review.findings:[]).flatMap((finding:Data)=>[finding.episode,...(Array.isArray(finding.episodes)?finding.episodes:[])]).filter((episode:unknown):episode is number=>typeof episode==='number'&&Number.isInteger(episode)&&stage?.artifacts?.short_drama_script?.episodes?.some((item:Data)=>item.ep===episode)) as number[]));
+  const copyFeedback=async()=>{try{await navigator.clipboard.writeText('剧本审阅反馈\n集数：\n场次或位置：\n问题：\n希望如何修改：');setCopyStatus('已复制');}catch{setCopyStatus('复制失败');}};
   return <>
     {error && <div className="studio-alert" role="status">连接暂时中断，正在显示上次获取的内容。</div>}
-    {awaiting && stage?.name===awaiting.name&&!replay&&<div className="studio-alert"><span className="studio-alert-dot"/><div><b>这一阶段正在等待你的审阅</b><p>浏览下方内容后，可在聊天中确认或提出修改。</p></div><span className="studio-alert-mark">REVIEW</span></div>}
+    {awaiting && stage?.name===awaiting.name&&!replay&&<div className="studio-alert"><span className="studio-alert-dot"/><div><b>这一阶段正在等待你的审阅</b><p>浏览下方内容后，可在当前聊天中确认或提出修改。</p>{stage.name==='drama_script'&&<><p>{typeof stage.review?.summary==='string'?stage.review.summary:null}</p>{limitations.map((item:string)=><p key={item}>{item}</p>)}<div className="script-review-actions">{structuredEpisodes.map(episode=><Button key={episode} variant="outline" onClick={()=>{const buttons=Array.from(document.querySelectorAll<HTMLButtonElement>('.screenplay-report .episode-selector button'));buttons.find(button=>button.textContent?.trim()===`第 ${episode} 集`)?.click();}}>查看第 {episode} 集</Button>)}{stage.review&&<a href="#stage-review" onClick={()=>{const el=document.getElementById('stage-review');if(el instanceof HTMLDetailsElement)el.open=true;}}>查看完整审阅意见</a>}<Button variant="outline" onClick={copyFeedback}>复制反馈模板</Button><span role="status">{copyStatus}</span></div></>}</div><span className="studio-alert-mark">REVIEW</span></div>}
     {awaiting && (stage?.name!==awaiting.name||replay)&&<div className="studio-alert"><span className="studio-alert-dot"/><div><b>{stageInfo(awaiting.name).title}等待审阅</b><p>你可以随时返回待审阅的阶段。</p></div><Button variant="outline" onClick={()=>{setReplay(null);setSelected(awaiting.name);}}>返回待审阅阶段</Button></div>}
     {!s.has_pipeline_state&&<div className="studio-alert">此项目没有检查点，展示磁盘上发现的媒体。</div>}
     {replay&&<div className="studio-alert">回放中未验证的历史内容不会显示。</div>}
@@ -74,7 +79,7 @@ function ReplayControls({bounds,replay,setReplay}:Pick<Props,'bounds'|'replay'|'
 
 function StageReview({review}:{review:Data|undefined}) {
   if(!review)return null;
-  return <details className="studio-review-details"><summary>查看审阅意见 <ArrowUpRight size={14}/></summary>{review.summary&&<p>{typeof review.summary==='string'?review.summary:JSON.stringify(review.summary)}</p>}{(review.findings||[]).map((finding:Data)=><div className="studio-review-finding" key={`${finding.title}:${finding.description}`}><b>{finding.title}</b><p>{finding.description}</p><p>{finding.action||finding.proposed_fix||finding.proposed_change}</p></div>)}</details>;
+  return <details id="stage-review" className="studio-review-details"><summary>查看审阅意见 <ArrowUpRight size={14}/></summary>{review.summary&&<p>{typeof review.summary==='string'?review.summary:JSON.stringify(review.summary)}</p>}{(review.findings||[]).map((finding:Data)=><div className="studio-review-finding" key={`${finding.title}:${finding.description}`}><b>{finding.title}</b><p>{finding.description}</p><p>{finding.action||finding.proposed_fix||finding.proposed_change}</p></div>)}</details>;
 }
 
 export function DramaWorkspace({s,stage,awaiting,entries,projectId,backUrl,error,replay,bounds,setReplay,setSelected,renderIndex,setRenderIndex,decisions,previews,setPreviews}:Props) {
@@ -88,7 +93,7 @@ export function DramaWorkspace({s,stage,awaiting,entries,projectId,backUrl,error
       <StudioNavigation s={s} stage={stage} setSelected={setSelected}/>
       <div className="studio-content">
         <main className="studio-content-main" id="studio-main">
-          <header className="studio-page-heading"><div className="studio-page-intro"><div className="studio-eyebrow"><span>{String(stageIndex+1).padStart(2,'0')}</span><i/> {info.en}</div><div className="studio-title-row"><h1>{info.title}</h1><ReplayControls bounds={bounds} replay={replay} setReplay={setReplay}/></div><div className="studio-heading-foot"><p>{info.description}</p><div className="studio-page-meta"><span className={`studio-status ${stage?.status||'pending'}`}><i/>{stateLabel(stage?.status)}</span>{displayDate(stage?.timestamp)&&<span className="studio-updated">更新于 {displayDate(stage.timestamp)}</span>}</div></div></div></header>
+          <header className="studio-page-heading"><div className="studio-page-intro"><div className="studio-eyebrow"><span>{String(stageIndex+1).padStart(2,'0')}</span><i/> {info.en}</div><div className="studio-title-row"><h1>{info.title}</h1>{stage?.name!=='drama_script'&&<ReplayControls bounds={bounds} replay={replay} setReplay={setReplay}/>}</div>{stage?.name==='drama_script'&&bounds&&<details className="script-replay" open={!!replay}><summary>制作回放{!replay&&' · 实时'}</summary><ReplayControls bounds={bounds} replay={replay} setReplay={setReplay}/></details>}<div className="studio-heading-foot"><p>{info.description}</p><div className="studio-page-meta"><span className={`studio-status ${stage?.status||'pending'}`}><i/>{stateLabel(stage?.status)}</span>{displayDate(stage?.timestamp)&&<span className="studio-updated">更新于 {displayDate(stage.timestamp)}</span>}</div></div></div></header>
           <StageNotices s={s} stage={stage} awaiting={awaiting} error={error} replay={replay} setReplay={setReplay} setSelected={setSelected}/>
           <div className="studio-report-area">{stage?.name==='visual_design'?<VisualDesignWorkspace s={s} stage={stage} projectId={projectId}/>:entries.length?entries.map(([name,value])=><ShortDramaReport
             key={name==='quality_checks'?`${stage?.name}:${name}`:name} name={name} value={value} project={projectId} images={s.character_images||{}}

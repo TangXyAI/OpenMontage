@@ -1,4 +1,5 @@
-import { useEffect, useId, useState, type ComponentType } from 'react';
+import { useEffect, useId, useRef, useState, type ComponentType } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent, DialogTrigger } from '../components/ui/dialog';
@@ -144,12 +145,12 @@ function SemanticPanel({value,checks,context}:{value:Data;checks:[string,string]
   return <details className="report-semantic"><summary>查看语义评审</summary><ul>{results.map(item=><li key={item.id}><b>{item.label}：{item.ok===null?'待评审':item.ok?'通过':'未通过'}</b><p>{item.detail}</p></li>)}</ul>{reviewed&&<p>评审模型：{value.semantic_review?.model}</p>}</details>;
 }
 
-function ReportTools({value,project,quality,filename,checks,semanticContext}:{value:Data;project:string;quality?:Data;filename:string;checks?:[string,string][];semanticContext?:Data}) {
+function ReportTools({value,project,quality,filename,checks,semanticContext,showQuality=true}:{value:Data;project:string;quality?:Data;filename:string;checks?:[string,string][];semanticContext?:Data;showQuality?:boolean}) {
   const download=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);};
   const verdicts=checks?.map(([id])=>semanticVerdict(value,id,semanticContext).ok);
   const done=verdicts?.filter(result=>result!==null).length;
   const failed=verdicts?.filter(result=>result===false).length||0;
-  return <><div className="report-tools"><Button variant="outline" onClick={download}>导出 JSON</Button>{quality?<ExpandableValue title="查看质量检查" name="质量检查" value={quality} project={project}/>:<p className="muted">质量检查尚未提供</p>}{checks&&<span>语义评审 {done} / {checks.length}</span>}{failed>0&&<span role="alert">{failed} 项未通过</span>}</div>{checks&&<SemanticPanel value={value} checks={checks} context={semanticContext}/>}</>;
+  return <><div className="report-tools"><Button variant="outline" onClick={download}>导出 JSON</Button>{showQuality&&(quality?<ExpandableValue title="查看质量检查" name="质量检查" value={quality} project={project}/>:<p className="muted">质量检查尚未提供</p>)}{checks&&<span>语义评审 {done} / {checks.length}</span>}{failed>0&&<span role="alert">{failed} 项未通过</span>}</div>{checks&&<SemanticPanel value={value} checks={checks} context={semanticContext}/>}</>;
 }
 
 function CopyText({text,label}:{text:string;label:string}) {
@@ -188,18 +189,20 @@ function BriefReport({value,project,approved,sourceFiles=[]}:{value:Data;project
 
 function ScreenplayReport({value,project,context,quality}:{value:Data;project:string;context:Data;quality?:Data}) {
   const episodes=records(value.episodes);
-  const [selected,setSelected]=useState(0);
-  const episode=episodes[Math.min(selected,Math.max(0,episodes.length-1))];
+  const [params,setParams]=useSearchParams();
+  const headingRef=useRef<HTMLHeadingElement>(null);
+  const episodeParam=params.get('episode');
+  const found=episodes.findIndex((item,i)=>String(item.ep??i+1)===episodeParam);
+  const selected=found<0?0:found;
+  const episode=episodes[selected];
+  const selectEpisode=(index:number)=>{const next=new URLSearchParams(params); next.set('episode',String(episodes[index].ep??index+1)); setParams(next); requestAnimationFrame(()=>headingRef.current?.scrollIntoView({block:'start',behavior:'instant'}));};
   const characters=records(context.short_drama_outline?.characters);
   const locations=records(context.short_drama_outline?.scenes);
   const nameFor=(id:string,items:Data[])=>items.find(item=>item.id===id)?.name||id;
   return <article className="artifact drama-report screenplay-report" data-artifact="short_drama_script">
-    <ReportMasthead kicker="SCREENPLAY" label="分集剧本" title="故事，在这里发生" code="THE SCRIPT"/>
-    <ReportTools value={value} project={project} quality={quality} filename="script.json" checks={[["duration","时长"],["hook-open","钩子兑现"],["action-prose","动作与对白"]]}/>
-    <ScriptOverview episodes={episodes} characters={characters} locations={locations}/>
     {!episode?<p className="muted script-empty">暂无剧本内容。</p>:<>
-      <div className="episode-selector" aria-label="选择剧集">{episodes.map((ep,i)=><Button key={ep.ep??JSON.stringify(ep)} variant={selected===i?'default':'ghost'} aria-pressed={selected===i} onClick={()=>setSelected(i)}>第 {ep.ep??i+1} 集</Button>)}</div>
-      <div className="script-episode-head"><div><span>EPISODE {String(episode.ep??selected+1).padStart(2,'0')}</span><h4>第 {episode.ep??selected+1} 集</h4></div>{episode.targetSeconds!=null&&<small>目标时长 {episode.targetSeconds} 秒</small>}</div>
+      <div className="episode-selector" aria-label="选择剧集">{episodes.map((ep,i)=><Button key={ep.ep??JSON.stringify(ep)} variant={selected===i?'default':'ghost'} aria-pressed={selected===i} onClick={()=>selectEpisode(i)}>第 {ep.ep??i+1} 集</Button>)}</div>
+      <div className="script-episode-head"><div><span>EPISODE {String(episode.ep??selected+1).padStart(2,'0')}</span><h4 ref={headingRef} tabIndex={-1}>第 {episode.ep??selected+1} 集</h4></div>{episode.targetSeconds!=null&&<small>目标时长 {episode.targetSeconds} 秒</small>}</div>
       {episode.hook&&<p className="script-hook"><span>本集开场</span>{episode.hook}</p>}
       <div className="script-scenes">{keyed(records(episode.scenes)).map(({item:scene,key},index)=><section className="script-scene" key={key}><div className="script-scene-heading"><span>{String(index+1).padStart(2,'0')}</span><b>{scene.heading||nameFor(scene.sceneId,locations)||'未命名场景'}</b>{scene.lighting&&<small>{scene.lighting}</small>}</div><div className="script-scene-body">{keyed(records(scene.flow)).map(({item:beat,key})=>{
         if(beat.speaker||beat.line)return <div className="script-dialogue" key={key}><b>{nameFor(beat.speaker,characters)}</b>{beat.delivery&&<small>（{beat.delivery}）</small>}<p>{beat.line||beat.text}</p>{typeof beat.line==='string'&&<CopyText text={beat.line} label="复制台词"/>}</div>;
@@ -208,7 +211,18 @@ function ScreenplayReport({value,project,context,quality}:{value:Data;project:st
       })}</div><ExpandableValue title="查看场次信息" name="场次" value={Object.fromEntries(Object.entries(scene).filter(([key])=>key!=='flow'))} project={project} className="script-extra"/></section>)}</div>
       {episode.cliff&&<div className="script-cliff"><span>本集悬念</span><p>{episode.cliff}</p></div>}
     </>}
+    <details className="script-support"><summary>剧本概览与导出</summary><ScriptOverview episodes={episodes} characters={characters} locations={locations}/></details><ReportTools value={value} project={project} showQuality={false} filename="script.json" checks={[["duration","时长"],["hook-open","钩子兑现"],["action-prose","动作与对白"]]}/>
+    <ScriptQuality quality={quality} project={project} episodes={episodes}/>
   </article>;
+}
+
+function ScriptQuality({quality,project,episodes}:{quality?:Data;project:string;episodes:Data[]}) {
+  if(!quality)return <p className="muted">质量检查尚未提供</p>;
+  const rows=records(quality.episode_checks);
+  const status=(row:Data|undefined)=>!row?'pending':row.status==='fail'||row.status==='failed'||records(row.checks).some(c=>c.ok===false)?'fail':row.status==='pass'&&records(row.checks).length>0&&records(row.checks).every(c=>c.ok===true&&c.run!==false)?'pass':'pending';
+  const counts={pass:0,fail:0,pending:0};
+  for(const [i,ep] of episodes.entries()){const row=rows.find(r=>String(r.episode)===String(ep.ep??i+1));counts[status(row)]++;}
+  return <section className="script-quality"><h3>质量检查</h3><p><span>{counts.pass} 集通过</span> · <span>{counts.fail} 集未通过</span> · <span>{counts.pending} 集待检查</span></p>{rows.map((row,i)=><details key={`${row.episode}:${i}`}><summary>第 {row.episode??i+1} 集检查详情</summary><ul>{records(row.checks).map((check,j)=><li key={j}><b>{check.label||check.name||check.id||'检查项'}：{check.run===false||typeof check.ok!=='boolean'?'待检查':check.ok?'通过':'未通过'}</b>{check.detail&&<p>{check.detail}</p>}</li>)}</ul></details>)}<ExpandableValue title="查看完整质量检查" name="质量检查" value={quality} project={project}/></section>;
 }
 
 function StoryboardProduction({board,script}:{board:Data;script:Data|undefined}) {
@@ -368,7 +382,7 @@ function NarrativeCutReport({value,context}:SpecializedProps) {
           const id=typeof segment.id==='string'?segment.id:'';
           const isCovered=!!id&&covered.has(id);
           const state=!hasStoryboard?'待分镜':isCovered?'已覆盖':'未覆盖';
-          const range=Array.isArray(segment.beatRange)&&segment.beatRange.length===2?`${segment.beatRange[0]} – ${segment.beatRange[1]}`:'未填写';
+          const range=Array.isArray(segment.flowRange)&&segment.flowRange.length===2&&Number.isInteger(segment.sceneIndex)?`第 ${segment.sceneIndex+1} 场 · 第 ${segment.flowRange[0]+1}–${segment.flowRange[1]+1} 拍`:Array.isArray(segment.beatRange)&&segment.beatRange.length===2?`${segment.beatRange[0]} – ${segment.beatRange[1]}`:'未填写';
           return <article className="narrative-cut" key={id||JSON.stringify(segment)}>
             <div className="narrative-cut-head"><span>{id||`第 ${segmentIndex+1} 段`}</span><b className={!hasStoryboard?'is-pending':isCovered?'is-covered':'is-missing'}>{state}</b></div>
             <p className="narrative-cut-summary">{typeof segment.summary==='string'&&segment.summary?segment.summary:'未填写'}</p>

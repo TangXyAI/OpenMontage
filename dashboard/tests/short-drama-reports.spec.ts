@@ -1327,3 +1327,44 @@ test('视觉设计工作在 375px 可见且不横向溢出', async ({ page }) =>
   await expect(page.locator('.vd-inspector')).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('分集剧本选集不撑宽页面并支持链接与历史', async ({page}) => {
+  const episodes=Array.from({length:36},(_,i)=>({ep:i+1,scenes:[{heading:`场景 ${i+1}`,flow:[{action:`正文 ${i+1}`}]}]}));
+  await page.setViewportSize({width:1512,height:761});
+  await open(page,state('drama_script','short_drama_script',{episodes}));
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  const strip=page.locator('.screenplay-report .episode-selector');
+  expect(await strip.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  expect((await page.getByRole('button',{name:'第 36 集',exact:true}).boundingBox())!.y).toBeGreaterThan((await page.getByRole('button',{name:'第 1 集',exact:true}).boundingBox())!.y);
+  await page.getByRole('button',{name:'第 22 集',exact:true}).click();
+  await expect(page).toHaveURL(/episode=22/);
+  await expect(page.getByRole('heading',{name:'第 22 集',exact:true})).toBeInViewport();
+  await page.reload();
+  await expect(page.getByText('正文 22',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'第 23 集',exact:true}).click();
+  await page.goBack();
+  await expect(page.getByText('正文 22',{exact:true})).toBeVisible();
+  await page.setViewportSize({width:375,height:812});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(await strip.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+});
+
+test('分集剧本审阅摘要与质量结果可读', async ({page}) => {
+  const fixture=state('drama_script','short_drama_script',{episodes:[{ep:1,scenes:[]}]});
+  Object.assign(fixture.stages[0],{review:{summary:'请检查连续性',findings:[]},review_artifacts:{quality_checks:{episode_checks:[{episode:1,status:'fail',checks:[{name:'时长',ok:false,detail:'需要复核'}]}],limitations:['时长未经实测']}}});
+  await open(page,fixture);
+  await expect(page.getByText('请检查连续性',{exact:true}).first()).toBeVisible();
+  await expect(page.getByText('时长未经实测',{exact:true}).first()).toBeVisible();
+  await expect(page.getByText('1 集未通过',{exact:true})).toBeVisible();
+  await page.getByText('第 1 集检查详情',{exact:true}).click();
+  await expect(page.locator('.script-quality li').getByText('需要复核',{exact:true})).toBeVisible();
+});
+
+test('无效集数和空剧本安全回退',async({page})=>{
+  const fixture=state('drama_script','short_drama_script',{episodes:[{ep:1,scenes:[]}]});
+  await open(page,fixture);
+  await page.goto('/p/fixture?static=1&episode=999');
+  await expect(page.getByRole('heading',{name:'第 1 集',exact:true})).toBeVisible();
+  await open(page,state('drama_script','short_drama_script',{episodes:[]}));
+  await expect(page.getByText('暂无剧本内容。',{exact:true})).toBeVisible();
+});
