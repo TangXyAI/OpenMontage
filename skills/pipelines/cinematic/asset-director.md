@@ -38,7 +38,7 @@ For `narrative_generated` productions, work through this chain in order. Each st
 2. **Stress test.** Run every sheet against the four bars — identity across pose/angle/light, wardrobe constancy, spatial readability, and reusability — before locking it. **A failed stress test returns to asset design**: rewrite the descriptor, regenerate the sheet or plate, retest. Do not try to fix an asset failure with more video takes; the model is not the source of the inconsistency.
 3. **Optional 360° empty-scene sweep.** When coverage needs reverse angles or shot-reverse-shot, generate a slow 360° sweep of the empty location to fill in off-camera space and reduce drift when the camera crosses the axis.
 4. **Video character card.** Turn each locked five-view character set into a video character card: a short moving reference clip showing the character turning, blinking, speaking, and moving in the locked wardrobe. The card is the video-model identity anchor — stills alone do not hold identity in motion generation.
-5. **Model and route gate.** Before the first generation call, present the exact batch parameters — model id, resolution, duration, take count, and total cost — and confirm the approved decision with `lib.video_model_selection.require_selected_route(decision_log, route_id)`. If the route is a local H3 variant, read `proposal_packet.metadata.selected_variant`; its `runnable` flag must be true, and the variant decision must verify with `require_selected_route(decision_log, variant_id, subject=LOCAL_H3_DECISION_SUBJECT)`. Pass `checkpoint_name=variant["checkpoint_name"]` for HyperFlow, or `workflow_path=variant["workflow"]` plus `output_node=variant["output_node"]` for a stock API workflow. A UI-only workflow is a blocker: stop and show its export hint — never substitute HyperFlow for the variant the user chose. After the user confirms the batch, append a **second recorded decision** with `stage="assets"` so the gate verifies the confirmed parameters, not just the proposal pick:
+5. **Model and route gate.** Before the first generation call, present the exact batch parameters — model id, resolution, duration, take count, and total cost — and confirm the approved decision with `lib.video_model_selection.require_selected_route(decision_log, route_id)`. If the route is a local H3 variant, read `proposal_packet.metadata.selected_variant`; its `runnable` flag must be true, and the variant decision must verify with `require_selected_route(decision_log, variant_id, subject=LOCAL_H3_DECISION_SUBJECT)`. Pass `checkpoint_name=variant["checkpoint_name"]` for HyperFlow. For a stock API workflow, pass `workflow_path`, `output_node`, `workflow_model`, and the array-valued `workflow_model_stack` from the selected row; merge its `workflow_bindings` with the shot's prompt, seed, and reference-image bindings. The local H3 row must bind `workflow_model` to the unique `UNETLoader.unet_name` node so the graph loads the checkpoint in the approved decision. If that binding is missing, block the route rather than trusting the source graph's embedded default. A UI-only workflow is a blocker: stop and show its export hint — never substitute HyperFlow for the variant the user chose. After the user confirms the batch, append a **second recorded decision** with `stage="assets"` so the gate verifies the confirmed parameters, not just the proposal pick:
 
    ```python
    from lib.local_h3_variants import LOCAL_H3_DECISION_SUBJECT
@@ -204,6 +204,24 @@ and reference-image values into explicitly named nodes; unbound values remain
 unchanged. The configured ComfyUI server may be on another machine;
 do not describe the hosted H3 Partner Node as local inference. Read the
 ComfyUI and MiniMax H3 skills before generating.
+
+For the preferred Sulphur3 checkpoint, do not submit the shared 10Eros source
+workflow directly: its UNETLoader contains a different example checkpoint and
+its duration is wired through a frame formula. Prepare a project-local copy:
+
+```text
+node tools/_comfyui/prepare_sulphur3_workflow.mjs --source-workflow "<variant.workflow>" --workflow-format api --runnable true --project-root "<project_root>" --project-id "<project_id>" --aspect-ratio "<approved_profile.aspect_ratio>" --output-prefix "cinematic/<project_id>/shot" --variant-id "<variant.variant_id>" --checkpoint-name "<variant.checkpoint_name>" --family "<variant.family>" --quantization "<variant.quantization>" --output-node "<variant.output_node>"
+```
+
+Select the returned `workflow_variants.project_refmod` or
+`workflow_variants.native_ref2va` to match the approved conditioning decision;
+then pass its `workflow_path`, `output_node`, `workflow_bindings`,
+`workflow_model`, and array-valued `workflow_model_stack` to `comfyui_video`.
+Use the native-reference copy for approved still references or the
+project-RefMod copy for approved RefMods. This preparer handles still-image
+references; if a shot requires a native reference video or audio input, stop
+and use a workflow that explicitly supports those inputs rather than dropping
+them.
 
 Persist reusable references and takes with `lib.narrative_assets.NarrativeAssets`.
 Use `put_asset` for each character, location or prop state. In strict continuity

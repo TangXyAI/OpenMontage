@@ -84,11 +84,24 @@ print(render_local_h3_menu(variants))
 ```
 
 - List **every installed checkpoint**, including ones that cannot run yet. Show family,
-  quantization, supported operations, size, the matching workflow, and
-  `runnable`/`setup`.
+  quantization, supported operations, size, matching workflow, checkpoint binding/model
+  stack when available, and `runnable`/`setup`.
+- The installed `Sulphur3_10ErosMax_SingularityV2_TriPRISM_TurboFusion_realism_int8_convrot.safetensors`
+  is the preferred local H3 variant. Show it first and label it `PREFERRED` only when
+  the matching `10eros_singularity_base1.api.json` workflow is available and runnable.
+  This is a recommendation, not an automatic selection; record the user's project-level
+  variant choice as usual. If the preferred checkpoint or its production API workflow is
+  missing, show the blocker instead of substituting a different H3 variant.
+- For stock API H3 workflows, pass the selected row's `workflow_bindings`,
+  `workflow_model`, and array-valued `workflow_model_stack`. The checkpoint binding must
+  target the workflow's `UNETLoader.unet_name`; if there is no unique binding, block the
+  route rather than running the workflow's embedded checkpoint by accident.
+- For a new short-drama proposal, preselect this preferred checkpoint in the proposal while
+  keeping the variant choice and approval visible. On resume, retain the project's recorded
+  H3 choice.
 - HyperFlow has bundled API workflows, so its `fl2va`/`ref2va` variants are runnable.
-  Stock, hybrid, DaSiWa and Singularity variants are installed but their ComfyUI
-  workflows are UI-only on this machine; show the export hint instead of hiding them.
+  For other families, use each discovered row's actual `workflow_format` and `runnable`
+  state; never infer workflow readiness from the family name alone.
 - The user selects a `variant_id`. Map the menu rows with `variant_option` /
   `variant_route`, then record the choice under `provider_selection` /
   `Local H3 variant`:

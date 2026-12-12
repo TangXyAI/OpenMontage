@@ -123,3 +123,6 @@ reference/hell-grind/*.jsonl
 # playwright
 .playwright-mcp/
 
+# Superpowers plan execution ledgers and review workspaces
+.superpowers/
+

@@ -4,8 +4,9 @@ description: >
   End-to-end multi-episode AI short-drama production from source story through adaptation,
   screenplay, a single visual-design stage that produces the character/art bibles,
   reference inventory, image-grounded staging and storyboard, shot-level video generation,
-  episode edit, and final episode renders. Uses a dedicated local Singularity V2 Ref2VA
-  route by default when the installed workflow and hardware are ready.
+  episode edit, and final episode renders. Prefers the local Sulphur3 10Eros Ref2VA
+  route when its checkpoint, API workflow, and hardware are ready. Existing approved
+  Singularity V2 projects remain supported through their recorded route.
 category: cinematic
 stability: beta
 default_checkpoint_policy: guided
@@ -54,13 +55,14 @@ required_skills:
   - remotion-best-practices
 
 production_modes:
-  - name: singularity_v2_local
+  - name: sulphur3_10eros_local
     description: >
-      Character-led short-drama generation with the user's selected local MiniMax H3
-      Singularity V2 Ref2VA checkpoint and API-format ComfyUI workflow. Block if the
-      selected variant, workflow, server, nodes, or hardware are not ready; never
-      substitute another model automatically. The approved identity_refmod strategy requires
-      comfyui_refmod; explicitly approved text_only uses native scene references.
+      Default character-led short-drama generation with the user's selected local
+      Sulphur3 10Eros MiniMax H3 Ref2VA checkpoint and the matching API-format ComfyUI
+      workflow. Block if the exact variant, workflow, server, nodes, or hardware are not
+      ready; never substitute another model automatically. The approved identity_refmod
+      strategy requires comfyui_refmod; explicitly approved text_only uses native scene
+      references.
     required_tools:
       - comfyui_video
     optional_tools:
@@ -76,6 +78,26 @@ production_modes:
     best_for:
       - Reference-conditioned multi-episode character-led short drama
       - One local H3 MP4 per storyboard cut
+  - name: singularity_v2_local
+    description: >
+      Legacy local Singularity V2 route for projects whose proposal already approved that
+      checkpoint/workflow, or when a user explicitly selects it. Keep its dedicated API
+      workflow; do not silently switch between Singularity V2 and Sulphur3.
+    required_tools:
+      - comfyui_video
+    optional_tools:
+      - image_selector
+      - tts_selector
+      - music_gen
+      - audio_mixer
+      - comfyui_refmod
+      - video_compose
+    agent_skills:
+      - minimax-h3
+      - comfyui
+    best_for:
+      - Resuming approved Singularity V2 short-drama projects
+      - Explicitly selected legacy Singularity V2 H3 generation
 
 compatible_playbooks:
   recommended:
@@ -164,14 +186,15 @@ stages:
     human_approval_default: true
     review_focus:
       - Three production treatments preserve the approved story while differing visually
-      - Singularity V2 Ref2VA route, workflow readiness, full model stack, and hardware limits are explicit
+      - Preferred Sulphur3 10Eros route, workflow readiness, full model stack, and hardware limits are explicit
+      - A previously approved or explicitly selected Singularity V2 route is preserved and is never silently substituted
       - Cost, music, voiceover, runtime, and composition mode are presented before production asset generation
       - Both reference styles are locked in proposal metadata as character_reference_style and scene_reference_style
       - The character conditioning strategy is recorded before visual design, and identity_refmod also records the selected character IDs
       - No model substitution is implied by a fallback field
     success_criteria:
       - Schema-valid proposal_packet with approved production plan
-      - Singularity V2 route decision recorded before H3 generation
+      - The exact selected local H3 checkpoint and workflow decision are recorded before H3 generation
       - Music plan and both available composition runtimes presented
       - Proposal metadata locks character_reference_style, scene_reference_style and character_reference_strategy, plus character_reference_ids when the strategy is identity_refmod
 
@@ -282,7 +305,7 @@ stages:
     checkpoint_required: true
     human_approval_default: true
     review_focus:
-      - The selected Singularity V2 route, workflow hash, checkpoint, and embedded LoRA match the approved proposal
+      - The selected Sulphur3 10Eros or explicitly approved legacy Singularity V2 route, workflow hash, checkpoint, and model stack match the approved proposal
       - If identity_refmod was approved, comfyui_refmod and the project source catalog are ready; otherwise only the approved native Ref2VA image path is used
       - Every storyboard cut maps to one per-shot MP4 and exact reviewed prompt
       - ambientMotion and cameraTrigger are carried into each per-cut H3 prompt
@@ -309,7 +332,7 @@ stages:
         tools_available: [comfyui_video]
         review_focus:
           - One independent output path is listed for each storyboard cut
-          - The Singularity V2 API workflow, checkpoint, LoRA, and resource risks are visible
+          - The selected Sulphur3 10Eros workflow/checkpoint or legacy Singularity V2 stack and resource risks are visible
       - name: sample_shot
         description: "Generate and review one approved cut before the remaining shot batch"
         condition: short_drama_sample_shot_ready

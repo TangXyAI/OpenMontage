@@ -389,6 +389,18 @@ export async function prepareSingularityWorkflow({
     native_workflow_sha256: sha256(nativeSerialized),
     project_refmod_workflow_sha256: sha256(refmodSerialized),
   };
+  const stackEntries = [
+    { role: "checkpoint", name: stack.checkpoint_name, quantization: stack.quantization },
+    { role: "text_encoder", name: stack.text_encoder },
+    { role: "video_vae", name: stack.video_vae },
+    { role: "audio_vae", name: stack.audio_vae },
+    ...(stack.lora?.name
+      ? [{ role: "lora", name: stack.lora.name, strength: stack.lora.strength_model }]
+      : []),
+    ...(stack.sampler?.upscaler_model
+      ? [{ role: "upscaler", name: stack.sampler.upscaler_model }]
+      : []),
+  ].filter((item) => item.name);
   return {
     workflow_path: nativeOutputPath,
     output_node: String(variantRoute.output_node || "243"),
@@ -399,6 +411,7 @@ export async function prepareSingularityWorkflow({
     },
     workflow_model: "MiniMax-H3 Singularity V2 Ref2VA (local)",
     workflow_model_stack: stack,
+    workflow_model_stack_entries: stackEntries,
     variant_id: variantRoute.variant_id || variantRoute.route_id || null,
   };
 }
