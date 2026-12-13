@@ -134,3 +134,15 @@
 .script-support,.script-quality{border-top:1px solid var(--line);padding:20px 0}
 .script-quality details{padding:8px 0}.script-quality li{margin:10px 0}.script-quality li p{margin:4px 0;color:var(--muted)}
 @media(hover:none){.screenplay-report .script-dialogue .report-copy{opacity:1}}
+.script-navigation{display:flex;gap:16px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)}
+.script-navigation>span{flex:0 0 64px;color:var(--muted);font-size:11px;padding-top:8px}
+.script-number-tabs{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.script-number-tabs button{min-width:49px;min-height:34px;padding:5px 9px;border:1px solid var(--line);border-radius:5px;background:var(--surface2);color:var(--muted);font:12px ui-monospace,monospace;font-variant-numeric:tabular-nums;cursor:pointer}
+.script-number-tabs button[aria-pressed=true]{background:var(--accent);color:var(--onaccent);border-color:var(--accent)}
+.script-number-tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.screenplay-report .script-scene{padding:18px 0;border:0}.screenplay-report .script-scene-body{max-width:none;padding:8px 0 0}
+.script-segment-head{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-top:12px;flex-wrap:wrap}.script-segment-head strong{font-size:15px}.script-segment-head>div{display:flex;gap:10px;color:var(--muted);font-size:11px}
+.script-mapping-warning{color:var(--warning);font-size:12px;line-height:1.6}.script-unlinked{margin:10px 0;color:var(--muted);font-size:12px}.script-unlinked summary{cursor:pointer}
+.screenplay-report .script-action{font-size:13px;line-height:1.65;margin:8px 0;white-space:pre-wrap}
+.script-message{display:flex;align-items:center;gap:8px;margin:6px 0;min-width:0;flex-wrap:wrap}.script-avatar{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--surface2);color:var(--accent);font-size:11px;font-weight:700}.script-message-bubble{min-width:0;max-width:75ch;border:1px solid var(--line);background:var(--surface2);border-radius:6px;padding:7px 10px;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.script-message-bubble b{color:var(--accent);font-size:11px;margin-right:7px}.script-message-bubble small{color:var(--muted);font-size:11px}.script-message-bubble span{white-space:pre-wrap}.script-message .report-copy{font-size:11px}
+@media(max-width:520px){.script-navigation{display:block}.script-navigation>span{display:block;padding:0 0 6px}.script-message-bubble{max-width:calc(100% - 36px)}}

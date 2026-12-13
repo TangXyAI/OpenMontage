@@ -1298,12 +1298,138 @@ test('场景视图缺失时显示无视图', async ({ page }) => {
 
 test('叙事切分区块显示段意、节拍与未覆盖警告', async ({ page }) => {
   await open(page, visualDesignFixture('drama_script'));
+  await page.getByText('查看完整叙事切分',{exact:true}).click();
   const report = page.locator('[data-artifact="short_drama_shot_outline"]');
   await expect(report.getByText('林夏走进值班室。', { exact: true })).toBeVisible();
   await expect(report.getByText('B01 – B02', { exact: true })).toBeVisible();
   await expect(report.getByText('7 秒', { exact: true })).toBeVisible();
   await expect(report.getByText('已覆盖', { exact: true })).toBeVisible();
   await expect(report.getByText('未覆盖', { exact: true })).toBeVisible();
+});
+
+function narrativeFixture(segments:object[]) {
+  const script={episodes:[{ep:1,scenes:[
+    {sceneId:'S01',heading:'第一场',flow:[{action:'第一场动作'},{speaker:'C01',line:'第一句台词',delivery:'轻声'},{action:'第一场尾声'}]},
+    {sceneId:'S01',heading:'第二场',flow:[{action:'第二场动作'}]},
+  ]}]};
+  const outline={episodes:[{ep:1,segments}]};
+  const artifacts={short_drama_script:script,short_drama_shot_outline:outline,short_drama_outline:{characters:[{id:'C01',name:'林夏'}],scenes:[{id:'S01',name:'值班室'}]}};
+  return projectState([fixtureStage('drama_script',['short_drama_script','short_drama_shot_outline'],artifacts)],artifacts);
+}
+
+test('分级导航安全关联正文',async({page})=>{
+  await open(page,narrativeFixture([
+    {id:'E01-NS01',sceneId:'S01',sceneIndex:0,flowRange:[0,1],summary:'第一段',approxSeconds:5},
+    {id:'E01-NS02',sceneId:'S01',sceneIndex:0,flowRange:[2,2],summary:'第二段',approxSeconds:3},
+    {id:'E01-NS03',sceneId:'S01',sceneIndex:1,flowRange:[0,0],summary:'另一场',approxSeconds:4},
+  ]));
+  const report=page.locator('[data-artifact="short_drama_script"]');
+  await expect(report.getByText('第一场动作',{exact:true})).toBeVisible();
+  await expect(report.getByText('第一句台词',{exact:true}).first()).toBeVisible();
+  await expect(report.getByText('待分镜',{exact:true})).toBeVisible();
+  await report.getByRole('button',{name:'叙事段 002 第二段'}).click();
+  await expect(report.getByText('第一场尾声',{exact:true})).toBeVisible();
+  await expect(report.getByText('第二场动作',{exact:true})).toHaveCount(0);
+  await report.getByRole('button',{name:'场次 002 第二场'}).click();
+  await expect(report.getByText('另一场',{exact:true})).toBeVisible();
+  await expect(report.getByText('第二场动作',{exact:true})).toBeVisible();
+});
+
+test('旧版和异常范围保留原文',async({page})=>{
+  await open(page,narrativeFixture([
+    {id:'E01-NS01',sceneId:'S01',sceneIndex:0,flowRange:[0,1],summary:'重叠一'},
+    {id:'E01-NS02',sceneId:'S01',sceneIndex:0,flowRange:[1,2],summary:'重叠二'},
+    {id:'E01-NS03',sceneId:'S01',beatRange:['B01','B02'],summary:'旧版切分'},
+  ]));
+  const report=page.locator('[data-artifact="short_drama_script"]');
+  await expect(report.getByText(/无法精确关联/).first()).toBeVisible();
+  await report.locator('summary').filter({hasText:'未关联正文'}).click();
+  await expect(report.getByText('第一场动作',{exact:true})).toBeVisible();
+  await expect(report.getByText('第一句台词',{exact:true}).first()).toBeVisible();
+});
+
+test('叙事分镜覆盖状态',async({page})=>{
+  const fixture=narrativeFixture([
+    {id:'E01-NS01',sceneId:'S01',sceneIndex:0,flowRange:[0,1],summary:'已映射'},
+    {id:'E01-NS02',sceneId:'S01',sceneIndex:0,flowRange:[2,2],summary:'待映射'},
+  ]);
+  Object.assign(fixture.artifacts,{short_drama_storyboard:{episodes:[{ep:1,segments:[{narrativeSegmentId:'E01-NS01'}]}]}});
+  await open(page,fixture);
+  const report=page.locator('[data-artifact="short_drama_script"]');
+  await expect(report.getByText('已覆盖',{exact:true})).toBeVisible();
+  await report.getByRole('button',{name:'叙事段 002 待映射'}).click();
+  await expect(report.getByText('未覆盖',{exact:true})).toBeVisible();
+});
+
+test('异常节拍不改变原始范围索引',async({page})=>{
+  const fixture=narrativeFixture([{id:'E01-NS01',sceneId:'S01',sceneIndex:0,flowRange:[1,1],summary:'不可信范围'}]);
+  const script=fixture.artifacts.short_drama_script as any;
+  script.episodes[0].scenes[0].flow=[{action:'首段'},'异常节拍',{action:'末段'}];
+  await open(page,fixture);
+  const report=page.locator('[data-artifact="short_drama_script"]');
+  await expect(report.getByText(/无法精确关联/).first()).toBeVisible();
+  await report.locator('summary').filter({hasText:'未关联正文'}).click();
+  await expect(report.getByText('异常节拍',{exact:true})).toBeVisible();
+  await expect(report.getByText('末段',{exact:true})).toBeVisible();
+});
+
+test('检查点叙事切分优先于全局版本',async({page})=>{
+  const fixture=narrativeFixture([{id:'E01-NS01',sceneId:'S01',sceneIndex:0,flowRange:[0,0],summary:'检查点切分'}]);
+  fixture.artifacts={...fixture.artifacts,short_drama_shot_outline:{episodes:[{ep:1,segments:[{id:'E01-NS01',sceneId:'S01',sceneIndex:0,flowRange:[1,1],summary:'全局切分'}]}]}};
+  await open(page,fixture);
+  const report=page.locator('[data-artifact="short_drama_script"]');
+  await expect(report.getByText('检查点切分',{exact:true})).toBeVisible();
+  await expect(report.getByText('第一场动作',{exact:true})).toBeVisible();
+});
+
+test('检查点没有切分时不关联全局切分',async({page})=>{
+  const fixture=narrativeFixture([{id:'E01-NS01',sceneId:'S01',sceneIndex:0,flowRange:[1,1],summary:'全局切分'}]);
+  fixture.stages[0].artifacts={short_drama_script:fixture.artifacts.short_drama_script};
+  await open(page,fixture);
+  const report=page.locator('[data-artifact="short_drama_script"]');
+  await expect(report.getByText('第一场动作',{exact:true})).toBeVisible();
+  await expect(report.getByText('全局切分',{exact:true})).toHaveCount(0);
+});
+
+test('异常场次不改变原始场次索引',async({page})=>{
+  const fixture=narrativeFixture([{id:'E01-NS01',sceneId:'S01',sceneIndex:2,flowRange:[0,0],summary:'第三场切分'}]);
+  const script=fixture.artifacts.short_drama_script as any;
+  script.episodes[0].scenes.splice(1,0,null);
+  await open(page,fixture);
+  const report=page.locator('[data-artifact="short_drama_script"]');
+  await report.getByRole('button',{name:'场次 003 第二场'}).click();
+  await expect(report.getByText('第三场切分',{exact:true})).toBeVisible();
+  await expect(report.getByText('第二场动作',{exact:true})).toBeVisible();
+});
+
+test('多人对白紧凑显示并保留顺序',async({page})=>{
+  const fixture=narrativeFixture([{id:'E01-NS01',sceneId:'S01',sceneIndex:0,flowRange:[0,3],summary:'完整段落'}]);
+  const script=fixture.artifacts.short_drama_script as any;
+  script.episodes[0].scenes[0].flow.push({speaker:'C02',line:'另一人的回应'});
+  await open(page,fixture);
+  const report=page.locator('[data-artifact="short_drama_script"]');
+  const message=report.locator('.script-message').first();
+  await expect(message.getByText('林夏',{exact:true})).toBeVisible();
+  await expect(message.getByText('（轻声）',{exact:true})).toBeVisible();
+  await expect(message.getByRole('button',{name:'复制台词'})).toBeVisible();
+  const delta=await message.evaluate(el=>{const a=el.querySelector('.script-avatar')!.getBoundingClientRect();const b=el.querySelector('.script-message-bubble')!.getBoundingClientRect();return Math.abs(a.top+a.height/2-b.top-b.height/2);});
+  expect(delta).toBeLessThanOrEqual(1);
+  const body=await report.locator('.script-scene-body').innerText();
+  expect(body.indexOf('第一场动作')).toBeLessThan(body.indexOf('第一句台词'));
+  expect(body.indexOf('第一句台词')).toBeLessThan(body.indexOf('第一场尾声'));
+  expect(body.indexOf('第一场尾声')).toBeLessThan(body.indexOf('另一人的回应'));
+});
+
+test('扩展区域按需显示且适应窄屏',async({page})=>{
+  await page.setViewportSize({width:375,height:812});
+  await open(page,narrativeFixture([{id:'E01-NS01',sceneId:'S01',sceneIndex:0,flowRange:[0,2],summary:'完整段落',approxSeconds:12}]));
+  const report=page.locator('[data-artifact="short_drama_script"]');
+  await expect(report.getByText('约 12 秒',{exact:true})).toBeVisible();
+  await expect(report.getByRole('button',{name:'复制台词'}).first()).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  const sceneButton=report.getByRole('button',{name:'场次 002 第二场'});
+  await sceneButton.focus();await page.keyboard.press('Enter');
+  await expect(report.getByText('第二场动作',{exact:true})).toBeVisible();
 });
 
 test('人物区块显示角色、造型与参考图组批准状态', async ({ page }) => {
@@ -1319,6 +1445,7 @@ test('人物区块显示角色、造型与参考图组批准状态', async ({ pa
 test('视觉设计工作在 375px 可见且不横向溢出', async ({ page }) => {
   await open(page, visualDesignFixture('drama_script'));
   await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByText('查看完整叙事切分',{exact:true}).click();
   await expect(page.locator('[data-artifact="short_drama_shot_outline"] .narrative-cut').first()).toBeVisible();
   await page.getByRole('navigation', { name: '制作阶段' }).getByRole('button', { name: /02 视觉设计/ }).click();
   await expect(page.locator('.vd-coverage')).toBeVisible();

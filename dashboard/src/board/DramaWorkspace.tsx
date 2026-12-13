@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowUpRight, Clapperboard, Film, PanelRightOpen, Pause, Play, X } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -95,11 +95,11 @@ export function DramaWorkspace({s,stage,awaiting,entries,projectId,backUrl,error
         <main className="studio-content-main" id="studio-main">
           <header className="studio-page-heading"><div className="studio-page-intro"><div className="studio-eyebrow"><span>{String(stageIndex+1).padStart(2,'0')}</span><i/> {info.en}</div><div className="studio-title-row"><h1>{info.title}</h1>{stage?.name!=='drama_script'&&<ReplayControls bounds={bounds} replay={replay} setReplay={setReplay}/>}</div>{stage?.name==='drama_script'&&bounds&&<details className="script-replay" open={!!replay}><summary>制作回放{!replay&&' · 实时'}</summary><ReplayControls bounds={bounds} replay={replay} setReplay={setReplay}/></details>}<div className="studio-heading-foot"><p>{info.description}</p><div className="studio-page-meta"><span className={`studio-status ${stage?.status||'pending'}`}><i/>{stateLabel(stage?.status)}</span>{displayDate(stage?.timestamp)&&<span className="studio-updated">更新于 {displayDate(stage.timestamp)}</span>}</div></div></div></header>
           <StageNotices s={s} stage={stage} awaiting={awaiting} error={error} replay={replay} setReplay={setReplay} setSelected={setSelected}/>
-          <div className="studio-report-area">{stage?.name==='visual_design'?<VisualDesignWorkspace s={s} stage={stage} projectId={projectId}/>:entries.length?entries.map(([name,value])=><ShortDramaReport
-            key={name==='quality_checks'?`${stage?.name}:${name}`:name} name={name} value={value} project={projectId} images={s.character_images||{}}
+          <div className="studio-report-area">{stage?.name==='visual_design'?<VisualDesignWorkspace s={s} stage={stage} projectId={projectId}/>:entries.length?entries.map(([name,value])=>{const report=<ShortDramaReport
+            name={name} value={value} project={projectId} images={s.character_images||{}}
             // Character reviews must use the anchors recorded at this checkpoint.
-            context={['short_drama_characters','character_anchor_sample'].includes(name) ? stage?.artifacts : s.artifacts}
-            quality={stage?.review_artifacts?.quality_checks} approved={stage?.human_approved===true} sourceFiles={stage?.source_files}/>):<div className="studio-empty"><span><Film size={20}/></span><h3>{stage?.status==='pending'?'这一阶段还未开始':'暂无阶段内容'}</h3><p>阶段产物准备好后，会在这里显示。</p></div>}</div>
+            context={['short_drama_characters','character_anchor_sample'].includes(name) ? stage?.artifacts : name==='short_drama_script'?{...s.artifacts,short_drama_shot_outline:stage?.artifacts?.short_drama_shot_outline}:s.artifacts}
+            quality={stage?.review_artifacts?.quality_checks} approved={stage?.human_approved===true} sourceFiles={stage?.source_files}/>;return name==='short_drama_shot_outline'&&entries.some(([item])=>item==='short_drama_script')?<details key={name} className="script-support"><summary>查看完整叙事切分</summary>{report}</details>:<Fragment key={name==='quality_checks'?`${stage?.name}:${name}`:name}>{report}</Fragment>;}):<div className="studio-empty"><span><Film size={20}/></span><h3>{stage?.status==='pending'?'这一阶段还未开始':'暂无阶段内容'}</h3><p>阶段产物准备好后，会在这里显示。</p></div>}</div>
           {!['art','drama_script','storyboard','drama_edit','drama_compose'].includes(stage?.name)&&stage?.review_artifacts?.quality_checks&&<section className="studio-review-details"><ExpandableValue title="查看质量检查" name="质量检查" value={stage.review_artifacts.quality_checks} project={projectId}/></section>}
           <StageMedia s={s} stage={stage} projectId={projectId} previews={previews} setPreviews={setPreviews} renderIndex={renderIndex} setRenderIndex={setRenderIndex}/>
           <StageReview review={stage?.review}/>

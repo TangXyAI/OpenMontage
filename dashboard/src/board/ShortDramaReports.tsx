@@ -195,20 +195,58 @@ function ScreenplayReport({value,project,context,quality}:{value:Data;project:st
   const found=episodes.findIndex((item,i)=>String(item.ep??i+1)===episodeParam);
   const selected=found<0?0:found;
   const episode=episodes[selected];
-  const selectEpisode=(index:number)=>{const next=new URLSearchParams(params); next.set('episode',String(episodes[index].ep??index+1)); setParams(next); requestAnimationFrame(()=>headingRef.current?.scrollIntoView({block:'start',behavior:'instant'}));};
+  const [sceneIndex,setSceneIndex]=useState(0);
+  const [segmentIndex,setSegmentIndex]=useState(0);
+  useEffect(()=>{setSceneIndex(0);setSegmentIndex(0);},[episodeParam]);
+  const selectEpisode=(index:number)=>{setSceneIndex(0);setSegmentIndex(0);const next=new URLSearchParams(params); next.set('episode',String(episodes[index].ep??index+1)); setParams(next); requestAnimationFrame(()=>headingRef.current?.scrollIntoView({block:'start',behavior:'instant'}));};
   const characters=records(context.short_drama_outline?.characters);
   const locations=records(context.short_drama_outline?.scenes);
   const nameFor=(id:string,items:Data[])=>items.find(item=>item.id===id)?.name||id;
+  const rawScenes:unknown[]=Array.isArray(episode?.scenes)?episode.scenes:[];
+  const scenes:Data[]=rawScenes.map(item=>item&&typeof item==='object'&&!Array.isArray(item)?item as Data:{heading:'无效场次',flow:[]});
+  const selectedScene=Math.min(sceneIndex,Math.max(0,scenes.length-1));
+  const scene=scenes[selectedScene];
+  const rawFlow:unknown[]=Array.isArray(scene?.flow)?scene.flow:[];
+  const hasMalformedFlow=rawFlow.some(item=>!item||typeof item!=='object'||Array.isArray(item));
+  const flow:Data[]=rawFlow.map(item=>item&&typeof item==='object'&&!Array.isArray(item)?item as Data:{text:typeof item==='string'?item:JSON.stringify(item)??'未填写'});
+  const narrativeEpisode=records(context.short_drama_shot_outline?.episodes).find(item=>String(item.ep)===String(episode?.ep??selected+1));
+  const allSegments=records(narrativeEpisode?.segments);
+  const sceneSegments=allSegments.filter(segment=>Number.isInteger(segment.sceneIndex)?segment.sceneIndex===selectedScene:segment.sceneId===scene?.sceneId&&scenes.filter(item=>item.sceneId===segment.sceneId).length===1);
+  const unassigned=allSegments.filter(segment=>Number.isInteger(segment.sceneIndex)?segment.sceneIndex<0||segment.sceneIndex>=scenes.length||!rawScenes[segment.sceneIndex]||typeof rawScenes[segment.sceneIndex]!=='object'||Array.isArray(rawScenes[segment.sceneIndex]):scenes.filter(item=>item.sceneId===segment.sceneId).length!==1);
+  const validRange=(segment:Data)=>!hasMalformedFlow&&Array.isArray(segment.flowRange)&&segment.flowRange.length===2&&segment.flowRange.every(Number.isInteger)&&segment.flowRange[0]>=0&&segment.flowRange[0]<=segment.flowRange[1]&&segment.flowRange[1]<flow.length&&segment.sceneIndex===selectedScene&&(!segment.sceneId||!scene?.sceneId||segment.sceneId===scene.sceneId);
+  const overlaps=(segment:Data)=>validRange(segment)&&sceneSegments.some(other=>other!==segment&&validRange(other)&&segment.flowRange[0]<=other.flowRange[1]&&other.flowRange[0]<=segment.flowRange[1]);
+  const isMapped=(segment:Data)=>validRange(segment)&&!overlaps(segment);
+  const coveredIndexes=new Set<number>();
+  sceneSegments.filter(isMapped).forEach(segment=>{for(let i=segment.flowRange[0];i<=segment.flowRange[1];i++)coveredIndexes.add(i);});
+  const unlinked=flow.filter((_,index)=>!coveredIndexes.has(index));
+  const segment=sceneSegments[Math.min(segmentIndex,Math.max(0,sceneSegments.length-1))];
+  const storyboard=context.short_drama_storyboard;
+  const hasStoryboard=!!storyboard&&typeof storyboard==='object'&&!Array.isArray(storyboard);
+  const covered=records(storyboard?.episodes).some(item=>String(item.ep)===String(episode?.ep??selected+1)&&records(item.segments).some(shot=>shot.narrativeSegmentId===segment?.id));
+  const renderFlow=(items:Data[])=>keyed(items).map(({item:beat,key})=>{
+    if(beat.speaker||beat.line)return <div className="script-message" key={key}><span className="script-avatar" aria-hidden="true">{(nameFor(beat.speaker,characters)||'人').slice(0,1)}</span><div className="script-message-bubble"><b>{nameFor(beat.speaker,characters)||'未知人物'}</b>{beat.delivery&&<small>（{beat.delivery}）</small>}<span>{beat.line||beat.text}</span></div>{typeof beat.line==='string'&&<CopyText text={beat.line} label="复制台词"/>}</div>;
+    if(beat.action||beat.text)return <p className="script-action" key={key}>{beat.action||beat.text}</p>;
+    return <Value key={key} name="节拍" value={beat} project={project}/>;
+  });
   return <article className="artifact drama-report screenplay-report" data-artifact="short_drama_script">
     {!episode?<p className="muted script-empty">暂无剧本内容。</p>:<>
       <div className="episode-selector" aria-label="选择剧集">{episodes.map((ep,i)=><Button key={ep.ep??JSON.stringify(ep)} variant={selected===i?'default':'ghost'} aria-pressed={selected===i} onClick={()=>selectEpisode(i)}>第 {ep.ep??i+1} 集</Button>)}</div>
       <div className="script-episode-head"><div><span>EPISODE {String(episode.ep??selected+1).padStart(2,'0')}</span><h4 ref={headingRef} tabIndex={-1}>第 {episode.ep??selected+1} 集</h4></div>{episode.targetSeconds!=null&&<small>目标时长 {episode.targetSeconds} 秒</small>}</div>
       {episode.hook&&<p className="script-hook"><span>本集开场</span>{episode.hook}</p>}
-      <div className="script-scenes">{keyed(records(episode.scenes)).map(({item:scene,key},index)=><section className="script-scene" key={key}><div className="script-scene-heading"><span>{String(index+1).padStart(2,'0')}</span><b>{scene.heading||nameFor(scene.sceneId,locations)||'未命名场景'}</b>{scene.lighting&&<small>{scene.lighting}</small>}</div><div className="script-scene-body">{keyed(records(scene.flow)).map(({item:beat,key})=>{
-        if(beat.speaker||beat.line)return <div className="script-dialogue" key={key}><b>{nameFor(beat.speaker,characters)}</b>{beat.delivery&&<small>（{beat.delivery}）</small>}<p>{beat.line||beat.text}</p>{typeof beat.line==='string'&&<CopyText text={beat.line} label="复制台词"/>}</div>;
-        if(beat.action||beat.text)return <p className="script-action" key={key}>{beat.action||beat.text}</p>;
-        return <Value key={key} name="节拍" value={beat} project={project}/>;
-      })}</div><ExpandableValue title="查看场次信息" name="场次" value={Object.fromEntries(Object.entries(scene).filter(([key])=>key!=='flow'))} project={project} className="script-extra"/></section>)}</div>
+      <div className="script-scenes">
+        <div className="script-navigation"><span>场次</span><div className="script-number-tabs" role="group" aria-label="选择场次">{scenes.map((item,index)=>{const title=item.heading||nameFor(item.sceneId,locations)||'未命名场景';const number=String(index+1).padStart(3,'0');return <button type="button" key={index} aria-label={`场次 ${number} ${title}`} aria-pressed={selectedScene===index} onClick={()=>{setSceneIndex(index);setSegmentIndex(0);}}>{number}</button>;})}</div></div>
+        {!scenes.length&&<p className="muted">本集暂无场次。</p>}
+        {sceneSegments.length>0&&<div className="script-navigation"><span>叙事切分</span><div className="script-number-tabs" role="group" aria-label="选择叙事段">{sceneSegments.map((item,index)=>{const number=String(index+1).padStart(3,'0');return <button type="button" key={item.id||index} aria-label={`叙事段 ${number} ${item.summary||'未填写'}`} aria-pressed={segment===item} onClick={()=>setSegmentIndex(index)}>{number}</button>;})}</div></div>}
+        {scene&&narrativeEpisode&&sceneSegments.length===0&&<p className="muted">本场暂无可定位的叙事切分，显示完整正文。</p>}
+        {scene&&<section className="script-scene"><div className="script-scene-heading"><span>{String(selectedScene+1).padStart(3,'0')}</span><b>{scene.heading||nameFor(scene.sceneId,locations)||'未命名场景'}</b>{scene.lighting&&<small>{scene.lighting}</small>}</div>
+          {segment&&<div className="script-segment-head"><strong>{segment.summary||'未填写'}</strong><div>{typeof segment.approxSeconds==='number'&&<span>约 {segment.approxSeconds} 秒</span>}<span>{!hasStoryboard?'待分镜':covered?'已覆盖':'未覆盖'}</span></div></div>}
+          {segment&&!isMapped(segment)&&<p className="script-mapping-warning">无法精确关联剧本正文；请查看未关联正文。{Array.isArray(segment.beatRange)&&` 大纲节拍 ${segment.beatRange.join(' – ')}`}</p>}
+          <div className="script-scene-body">{segment?(isMapped(segment)?renderFlow(flow.slice(segment.flowRange[0],segment.flowRange[1]+1)):null):sceneSegments.length===0?renderFlow(flow):null}</div>
+          {sceneSegments.length>0&&unlinked.length>0&&<details className="script-unlinked"><summary>未关联正文（{unlinked.length} 拍）</summary>{renderFlow(unlinked)}</details>}
+          <ExpandableValue title="查看场次信息" name="场次" value={Object.fromEntries(Object.entries(scene).filter(([key])=>key!=='flow'))} project={project} className="script-extra"/>
+        </section>}
+        {unassigned.length>0&&<details className="script-unlinked"><summary>无法定位场次的叙事段（{unassigned.length}）</summary>{unassigned.map((item,index)=><p key={item.id||index}>{item.summary||item.id||'未填写'} · 无法精确关联场次</p>)}</details>}
+      </div>
       {episode.cliff&&<div className="script-cliff"><span>本集悬念</span><p>{episode.cliff}</p></div>}
     </>}
     <details className="script-support"><summary>剧本概览与导出</summary><ScriptOverview episodes={episodes} characters={characters} locations={locations}/></details><ReportTools value={value} project={project} showQuality={false} filename="script.json" checks={[["duration","时长"],["hook-open","钩子兑现"],["action-prose","动作与对白"]]}/>
