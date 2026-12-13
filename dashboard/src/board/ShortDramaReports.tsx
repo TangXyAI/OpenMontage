@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useId, useRef, useState, type ComponentType, type CSSProperties } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
 import { Button } from '../components/ui/button';
@@ -202,6 +202,7 @@ function ScreenplayReport({value,project,context,quality}:{value:Data;project:st
   const characters=records(context.short_drama_outline?.characters);
   const locations=records(context.short_drama_outline?.scenes);
   const nameFor=(id:string,items:Data[])=>items.find(item=>item.id===id)?.name||id;
+  const speakerIds=Array.from(new Set([...characters.map(item=>item.id),...episodes.flatMap(item=>records(item.scenes).flatMap(scene=>records(scene.flow).map(beat=>beat.speaker)))].filter((id):id is string=>typeof id==='string'&&id.length>0))).sort();
   const rawScenes:unknown[]=Array.isArray(episode?.scenes)?episode.scenes:[];
   const scenes:Data[]=rawScenes.map(item=>item&&typeof item==='object'&&!Array.isArray(item)?item as Data:{heading:'无效场次',flow:[]});
   const selectedScene=Math.min(sceneIndex,Math.max(0,scenes.length-1));
@@ -224,7 +225,7 @@ function ScreenplayReport({value,project,context,quality}:{value:Data;project:st
   const hasStoryboard=!!storyboard&&typeof storyboard==='object'&&!Array.isArray(storyboard);
   const covered=records(storyboard?.episodes).some(item=>String(item.ep)===String(episode?.ep??selected+1)&&records(item.segments).some(shot=>shot.narrativeSegmentId===segment?.id));
   const renderFlow=(items:Data[])=>keyed(items).map(({item:beat,key})=>{
-    if(beat.speaker||beat.line)return <div className="script-message" key={key}><span className="script-avatar" aria-hidden="true">{(nameFor(beat.speaker,characters)||'人').slice(0,1)}</span><div className="script-message-bubble"><b>{nameFor(beat.speaker,characters)||'未知人物'}</b>{beat.delivery&&<small>（{beat.delivery}）</small>}<span>{beat.line||beat.text}</span></div>{typeof beat.line==='string'&&<CopyText text={beat.line} label="复制台词"/>}</div>;
+    if(beat.speaker||beat.line){const colorIndex=Math.max(0,speakerIds.indexOf(beat.speaker));const style={'--speaker-hue':(28+colorIndex*137)%360} as CSSProperties;return <div className="script-message" key={key} style={style}><span className="script-avatar" aria-hidden="true">{(nameFor(beat.speaker,characters)||'人').slice(0,1)}</span><div className="script-message-bubble"><b>{nameFor(beat.speaker,characters)||'未知人物'}</b><span>{beat.line||beat.text}</span>{beat.delivery&&<small>（{beat.delivery}）</small>}</div>{typeof beat.line==='string'&&<CopyText text={beat.line} label="复制台词"/>}</div>;}
     if(beat.action||beat.text)return <p className="script-action" key={key}>{beat.action||beat.text}</p>;
     return <Value key={key} name="节拍" value={beat} project={project}/>;
   });

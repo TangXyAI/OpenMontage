@@ -1403,9 +1403,10 @@ test('异常场次不改变原始场次索引',async({page})=>{
 });
 
 test('多人对白紧凑显示并保留顺序',async({page})=>{
-  const fixture=narrativeFixture([{id:'E01-NS01',sceneId:'S01',sceneIndex:0,flowRange:[0,3],summary:'完整段落'}]);
+  const fixture=narrativeFixture([{id:'E01-NS01',sceneId:'S01',sceneIndex:0,flowRange:[0,4],summary:'完整段落'}]);
   const script=fixture.artifacts.short_drama_script as any;
   script.episodes[0].scenes[0].flow.push({speaker:'C02',line:'另一人的回应'});
+  script.episodes[0].scenes[0].flow.push({speaker:'C01',line:'再度回应'});
   await open(page,fixture);
   const report=page.locator('[data-artifact="short_drama_script"]');
   const message=report.locator('.script-message').first();
@@ -1418,6 +1419,10 @@ test('多人对白紧凑显示并保留顺序',async({page})=>{
   expect(body.indexOf('第一场动作')).toBeLessThan(body.indexOf('第一句台词'));
   expect(body.indexOf('第一句台词')).toBeLessThan(body.indexOf('第一场尾声'));
   expect(body.indexOf('第一场尾声')).toBeLessThan(body.indexOf('另一人的回应'));
+  const colors=async()=>report.locator('.script-message-bubble b').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).color));
+  const dark=await colors();expect(dark[0]).not.toBe(dark[1]);expect(dark[0]).toBe(dark[2]);
+  await page.getByRole('button',{name:'切换到浅色主题'}).click();
+  const light=await colors();expect(light[0]).not.toBe(light[1]);expect(light[0]).toBe(light[2]);
 });
 
 test('扩展区域按需显示且适应窄屏',async({page})=>{

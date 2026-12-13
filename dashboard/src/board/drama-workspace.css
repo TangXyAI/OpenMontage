@@ -146,3 +146,9 @@
 .screenplay-report .script-action{font-size:13px;line-height:1.65;margin:8px 0;white-space:pre-wrap}
 .script-message{display:flex;align-items:center;gap:8px;margin:6px 0;min-width:0;flex-wrap:wrap}.script-avatar{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--surface2);color:var(--accent);font-size:11px;font-weight:700}.script-message-bubble{min-width:0;max-width:75ch;border:1px solid var(--line);background:var(--surface2);border-radius:6px;padding:7px 10px;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.script-message-bubble b{color:var(--accent);font-size:11px;margin-right:7px}.script-message-bubble small{color:var(--muted);font-size:11px}.script-message-bubble span{white-space:pre-wrap}.script-message .report-copy{font-size:11px}
 @media(max-width:520px){.script-navigation{display:block}.script-navigation>span{display:block;padding:0 0 6px}.script-message-bubble{max-width:calc(100% - 36px)}}
+.script-message-bubble small{margin-left:4px}
+.script-message{--speaker-color:hsl(var(--speaker-hue,28) 70% 76%)}
+.script-message .script-avatar{color:var(--speaker-color);background:color-mix(in srgb,var(--speaker-color) 16%,var(--surface2))}
+.script-message .script-message-bubble{border-color:color-mix(in srgb,var(--speaker-color) 28%,var(--line));background:color-mix(in srgb,var(--speaker-color) 6%,var(--surface2))}
+.script-message .script-message-bubble b{color:var(--speaker-color)}
+:root[data-theme=light] .script-message{--speaker-color:hsl(var(--speaker-hue,28) 65% 32%)}
