@@ -1483,13 +1483,78 @@ test('分集剧本选集不撑宽页面并支持链接与历史', async ({page})
 
 test('分集剧本审阅摘要与质量结果可读', async ({page}) => {
   const fixture=state('drama_script','short_drama_script',{episodes:[{ep:1,scenes:[]}]});
-  Object.assign(fixture.stages[0],{review:{summary:'请检查连续性',findings:[]},review_artifacts:{quality_checks:{episode_checks:[{episode:1,status:'fail',checks:[{name:'时长',ok:false,detail:'需要复核'}]}],limitations:['时长未经实测']}}});
+  Object.assign(fixture.stages[0],{review:{summary:'请检查连续性',findings:[]},review_artifacts:{quality_checks:{episode_checks:[{episode:1,status:'fail',checks:[{name:'时长',ok:false,run:true,detail:'需要复核'}]}],limitations:['时长未经实测']}}});
   await open(page,fixture);
   await expect(page.getByText('请检查连续性',{exact:true}).first()).toBeVisible();
   await expect(page.getByText('时长未经实测',{exact:true}).first()).toBeVisible();
   await expect(page.getByText('1 集未通过',{exact:true})).toBeVisible();
-  await page.getByText('第 1 集检查详情',{exact:true}).click();
-  await expect(page.locator('.script-quality li').getByText('需要复核',{exact:true})).toBeVisible();
+  await page.locator('.script-quality').getByRole('button',{name:'时长，未通过'}).click();
+  await expect(page.locator('.script-quality').getByText('需要复核',{exact:true})).toBeVisible();
+});
+
+function qualityMatrixFixture() {
+  const fixture=state('drama_script','short_drama_script',{episodes:[1,2,3].map(ep=>({ep,scenes:[]}))});
+  Object.assign(fixture.stages[0],{review_artifacts:{quality_checks:{episode_checks:[
+    {episode:1,status:'pass',checks:[{id:'duration',label:'每集时长在目标 ±15% 内',ok:true,run:true,detail:'表演估算'}]},
+    {episode:2,status:'fail',checks:[{id:'duration',label:'时长',ok:false,run:true,detail:'超出目标'}, {id:'duration',label:'重复检查',ok:true,run:false}, {label:'其他检查',ok:true,run:true}, {label:'缺少运行标记',ok:true}]},
+  ],limitations:['时长未经实测']}}});
+  return fixture;
+}
+
+test('质量矩阵同步选集并区分状态',async({page})=>{
+  await open(page,qualityMatrixFixture());
+  const matrix=page.locator('.script-quality');
+  await expect(matrix.getByRole('button',{name:'第 1 集，通过'})).toHaveAttribute('aria-pressed','true');
+  await expect(matrix.getByRole('button',{name:'第 2 集，未通过'})).toBeVisible();
+  await expect(matrix.getByRole('button',{name:'第 3 集，待检查'})).toBeVisible();
+  await expect(matrix.getByRole('button',{name:'每集时长在目标 ±15% 内，通过'})).toHaveText('时长');
+  await matrix.getByRole('button',{name:'第 2 集，未通过'}).click();
+  await expect(page.getByRole('button',{name:'第 1 集',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page).not.toHaveURL(/episode=2/);
+  await expect(matrix.getByRole('button',{name:'时长，未通过'})).toBeVisible();
+  await expect(matrix).not.toContainText('√');
+  await page.getByRole('button',{name:'第 3 集',exact:true}).click();
+  await expect(matrix.getByRole('button',{name:'第 3 集，待检查'})).toHaveAttribute('aria-pressed','true');
+});
+
+test('质量矩阵保留旧数据和检查说明',async({page})=>{
+  await open(page,qualityMatrixFixture());
+  const matrix=page.locator('.script-quality');
+  await matrix.getByRole('button',{name:'第 2 集，未通过'}).click();
+  await matrix.getByRole('button',{name:'时长，未通过'}).click();
+  await expect(matrix.getByText('超出目标',{exact:true})).toBeVisible();
+  await matrix.getByRole('button',{name:'重复检查，待检查'}).click();
+  await expect(matrix.getByText('暂无说明',{exact:true})).toBeVisible();
+  await expect(matrix.getByRole('button',{name:'其他检查，通过'})).toBeVisible();
+  await expect(matrix.getByRole('button',{name:'缺少运行标记，待检查'})).toBeVisible();
+  await matrix.getByText('查看完整质量检查',{exact:true}).click();
+  await expect(matrix.getByText('时长未经实测',{exact:true})).toBeVisible();
+});
+
+test('质量矩阵窄屏及键盘操作',async({page})=>{
+  const fixture=qualityMatrixFixture();
+  (fixture.artifacts.short_drama_script as any).episodes=Array.from({length:36},(_,i)=>({ep:i+1,scenes:[]}));
+  await page.setViewportSize({width:375,height:812});await open(page,fixture);
+  const matrix=page.locator('.script-quality');
+  await expect(matrix.getByRole('button',{name:'第 36 集，待检查'})).toBeVisible();
+  const second=matrix.getByRole('button',{name:'第 2 集，未通过'});await second.focus();await page.keyboard.press('Enter');
+  await expect(second).toHaveAttribute('aria-pressed','true');
+  const check=matrix.getByRole('button',{name:'时长，未通过'});await check.focus();await page.keyboard.press('Enter');
+  await expect(check).toHaveAttribute('aria-pressed','true');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('质量矩阵实时更新后保持有效选择',async({page})=>{
+  const fixture=qualityMatrixFixture();
+  await page.route('**/api/project/fixture/state',route=>route.fulfill({json:fixture}));
+  await page.goto('/p/fixture');
+  const matrix=page.locator('.script-quality');
+  await matrix.getByRole('button',{name:'第 2 集，未通过'}).click();
+  await matrix.getByRole('button',{name:'其他检查，通过'}).click();
+  const checks=(fixture.stages[0] as any).review_artifacts.quality_checks.episode_checks[1].checks;
+  checks.splice(1);
+  await expect(matrix.getByRole('button',{name:'时长，未通过'})).toHaveAttribute('aria-pressed','true',{timeout:12000});
+  await expect(matrix.getByText('超出目标',{exact:true})).toBeVisible();
 });
 
 test('无效集数和空剧本安全回退',async({page})=>{

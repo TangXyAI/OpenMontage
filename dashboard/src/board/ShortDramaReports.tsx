@@ -251,17 +251,31 @@ function ScreenplayReport({value,project,context,quality}:{value:Data;project:st
       {episode.cliff&&<div className="script-cliff"><span>本集悬念</span><p>{episode.cliff}</p></div>}
     </>}
     <details className="script-support"><summary>剧本概览与导出</summary><ScriptOverview episodes={episodes} characters={characters} locations={locations}/></details><ReportTools value={value} project={project} showQuality={false} filename="script.json" checks={[["duration","时长"],["hook-open","钩子兑现"],["action-prose","动作与对白"]]}/>
-    <ScriptQuality quality={quality} project={project} episodes={episodes}/>
+    <ScriptQuality quality={quality} project={project} episodes={episodes} currentEpisode={episode?.ep??selected+1}/>
   </article>;
 }
 
-function ScriptQuality({quality,project,episodes}:{quality?:Data;project:string;episodes:Data[]}) {
+function ScriptQuality({quality,project,episodes,currentEpisode}:{quality?:Data;project:string;episodes:Data[];currentEpisode:string|number}) {
+  const [selectedEpisode,setSelectedEpisode]=useState(String(currentEpisode));
+  const [selectedCheck,setSelectedCheck]=useState(0);
+  useEffect(()=>{setSelectedEpisode(String(currentEpisode));setSelectedCheck(0);},[currentEpisode]);
   if(!quality)return <p className="muted">质量检查尚未提供</p>;
   const rows=records(quality.episode_checks);
   const status=(row:Data|undefined)=>!row?'pending':row.status==='fail'||row.status==='failed'||records(row.checks).some(c=>c.ok===false)?'fail':row.status==='pass'&&records(row.checks).length>0&&records(row.checks).every(c=>c.ok===true&&c.run!==false)?'pass':'pending';
+  const checkStatus=(check:Data)=>check.run!==true||typeof check.ok!=='boolean'?'pending':check.ok?'pass':'fail';
+  const shortLabels:Record<string,string>={'剧本结构':'剧本结构','每集时长在目标 ±15% 内':'时长','单句台词 ≤ 35 字':'台词长度','说话人在本场人物里，或明确标画外音 VO':'说话人','每集开场钩子与结尾悬念都落在纸面':'钩子悬念','钩子的具象在全集前 3 拍内兑现（hookBeat 认领）':'开场兑现','每场至少一个动作节拍——纯对白的场是广播剧':'动作节拍','动作描述叙述体，台词只进 dialogue 字段':'动作与对白','大纲爽点逐集认领':'爽点认领','大纲角色、场景与道具引用':'大纲引用'};
+  const statusText={pass:'通过',fail:'未通过',pending:'待检查'};
+  const row=rows.find(item=>String(item.episode)===selectedEpisode);
+  const checks=records(row?.checks);
+  const activeCheck=Math.min(selectedCheck,Math.max(0,checks.length-1));
+  const check=checks[activeCheck];
   const counts={pass:0,fail:0,pending:0};
   for(const [i,ep] of episodes.entries()){const row=rows.find(r=>String(r.episode)===String(ep.ep??i+1));counts[status(row)]++;}
-  return <section className="script-quality"><h3>质量检查</h3><p><span>{counts.pass} 集通过</span> · <span>{counts.fail} 集未通过</span> · <span>{counts.pending} 集待检查</span></p>{rows.map((row,i)=><details key={`${row.episode}:${i}`}><summary>第 {row.episode??i+1} 集检查详情</summary><ul>{records(row.checks).map((check,j)=><li key={j}><b>{check.label||check.name||check.id||'检查项'}：{check.run===false||typeof check.ok!=='boolean'?'待检查':check.ok?'通过':'未通过'}</b>{check.detail&&<p>{check.detail}</p>}</li>)}</ul></details>)}<ExpandableValue title="查看完整质量检查" name="质量检查" value={quality} project={project}/></section>;
+  return <section className="script-quality"><h3>质量检查</h3><p><span>{counts.pass} 集通过</span> · <span>{counts.fail} 集未通过</span> · <span>{counts.pending} 集待检查</span></p>
+    <div className="quality-matrix-legend" aria-label="状态图例">{(['pass','fail','pending'] as const).map(key=><span key={key}><i className={`quality-${key}`}/>{statusText[key]}</span>)}</div>
+    <div className="quality-matrix-label">选择集数</div><div className="quality-matrix-episodes" role="group" aria-label="质量检查集数">{episodes.map((ep,i)=>{const id=String(ep.ep??i+1);const state=status(rows.find(item=>String(item.episode)===id));return <button type="button" className={`quality-matrix-cell quality-${state}`} key={`${id}:${i}`} aria-label={`第 ${id} 集，${statusText[state]}`} aria-pressed={selectedEpisode===id} onClick={()=>{setSelectedEpisode(id);setSelectedCheck(0);}}>{id.padStart(2,'0')}</button>;})}</div>
+    {episodes.length>0?<div className="quality-matrix-detail"><h4>第 {selectedEpisode} 集 · 检查项目</h4>{checks.length?<><div className="quality-matrix-checks" role="group" aria-label="检查项目">{checks.map((item,i)=>{const label=item.label||item.name||item.id||'检查项';const state=checkStatus(item);return <button type="button" key={i} className={`quality-matrix-cell quality-${state}`} aria-label={`${label}，${statusText[state]}`} aria-pressed={i===activeCheck} onClick={()=>setSelectedCheck(i)}>{Object.hasOwn(shortLabels,label)?shortLabels[label]:label}</button>;})}</div>{check&&<div className="quality-matrix-explanation"><strong>{check.label||check.name||check.id||'检查项'}</strong><p>{typeof check.detail==='string'&&check.detail.trim()?check.detail:'暂无说明'}</p></div>}</>:<p className="muted">本集暂无检查项目。</p>}</div>:<p className="muted">暂无剧集检查。</p>}
+    <ExpandableValue title="查看完整质量检查" name="质量检查" value={quality} project={project}/></section>;
 }
 
 function StoryboardProduction({board,script}:{board:Data;script:Data|undefined}) {

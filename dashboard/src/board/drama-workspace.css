@@ -152,3 +152,14 @@
 .script-message .script-message-bubble{border-color:color-mix(in srgb,var(--speaker-color) 28%,var(--line));background:color-mix(in srgb,var(--speaker-color) 6%,var(--surface2))}
 .script-message .script-message-bubble b{color:var(--speaker-color)}
 :root[data-theme=light] .script-message{--speaker-color:hsl(var(--speaker-hue,28) 65% 32%)}
+.quality-matrix-legend{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0;color:var(--muted);font-size:11px}
+.quality-matrix-legend span{display:flex;align-items:center;gap:6px}.quality-matrix-legend i{width:10px;height:10px;border-radius:3px}
+.quality-matrix-label{color:var(--muted);font-size:11px;margin:14px 0 8px}
+.quality-matrix-episodes{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:6px}
+.quality-matrix-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:6px;margin-top:12px}
+.quality-matrix-cell{min-width:0;min-height:36px;border-radius:5px;border:1px solid transparent;padding:6px;color:var(--text);font-size:12px;line-height:1.4;overflow-wrap:anywhere;cursor:pointer}
+.quality-matrix-cell.quality-pass{background:#293a2d;border-color:#496a50;color:#d3e7d6}.quality-matrix-cell.quality-fail{background:#4c2928;border-color:#98574e;color:#f3d4cf}.quality-matrix-cell.quality-pending{background:#38342f;border-color:#6c6258;color:#e2d8cc}
+.quality-matrix-legend .quality-pass{background:#5d9872}.quality-matrix-legend .quality-fail{background:#c9685d}.quality-matrix-legend .quality-pending{background:#897e70}
+.quality-matrix-cell[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:2px}.quality-matrix-cell:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.quality-matrix-detail{border-top:1px solid var(--line);margin-top:20px;padding-top:16px}.quality-matrix-detail h4{font-size:14px;margin:0}.quality-matrix-explanation{margin-top:14px;padding:11px 13px;background:var(--surface2);border-radius:5px;font-size:12px;line-height:1.7}.quality-matrix-explanation p{margin:5px 0 0;color:var(--muted)}
+:root[data-theme=light] .quality-matrix-cell.quality-pass{background:#e0f0e4;border-color:#a1c8a9;color:#254e30}:root[data-theme=light] .quality-matrix-cell.quality-fail{background:#fae2df;border-color:#d69b93;color:#792c26}:root[data-theme=light] .quality-matrix-cell.quality-pending{background:#eeeae4;border-color:#b8ada0;color:#53483f}
