@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { classifyHealth, backendCommand, rootFromCommonDir, backendLocations, availablePort } from './runtime.mjs';
 
 test('only a Backlot health response is accepted', () => {
@@ -18,8 +19,12 @@ test('backend command starts the existing module on loopback port', () => {
   assert.deepEqual(backendCommand('python', 4750), ['python', '-m', 'backlot', 'serve', '--port', '4750']);
 });
 test('worktree runs its own backend while observing original project files',()=>{
-  assert.deepEqual(backendLocations('/worktree/OpenMontage','/main/OpenMontage/.git'),{root:'/worktree/OpenMontage',projects:'/main/OpenMontage/projects'});
-  assert.deepEqual(backendLocations('/worktree/OpenMontage','/main/OpenMontage/.git','/explicit'),{root:'/explicit',projects:undefined});
+  const checkout=path.resolve('worktree','OpenMontage');
+  const original=path.resolve('main','OpenMontage');
+  const commonDir=path.join(original,'.git');
+  const explicit=path.resolve('explicit');
+  assert.deepEqual(backendLocations(checkout,commonDir),{root:checkout,projects:path.join(original,'projects')});
+  assert.deepEqual(backendLocations(checkout,commonDir,explicit),{root:explicit,projects:undefined});
 });
 
 test('demo can select an available local port',async()=>{
