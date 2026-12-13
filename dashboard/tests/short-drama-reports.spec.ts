@@ -31,6 +31,37 @@ async function open(page:Page, fixture:object) {
   });
   await page.goto('/p/fixture?static=1');
 }
+test('制作方案工作台汇总方案和可追溯决策',async({page})=>{
+  const proposal={concept_options:[{id:'a',title:'悬疑方向'}],selected_concept:{concept_id:'a',rationale:'适合故事'},production_plan:{render_runtime:'hyperframes',music_source:{source_type:'none'}},cost_estimate:{total_estimated_usd:0},approval:{status:'pending'}};
+  const decision_log={decisions:[{category:'style_selection',subject:'角色风格',selected:'old',reason:'旧理由',options_considered:[{option_id:'old',label:'旧风格'}]},{category:'style_selection',subject:'角色风格',selected:'new',reason:'更符合故事',user_approved:false,options_considered:[{option_id:'new',label:'新风格'},{option_id:'old',label:'旧风格',rejected_because:'已调整'}],extra:{note:'附加记录'}}]};
+  const artifacts={proposal_packet:proposal,decision_log};
+  await open(page,projectState([fixtureStage('proposal',Object.keys(artifacts),artifacts)],artifacts));
+  await expect(page.getByRole('heading',{name:'制作总览'})).toBeVisible();
+  await expect(page.getByText('已选：新风格',{exact:true})).toBeVisible();
+  await expect(page.getByText('更符合故事',{exact:true}).first()).toBeVisible();
+  await expect(page.locator('[data-artifact="decision_log"]')).toHaveCount(0);
+  await page.getByText('查看决策详情',{exact:true}).click();
+  await expect(page.getByText('附加记录',{exact:true})).toBeVisible();
+  await expect(page.getByText('旧理由',{exact:true})).toBeVisible();
+});
+test('制作方案仅有决策记录时仍可在窄屏审阅',async({page})=>{
+  await page.setViewportSize({width:375,height:812});
+  await open(page,state('proposal','decision_log',{decisions:[{category:'style_selection',subject:'角色风格',selected:'a',options_considered:[{option_id:'a',label:'写实'}],user_approved:false}]}));
+  await expect(page.getByText('尚未提供制作方案。')).toBeVisible();
+  await expect(page.getByText('已选：写实')).toBeVisible();
+  await expect(page.getByText('未批准',{exact:true})).toBeVisible();
+  await page.getByText('查看决策详情',{exact:true}).focus(); await page.keyboard.press('Enter');
+  await expect(page.getByText('写实',{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+test('制作方案展示短剧视觉风格和输出规格',async({page})=>{
+  const proposal={concept_options:[],production_plan:{},metadata:{character_reference_style:{label:'角色写实'},scene_reference_style:{label:'场景电影感'},short_drama:{output_profile:{width:1080,height:1920,fps:24,aspect_ratio:'9:16'}}},approval:{status:'pending'}};
+  await open(page,state('proposal','proposal_packet',proposal));
+  await expect(page.getByText('角色写实',{exact:true})).toBeVisible();
+  await expect(page.getByText('场景电影感',{exact:true})).toBeVisible();
+  await expect(page.getByText(/1080.*1920.*24/)).toBeVisible();
+  await expect(page.getByText(/审批状态/)).toContainText('pending');
+});
 test('项目回放始终与阶段标题同行并保持回放状态',async({page})=>{
   await page.setViewportSize({width:1600,height:900});
   const fixture=state('idea','brief',{hook:'故事'});
