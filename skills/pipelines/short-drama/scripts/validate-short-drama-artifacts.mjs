@@ -210,6 +210,101 @@ async function approvedCharacterBible({ projectRoot, characters, profile, charac
   return bible;
 }
 
+async function validateLegacyBuiltinLineage({ projectRoot, record, baseline, variant, item }) {
+  assert(Array.isArray(item.inputs), "Built-in wardrobe inputs are missing.");
+  if (item.stage === "identity" && item.inputs.length === 0) {
+    assert(!item.reference_path && !item.reference_sha256, "A new identity cannot declare an edit reference.");
+    return 0;
+  }
+  assert(item.inputs.length === 1 && item.inputs[0]?.role === "edit_target", "Built-in wardrobe edits require exactly one input and one edit target.");
+  const input = item.inputs[0];
+  assert(input.path === item.reference_path && input.sha256 === item.reference_sha256 &&
+    typeof input.lineage_node_id === "string" && input.lineage_node_id && isSha256(input.sha256),
+  "Built-in wardrobe input must match the approved reference.");
+  const nodes = record.generation_lineage?.nodes;
+  assert(Array.isArray(nodes), "Built-in wardrobe input lineage is missing.");
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const node = byId.get(input.lineage_node_id);
+  assert(node && node.path === input.path && node.sha256 === input.sha256, "Built-in wardrobe input lineage differs.");
+  const directory = `assets/images/characters/${item.character_id}`;
+  const bytes = new Map();
+  async function load(id, visited = new Set()) {
+    if (visited.has(id)) return;
+    visited.add(id);
+    const current = byId.get(id);
+    assert(current, `Built-in wardrobe lineage input is missing: ${id}`);
+    const file = await requireFile(projectRoot, current.path, `Built-in wardrobe lineage ${id}`, directory);
+    bytes.set(current.path, await readFile(file));
+    for (const source of current.inputs || []) await load(source.node_id, visited);
+  }
+  await load(input.lineage_node_id);
+  if (input.path === baseline?.path) {
+    if (baseline.source_image_path || baseline.source_image_sha256) {
+      const parent = byId.get(node.inputs?.[0]?.node_id);
+      assert(node.operation === "edit" && node.inputs?.length === 1 && node.inputs[0].role === "edit_target" &&
+        parent?.path === baseline.source_image_path && parent?.sha256 === baseline.source_image_sha256,
+      "Built-in wardrobe baseline lineage differs from its recorded source.");
+    } else if (node.operation === "origin" && node.origin_evidence?.kind === "text_generation") {
+      assert(node.origin_evidence.source_tool === baseline.source_tool &&
+        node.origin_evidence.prompt_sha256 === baseline.source_prompt_sha256,
+      "Built-in wardrobe baseline origin evidence differs.");
+    }
+  }
+  if (input.path === variant?.anchor_path && variant.identity_baseline_sha256) {
+    const parent = byId.get(node.inputs?.[0]?.node_id);
+    assert(node.operation === "edit" && node.inputs?.length === 1 && node.inputs[0].role === "edit_target" &&
+      parent?.path === baseline?.path && parent?.sha256 === variant.identity_baseline_sha256,
+    "Built-in wardrobe anchor lineage differs from its recorded baseline.");
+  }
+  return checkProposedEditDepth(nodes, [input.lineage_node_id], { readBytes: file => bytes.get(file) });
+}
+
+async function validateIndividualSourceRevision({ projectRoot, record, baseline, outfit, item }) {
+  assert(Number.isInteger(item.source_variant_version) && item.source_variant_version > 0 && item.source_variant_version < item.version,
+    "Individual source revision needs an earlier source variant.");
+  const sources = (outfit.variants || []).filter(row => row.variant_id === item.variant_id && row.version === item.source_variant_version);
+  assert(sources.length === 1, "Individual source variant is missing or ambiguous.");
+  const source = sources[0];
+  assert(source.anchor_path === item.reference_path && source.anchor_sha256 === item.reference_sha256 && isSha256(source.identity_baseline_sha256),
+    "Individual source variant differs from the approved edit input.");
+  const nodes = record.generation_lineage?.nodes;
+  assert(Array.isArray(nodes), "Individual source revision lineage is missing.");
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const sourceNode = byId.get(item.inputs?.[0]?.lineage_node_id), baselineNode = byId.get(baseline.lineage_node_id);
+  assert(sourceNode?.path === source.anchor_path && sourceNode.sha256 === source.anchor_sha256 &&
+    baselineNode?.path === baseline.path && baselineNode.sha256 === baseline.sha256,
+  "Individual source revision lineage differs from its source or approved identity.");
+  const parent = byId.get(sourceNode.inputs?.[0]?.node_id);
+  assert(sourceNode.operation === "edit" && sourceNode.inputs?.length === 1 && sourceNode.inputs[0].role === "edit_target" &&
+    parent?.sha256 === source.identity_baseline_sha256, "Individual source variant lineage differs from its identity source.");
+  if (baseline.source_image_path || baseline.source_image_sha256) {
+    const baselineParent = byId.get(baselineNode.inputs?.[0]?.node_id);
+    assert(baselineNode.operation === "edit" && baselineNode.inputs?.length === 1 && baselineNode.inputs[0].role === "edit_target" &&
+      baselineParent?.path === baseline.source_image_path && baselineParent?.sha256 === baseline.source_image_sha256,
+    "Individual source revision approved identity lineage differs from its recorded source.");
+  }
+  const directory = `assets/images/characters/${item.character_id}`, cache = new Map();
+  async function load(id, seen = new Set()) {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const node = byId.get(id);
+    assert(node, `Individual source revision lineage input is missing: ${id}`);
+    const file = await requireFile(projectRoot, node.path, `Individual source lineage ${id}`, directory);
+    cache.set(node.path, await readFile(file));
+    for (const input of node.inputs || []) await load(input.node_id, seen);
+  }
+  await load(sourceNode.id); await load(baselineNode.id);
+  for (const id of [sourceNode.id, baselineNode.id]) validateLineageGraph(nodes, id, { readBytes: file => cache.get(file) });
+  function original(node) {
+    while (node.operation === "edit") {
+      assert(node.inputs?.length === 1 && node.inputs[0].role === "edit_target", "Individual source revision forbids additional image inputs.");
+      node = byId.get(node.inputs[0].node_id);
+    }
+    return node;
+  }
+  assert(original(sourceNode)?.id === original(baselineNode)?.id, "Individual source and approved identity must have the same origin.");
+}
+
 export async function validateWardrobeGenerationRequest({ projectRoot, characters, profile, baseline, variant, checkpoint, item, characterCheckpoint, visualDesignCheckpoint }) {
   const planRef = checkpoint?.metadata?.review_artifacts?.wardrobe_image_batch_plan;
   const approval = checkpoint?.metadata?.wardrobe_image_batch_approval;
@@ -222,7 +317,11 @@ export async function validateWardrobeGenerationRequest({ projectRoot, character
   const planFile = await requireFile(projectRoot, planRef.path, "Approved wardrobe plan");
   await verifyReferenceHash(planFile, planRef.sha256, "Approved wardrobe plan");
   const plan = JSON.parse(await readFile(planFile, "utf8"));
-  assert(isSha256(plan.visual_style_sha256) && Number.isFinite(plan.estimated_cost) && plan.estimated_cost >= 0, "Approved wardrobe plan needs style and cost.");
+  const disclosedCost = Number.isFinite(plan.estimated_cost) && plan.estimated_cost >= 0;
+  const undisclosedSessionCost = plan.estimated_cost === null && typeof plan.cost_note === "string" && plan.cost_note.trim() &&
+    Array.isArray(plan.items) && plan.items.length > 0 && plan.items.every(row =>
+      row.source_tool === "image_gen__imagegen" && row.execution_tool === "image_gen__imagegen" && row.preferred_tool === "image_gen__imagegen");
+  assert(isSha256(plan.visual_style_sha256) && (disclosedCost || undisclosedSessionCost), "Approved wardrobe plan needs style and cost.");
   const proposalCheckpoint = await currentApprovedArtifact(projectRoot, "proposal", "proposal_packet");
   assert(["approved", "approved_with_changes"].includes(proposalCheckpoint.artifact.approval?.status), "An approved proposal is required for wardrobe generation.");
   const decisionLog = JSON.parse(await readFile(await requireFile(projectRoot, "decision_log.json", "Current decision log"), "utf8"));
@@ -235,9 +334,12 @@ export async function validateWardrobeGenerationRequest({ projectRoot, character
   if (sharedRecords.length === 1 && sharedRecords[0].reference_layout === SHARED_WARDROBE_LAYOUT) {
     return validateSharedGenerationRequest({ projectRoot, profile, baseline, variant, checkpoint, item, plan, planRef, record: sharedRecords[0] });
   }
+  const builtinSession = item.source_tool === "image_gen__imagegen" && item.execution_tool === "image_gen__imagegen" &&
+    item.preferred_tool === "image_gen__imagegen" && ["built-in", "built-in image generation"].includes(item.provider);
+  const selectorRoute = item.source_tool === "image_selector" && (!item.execution_tool || item.execution_tool === "image_selector");
   assert(["identity", "anchor", "view"].includes(item.stage) && item.character_id === profile?.id &&
     isWardrobeId(item.outfit_id) && isWardrobeId(item.variant_id) && Number.isInteger(item.version) && item.version > 0 &&
-    item.source_tool === "image_selector" && [item.preferred_tool, item.provider, item.model, item.aspect_ratio].every(value => typeof value === "string" && value.trim()) &&
+    (selectorRoute || builtinSession) && [item.preferred_tool, item.provider, item.model, item.aspect_ratio].every(value => typeof value === "string" && value.trim()) &&
     matchesPrompt(item.source_prompt, item.source_prompt_sha256), "Wardrobe plan item is invalid.");
   assert(profile.visual_identity?.approval === "approved" && item.identity_sha256 === visualIdentityDigest(profile), "Wardrobe requires the approved current visual identity.");
   const outfits = (profile.outfits || []).filter(outfit => outfit.outfit_id === item.outfit_id);
@@ -248,6 +350,8 @@ export async function validateWardrobeGenerationRequest({ projectRoot, character
   assert(inventory && typeof inventory === "object", "Current reference checkpoint lacks a wardrobe inventory.");
   const recorded = resolveWardrobePack(inventory, item.character_id, item.outfit_id, item.variant_id, item.version);
   assert(canonicalJson(recorded.baseline) === canonicalJson(baseline) && canonicalJson(recorded.variant) === canonicalJson(variant), "Wardrobe inventory differs from the current checkpoint.");
+  const individualRevision = item.source_policy === "individual_source_revision";
+  assert(item.source_policy === undefined || (individualRevision && builtinSession && item.stage === "anchor"), "Wardrobe source policy is invalid for this request.");
   const directory = `assets/images/characters/${item.character_id}`;
   assert(typeof item.output_path === "string" && !item.output_path.split(/[\\/]/).some(segment => segment === "." || segment === "..") &&
     item.output_path.replaceAll("\\", "/").startsWith(`${directory}/`), "Wardrobe output must stay inside its character directory.");
@@ -263,7 +367,10 @@ export async function validateWardrobeGenerationRequest({ projectRoot, character
       baseline.visual_style_sha256 === plan.visual_style_sha256 && baseline.sha256 === item.identity_baseline_sha256, "Wardrobe requires an approved current identity baseline.");
     const image = await requireFile(projectRoot, baseline.path, "Approved identity baseline", directory);
     await verifyReferenceHash(image, baseline.sha256, "Approved identity baseline");
-    if (item.stage === "anchor") assert(item.reference_path === baseline.path && item.reference_sha256 === baseline.sha256, "Wardrobe anchor reference must match the approved identity baseline.");
+    if (item.stage === "anchor") {
+      if (individualRevision) await validateIndividualSourceRevision({ projectRoot, record: recorded.record, baseline, outfit: recorded.outfit, item });
+      else assert(item.reference_path === baseline.path && item.reference_sha256 === baseline.sha256, "Wardrobe anchor reference must match the approved identity baseline.");
+    }
   }
   if (item.stage === "view") {
     assert(variant?.anchor_status === "approved" && variant.anchor_sha256 === item.anchor_sha256 &&
@@ -274,7 +381,98 @@ export async function validateWardrobeGenerationRequest({ projectRoot, character
     await verifyReferenceHash(image, variant.anchor_sha256, "Approved wardrobe anchor");
     assert(item.reference_path === variant.anchor_path && item.reference_sha256 === variant.anchor_sha256, "Wardrobe view reference must match the approved anchor.");
   }
-  return { valid: true, plan_sha256: planRef.sha256, output_path: item.output_path };
+  const editDepth = builtinSession ? await validateLegacyBuiltinLineage({ projectRoot, record: recorded.record, baseline, variant, item }) : undefined;
+  return { valid: true, plan_sha256: planRef.sha256, output_path: item.output_path, ...(editDepth === undefined ? {} : { edit_depth: editDepth }) };
+}
+
+export async function validateWardrobeSessionResult({ projectRoot, checkpoint }) {
+  assert(checkpoint?.stage === "visual_design" && checkpoint.status === "in_progress", "A current in-progress visual-design checkpoint is required.");
+  const refs = checkpoint.metadata?.review_artifacts || {};
+  async function readBound(name) {
+    const ref = refs[name];
+    assert(isSha256(ref?.sha256), `Wardrobe session ${name} reference is missing.`);
+    const file = await requireFile(projectRoot, ref.path, `Wardrobe session ${name}`);
+    await verifyReferenceHash(file, ref.sha256, `Wardrobe session ${name}`);
+    return JSON.parse(await readFile(file, "utf8"));
+  }
+  const approval = checkpoint.metadata?.wardrobe_session_plan_approval;
+  assert(approval?.user_approved === true && approval.plan_sha256 === refs.wardrobe_session_plan?.sha256,
+    "An approved wardrobe session plan is required.");
+  const stylePlanKey = refs.wardrobe_session_style_plan ? "wardrobe_session_style_plan" : "wardrobe_image_batch_plan";
+  const [plan, result, imageApproval, lineage, previousPlan] = await Promise.all([
+    readBound("wardrobe_session_plan"), readBound("wardrobe_session_result"),
+    readBound("wardrobe_session_approval"), readBound("wardrobe_session_lineage"), readBound(stylePlanKey),
+  ]);
+  assert(plan.status === "approved" && plan.scope === "single_sample_only" && plan.image_count === 1 &&
+    plan.source_tool === "image_gen__imagegen" && plan.execution_tool === plan.source_tool &&
+    ["built-in", "built-in image generation"].includes(plan.provider) && typeof plan.model === "string" && plan.model.trim() &&
+    matchesPrompt(plan.prompt, plan.prompt_sha256), "Wardrobe session plan item is invalid.");
+  assert((Number.isFinite(plan.cost_usd) && plan.cost_usd >= 0) ||
+    (plan.cost_usd === null && typeof plan.cost_note === "string" && plan.cost_note.trim()), "Wardrobe session cost is missing.");
+  assert(plan.previous_plan === refs[stylePlanKey].path, "Wardrobe session previous style plan differs.");
+  const proposal = (await currentApprovedArtifact(projectRoot, "proposal", "proposal_packet")).artifact;
+  const decisionLog = JSON.parse(await readFile(await requireFile(projectRoot, "decision_log.json", "Current decision log"), "utf8"));
+  const style = currentCharacterStyle(proposal, decisionLog);
+  assert(style && previousPlan.visual_style_sha256 === sha256(canonicalJson(style)), "Wardrobe session style differs from the approved proposal.");
+  assert(result.character_id === plan.character_id && result.path === plan.output_path && isSha256(result.sha256) &&
+    result.source_tool === plan.source_tool && result.provider === plan.provider && result.model === plan.model &&
+    result.prompt === plan.prompt && result.prompt_sha256 === plan.prompt_sha256 &&
+    result.plan?.path === refs.wardrobe_session_plan.path && result.plan?.sha256 === refs.wardrobe_session_plan.sha256,
+  "Wardrobe session result differs from its approved plan.");
+  assert(plan.reference_role === "sole_edit_target" && Array.isArray(result.inputs) && result.inputs.length === 1 &&
+    result.inputs[0].role === "sole_edit_target" && result.inputs[0].path === plan.reference_path &&
+    result.inputs[0].sha256 === plan.reference_sha256, "Wardrobe session must use the approved single input.");
+  assert(imageApproval.user_approved === true && imageApproval.character_id === plan.character_id &&
+    imageApproval.path === result.path && imageApproval.sha256 === result.sha256, "Wardrobe session image approval differs.");
+  const directory = `assets/images/characters/${plan.character_id}`;
+  const output = await requireFile(projectRoot, result.path, "Wardrobe session image", directory);
+  await verifyReferenceHash(output, result.sha256, "Wardrobe session image");
+  const inventory = await checkpointArtifact(projectRoot, checkpoint.artifacts?.short_drama_reference_assets, "Wardrobe session inventory");
+  const records = (inventory?.character_references || []).filter(row => row.character_id === plan.character_id);
+  assert(records.length === 1, "Wardrobe session character is missing or ambiguous.");
+  const priorBaselines = records[0].previous_identity_baselines;
+  assert(priorBaselines === undefined || Array.isArray(priorBaselines), "Wardrobe session baseline history is invalid.");
+  const sources = [records[0].identity_baseline, ...(priorBaselines || [])].filter(row =>
+    row?.path === plan.reference_path && row.sha256 === plan.reference_sha256);
+  assert(sources.length === 1, "Wardrobe session source differs from the recorded baseline.");
+  const baseline = sources[0];
+  const nodes = lineage.nodes;
+  assert(Array.isArray(nodes), "Wardrobe session lineage is missing.");
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const inputNode = byId.get(lineage.input_node_id), outputNode = byId.get(lineage.output_node_id);
+  assert(inputNode?.path === plan.reference_path && inputNode.sha256 === plan.reference_sha256 &&
+    outputNode?.path === result.path && outputNode.sha256 === result.sha256 && outputNode.operation === "edit" &&
+    outputNode.inputs?.length === 1 && outputNode.inputs[0].role === "edit_target" && outputNode.inputs[0].node_id === inputNode.id,
+  "Wardrobe session lineage differs from the approved input and output.");
+  if (baseline.source_image_path || baseline.source_image_sha256) {
+    const parent = byId.get(inputNode.inputs?.[0]?.node_id);
+    assert(inputNode.operation === "edit" && inputNode.inputs?.length === 1 && inputNode.inputs[0].role === "edit_target" &&
+      parent?.path === baseline.source_image_path && parent?.sha256 === baseline.source_image_sha256,
+    "Wardrobe session baseline lineage differs from its recorded source.");
+  }
+  const cache = new Map();
+  for (const node of nodes) {
+    const file = await requireFile(projectRoot, node.path, `Wardrobe session lineage ${node.id}`, directory);
+    cache.set(node.path, await readFile(file));
+  }
+  const checked = validateLineageGraph(nodes, lineage.output_node_id, { readBytes: file => cache.get(file) });
+  let origin = inputNode;
+  while (origin.operation === "edit") origin = checked.nodesById.get(origin.inputs[0].node_id);
+  assert(origin?.operation === "origin", "Wardrobe session origin is missing.");
+  const sourceRef = lineage.original_checkpoint;
+  assert(isSha256(sourceRef?.sha256), "Wardrobe session original checkpoint evidence is missing.");
+  const sourceFile = await requireFile(projectRoot, sourceRef.path, "Wardrobe session original checkpoint");
+  await verifyReferenceHash(sourceFile, sourceRef.sha256, "Wardrobe session original checkpoint");
+  const historical = JSON.parse(await readFile(sourceFile, "utf8"));
+  const historicalAssets = await checkpointArtifact(projectRoot, historical.artifacts?.short_drama_reference_assets, "Historical wardrobe inventory");
+  const originalRecords = (historicalAssets?.character_references || []).filter(row => row.character_id === plan.character_id);
+  const original = originalRecords[0]?.identity_baseline;
+  assert(historical.stage === "characters" && originalRecords.length === 1 && original?.path === origin.path && original.sha256 === origin.sha256 &&
+    !original.source_image_path && !original.source_anchor_sha256 && !original.source_baseline_sha256 &&
+    origin.origin_evidence?.kind === "text_generation" && origin.origin_evidence.source_tool === original.source_tool &&
+    origin.origin_evidence.prompt_sha256 === original.source_prompt_sha256,
+  "Wardrobe session origin evidence differs from the historical identity.");
+  return { valid: true, character_id: plan.character_id, path: result.path, sha256: result.sha256, edit_depth: checked.depth };
 }
 
 async function verifyReferenceHash(file, expectedHash, label) {
@@ -1311,6 +1509,13 @@ async function main(argv) {
     if (report.status !== "pass") process.exitCode = 2;
     return;
   }
+  if (command === "wardrobe-session-result") {
+    const supplied = await readJson(requireOption(options, "visual-design-checkpoint"));
+    const canonical = await currentVisualDesignCheckpoint(projectRoot);
+    assert(canonicalJson(supplied) === canonicalJson(canonical), "Supplied visual-design checkpoint differs from the current checkpoint.");
+    process.stdout.write(JSON.stringify(await validateWardrobeSessionResult({ projectRoot, checkpoint: canonical })) + "\n");
+    return;
+  }
   if (command === "wardrobe-generation") {
     const item = await readJson(requireOption(options, "request"));
     const designPath = options["visual-design-checkpoint"];
@@ -1564,7 +1769,7 @@ async function main(argv) {
     process.stdout.write(JSON.stringify(result) + "\n");
     return;
   }
-  fail("Usage: validate-short-drama-artifacts.mjs <wardrobe-generation|wardrobe-shot|reference-assets|staging|render-staging|shot-outline|storyboard|edit|render> --project-root <path> ...");
+  fail("Usage: validate-short-drama-artifacts.mjs <wardrobe-generation|wardrobe-session-result|wardrobe-shot|reference-assets|staging|render-staging|shot-outline|storyboard|edit|render> --project-root <path> ...");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

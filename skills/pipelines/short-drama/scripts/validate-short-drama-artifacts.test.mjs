@@ -444,6 +444,225 @@ test("wardrobe generation cannot use a style different from the approved proposa
   await assert.rejects(wardrobe.validateWardrobeGenerationRequest({projectRoot:input.projectRoot,characters:input.characters,profile,baseline:record.identity_baseline,variant,checkpoint,item,characterCheckpoint}),/style.*approved/i);
 });
 
+async function legacyBuiltinRequestFixture(t) {
+  const input = await wardrobeFixture(t);
+  const root = input.projectRoot;
+  const profile = input.characters.characters[0];
+  const record = input.referenceAssets.character_references[0];
+  const baseline = record.identity_baseline;
+  const variant = record.outfits[0].variants[0];
+  record.generation_lineage = { nodes: [{
+    id: "identity", path: baseline.path, sha256: baseline.sha256, operation: "origin", inputs: [],
+    origin_evidence: { kind: "text_generation", source_tool: baseline.source_tool, prompt_sha256: baseline.source_prompt_sha256 },
+  }] };
+  await mkdir(path.join(root, "artifacts"), { recursive: true });
+  await mkdir(path.join(root, "assets/images/characters/C01/v2"), { recursive: true });
+  const item = {
+    stage: "anchor", character_id: "C01", outfit_id: "daily", variant_id: "base", version: 1,
+    output_path: "assets/images/characters/C01/v2/builtin-anchor.png",
+    source_tool: "image_gen__imagegen", execution_tool: "image_gen__imagegen", preferred_tool: "image_gen__imagegen",
+    provider: "built-in image generation", model: "not disclosed by tool", aspect_ratio: "2:3",
+    source_prompt: "approved edit", source_prompt_sha256: hash("approved edit"),
+    identity_sha256: variant.identity_sha256, outfit_sha256: variant.outfit_sha256, variant_sha256: variant.variant_sha256,
+    identity_baseline_sha256: baseline.sha256, reference_path: baseline.path, reference_sha256: baseline.sha256,
+    inputs: [{ role: "edit_target", path: baseline.path, sha256: baseline.sha256, lineage_node_id: "identity" }],
+  };
+  async function approvedRequest(value = item, planOverrides = {}) {
+    const bytes = Buffer.from(JSON.stringify({
+      visual_style_sha256: variant.visual_style_sha256, estimated_cost: null,
+      cost_note: "The session tool does not disclose per-image cost.", items: [value], ...planOverrides,
+    }));
+    const planPath = "artifacts/wardrobe-plan.json";
+    await writeFile(path.join(root, planPath), bytes);
+    const checkpoint = { stage: "visual_design", status: "in_progress", artifacts: {
+      short_drama_characters: input.characters, short_drama_reference_assets: input.referenceAssets,
+    }, metadata: { wardrobe_image_batch_approval: { user_approved: true, plan_sha256: hash(bytes) },
+      review_artifacts: { wardrobe_image_batch_plan: { path: planPath, sha256: hash(bytes) } } } };
+    await writeFile(path.join(root, "checkpoint_visual_design.json"), JSON.stringify(checkpoint));
+    return { projectRoot: root, characters: input.characters, profile, baseline, variant, checkpoint,
+      item: value, visualDesignCheckpoint: checkpoint };
+  }
+  return { input, root, profile, record, baseline, variant, item, approvedRequest };
+}
+
+test("legacy wardrobe builtin accepts one approved, hash-bound edit with undisclosed cost", async t => {
+  const f = await legacyBuiltinRequestFixture(t);
+  const request = await f.approvedRequest();
+  const result = await wardrobe.validateWardrobeGenerationRequest(request);
+  assert.equal(result.valid, true);
+  assert.equal(result.edit_depth, 1);
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest({ ...request, checkpoint: {
+    ...request.checkpoint, metadata: { ...request.checkpoint.metadata, wardrobe_image_batch_approval: { user_approved: false } },
+  } }), /approved.*plan/i);
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest(f.item, { cost_note: "" })), /cost/i);
+});
+
+test("legacy wardrobe builtin rejects extra faces, altered inputs, and a third edit", async t => {
+  const f = await legacyBuiltinRequestFixture(t);
+  const extra = { ...f.item, inputs: [...f.item.inputs, { ...f.item.inputs[0] }] };
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest(extra)), /one.*input|single.*input/i);
+  const wrongTool = { ...f.item, preferred_tool: "image_selector" };
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest(wrongTool, { estimated_cost: 0 })), /plan item|tool/i);
+  const request = await f.approvedRequest();
+  await writeFile(path.join(f.root, f.baseline.path), "tampered");
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(request), /hash/i);
+  await writeFile(path.join(f.root, f.baseline.path), "identity");
+
+  const ancestor = "assets/images/characters/C01/v1/ancestor.png";
+  const middle = "assets/images/characters/C01/v1/middle.png";
+  await writeFile(path.join(f.root, ancestor), "ancestor");
+  await writeFile(path.join(f.root, middle), "middle");
+  f.record.generation_lineage.nodes = [
+    { id: "ancestor", path: ancestor, sha256: hash("ancestor"), operation: "origin", inputs: [],
+      origin_evidence: { kind: "text_generation", source_tool: "image_selector", prompt_sha256: hash("prompt") } },
+    { id: "middle", path: middle, sha256: hash("middle"), operation: "edit", inputs: [{ role: "edit_target", node_id: "ancestor" }] },
+    { id: "identity", path: f.baseline.path, sha256: f.baseline.sha256, operation: "edit", inputs: [{ role: "edit_target", node_id: "middle" }] },
+  ];
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest()), /depth.*two/i);
+});
+
+async function legacyDirectRevisionFixture(t) {
+  const f = await legacyBuiltinRequestFixture(t);
+  const { root, record } = f;
+  const original = f.baseline;
+  const intermediatePath = "assets/images/characters/C01/v1/intermediate.png";
+  const approvedPath = "assets/images/characters/C01/v1/approved-identity.png";
+  await writeFile(path.join(root, intermediatePath), "intermediate");
+  await writeFile(path.join(root, approvedPath), "approved identity");
+  const baseline = { ...original, path: approvedPath, sha256: hash("approved identity"),
+    source_image_path: intermediatePath, source_image_sha256: hash("intermediate"), lineage_node_id: "approved" };
+  record.previous_identity_baselines = [original];
+  record.identity_baseline = baseline;
+  const sourceVariant = f.variant;
+  const variant = { variant_id: "base", version: 4, purpose: "current", status: "planned", approved: false };
+  record.outfits[0].variants.push(variant);
+  record.generation_lineage.nodes.push(
+    { id: "intermediate", path: intermediatePath, sha256: hash("intermediate"), operation: "edit", inputs: [{ role: "edit_target", node_id: "identity" }] },
+    { id: "approved", path: approvedPath, sha256: baseline.sha256, operation: "edit", inputs: [{ role: "edit_target", node_id: "intermediate" }] },
+    { id: "old-outfit", path: sourceVariant.anchor_path, sha256: sourceVariant.anchor_sha256, operation: "edit", inputs: [{ role: "edit_target", node_id: "identity" }] },
+  );
+  const item = { ...f.item, version: 4, source_policy: "individual_source_revision", source_variant_version: 1,
+    identity_baseline_sha256: baseline.sha256, variant_sha256: wardrobe.variantDigest(variant),
+    reference_path: sourceVariant.anchor_path, reference_sha256: sourceVariant.anchor_sha256,
+    inputs: [{ role: "edit_target", path: sourceVariant.anchor_path, sha256: sourceVariant.anchor_sha256, lineage_node_id: "old-outfit" }] };
+  async function approvedRequest(value = item) {
+    const request = await f.approvedRequest(value);
+    return { ...request, baseline, variant };
+  }
+  return { ...f, baseline, variant, sourceVariant, item, approvedRequest };
+}
+
+test("legacy wardrobe builtin can revise an outfit's own source within two edits", async t => {
+  const f = await legacyDirectRevisionFixture(t);
+  const result = await wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest());
+  assert.equal(result.valid, true);
+  assert.equal(result.edit_depth, 2);
+  const missingSource = { ...f.item, source_variant_version: 99 };
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest(missingSource)), /source.*variant/i);
+});
+
+test("legacy wardrobe builtin direct revision rejects a different person's origin", async t => {
+  const f = await legacyDirectRevisionFixture(t);
+  const otherPath = "assets/images/characters/C01/v1/other-origin.png";
+  await writeFile(path.join(f.root, otherPath), "other");
+  f.record.generation_lineage.nodes.push({ id: "other", path: otherPath, sha256: hash("other"),
+    operation: "origin", inputs: [], origin_evidence: { kind: "text_generation", source_tool: "image_selector", prompt_sha256: hash("other prompt") } });
+  f.record.generation_lineage.nodes.find(node => node.id === "old-outfit").inputs = [{ role: "edit_target", node_id: "other" }];
+  f.sourceVariant.identity_baseline_sha256 = hash("other");
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest()), /same.*origin/i);
+});
+
+async function legacyBuiltinResultFixture(t) {
+  const f = await legacyBuiltinRequestFixture(t);
+  const { root, baseline, record, variant } = f;
+  const samplePath = "assets/images/characters/C01/v2/accepted-sample.png";
+  await writeFile(path.join(root, samplePath), "sample");
+  const historicalPath = "history/original-checkpoint.json";
+  await mkdir(path.join(root, "history"), { recursive: true });
+  const historical = Buffer.from(JSON.stringify({ stage: "characters", artifacts: { short_drama_reference_assets: {
+    character_references: [{ character_id: "C01", identity_baseline: baseline }],
+  } } }));
+  await writeFile(path.join(root, historicalPath), historical);
+  const oldPlanPath = "artifacts/previous-plan.json";
+  const oldPlan = Buffer.from(JSON.stringify({ visual_style_sha256: variant.visual_style_sha256 }));
+  await writeFile(path.join(root, oldPlanPath), oldPlan);
+  const plan = { status: "approved", scope: "single_sample_only", image_count: 1,
+    character_id: "C01", execution_tool: "image_gen__imagegen", source_tool: "image_gen__imagegen",
+    provider: "built-in image generation", model: "not disclosed by tool", cost_usd: null,
+    cost_note: "The session tool does not disclose per-image cost.", reference_role: "sole_edit_target",
+    reference_path: baseline.path, reference_sha256: baseline.sha256, output_path: samplePath,
+    prompt: "approved edit", prompt_sha256: hash("approved edit"), previous_plan: oldPlanPath };
+  const result = { character_id: "C01", path: samplePath, sha256: hash("sample"),
+    source_tool: plan.source_tool, provider: plan.provider, model: plan.model,
+    prompt: plan.prompt, prompt_sha256: plan.prompt_sha256,
+    plan: { path: "artifacts/wardrobe_session_plan.json", sha256: hash(Buffer.from(JSON.stringify(plan))) },
+    inputs: [{ role: "sole_edit_target", path: baseline.path, sha256: baseline.sha256 }] };
+  const approval = { character_id: "C01", path: samplePath, sha256: hash("sample"), user_approved: true };
+  const lineage = { input_node_id: "identity", output_node_id: "sample", original_checkpoint: {
+    path: historicalPath, sha256: hash(historical),
+  }, nodes: [...record.generation_lineage.nodes, { id: "sample", path: samplePath, sha256: hash("sample"),
+    operation: "edit", inputs: [{ role: "edit_target", node_id: "identity" }] }] };
+  const refs = {};
+  for (const [name, value] of Object.entries({ wardrobe_session_plan: plan, wardrobe_session_result: result,
+    wardrobe_session_approval: approval, wardrobe_session_lineage: lineage })) {
+    const rel = `artifacts/${name}.json`, bytes = Buffer.from(JSON.stringify(value));
+    await writeFile(path.join(root, rel), bytes); refs[name] = { path: rel, sha256: hash(bytes) };
+  }
+  refs.wardrobe_image_batch_plan = { path: oldPlanPath, sha256: hash(oldPlan) };
+  const checkpoint = { stage: "visual_design", status: "in_progress", artifacts: {
+    short_drama_characters: f.input.characters, short_drama_reference_assets: f.input.referenceAssets,
+  }, metadata: { wardrobe_session_plan_approval: { user_approved: true, plan_sha256: refs.wardrobe_session_plan.sha256 },
+    review_artifacts: refs } };
+  await writeFile(path.join(root, "checkpoint_visual_design.json"), JSON.stringify(checkpoint));
+  return { ...f, samplePath, checkpoint, plan, result, approval, lineage, refs };
+}
+
+test("legacy wardrobe builtin result validates the approved sample and its actual lineage", async t => {
+  const f = await legacyBuiltinResultFixture(t);
+  const args = [validateScript, "wardrobe-session-result", "--project-root", f.root,
+    "--visual-design-checkpoint", path.join(f.root, "checkpoint_visual_design.json")];
+  const { stdout } = await run(process.execPath, args);
+  assert.deepEqual(JSON.parse(stdout), { valid: true, character_id: "C01", path: f.samplePath,
+    sha256: hash("sample"), edit_depth: 1 });
+  await writeFile(path.join(f.root, f.samplePath), "tampered sample");
+  await assert.rejects(run(process.execPath, args), /hash/i);
+});
+
+test("legacy wardrobe builtin result rejects missing approval and altered plan", async t => {
+  const f = await legacyBuiltinResultFixture(t);
+  const args = [validateScript, "wardrobe-session-result", "--project-root", f.root,
+    "--visual-design-checkpoint", path.join(f.root, "checkpoint_visual_design.json")];
+  const unapproved = { ...f.checkpoint, metadata: { ...f.checkpoint.metadata,
+    wardrobe_session_plan_approval: { user_approved: false, plan_sha256: f.refs.wardrobe_session_plan.sha256 } } };
+  await writeFile(path.join(f.root, "checkpoint_visual_design.json"), JSON.stringify(unapproved));
+  await assert.rejects(run(process.execPath, args), /approved.*plan/i);
+  await writeFile(path.join(f.root, "checkpoint_visual_design.json"), JSON.stringify(f.checkpoint));
+  await writeFile(path.join(f.root, f.refs.wardrobe_session_plan.path), "changed");
+  await assert.rejects(run(process.execPath, args), /hash/i);
+});
+
+test("legacy wardrobe builtin result remains verifiable after promoting the approved sample", async t => {
+  const f = await legacyBuiltinResultFixture(t);
+  f.record.previous_identity_baselines = [f.baseline];
+  f.record.identity_baseline = { status: "approved", path: f.samplePath, sha256: hash("sample") };
+  await writeFile(path.join(f.root, "checkpoint_visual_design.json"), JSON.stringify(f.checkpoint));
+  const args = [validateScript, "wardrobe-session-result", "--project-root", f.root,
+    "--visual-design-checkpoint", path.join(f.root, "checkpoint_visual_design.json")];
+  assert.equal(JSON.parse((await run(process.execPath, args)).stdout).valid, true);
+});
+
+test("legacy wardrobe builtin result keeps its original style plan when the next batch is prepared", async t => {
+  const f = await legacyBuiltinResultFixture(t);
+  const refs = f.checkpoint.metadata.review_artifacts;
+  refs.wardrobe_session_style_plan = refs.wardrobe_image_batch_plan;
+  refs.wardrobe_image_batch_plan = { path: "artifacts/next-plan.json", sha256: hash("next plan") };
+  await writeFile(path.join(f.root, "artifacts/next-plan.json"), "next plan");
+  await writeFile(path.join(f.root, "checkpoint_visual_design.json"), JSON.stringify(f.checkpoint));
+  const args = [validateScript, "wardrobe-session-result", "--project-root", f.root,
+    "--visual-design-checkpoint", path.join(f.root, "checkpoint_visual_design.json")];
+  assert.equal(JSON.parse((await run(process.execPath, args)).stdout).valid, true);
+});
+
 test("wardrobe first generation approves plans after each source image exists", async (t) => {
   const input=await wardrobeFixture(t);
   const profile=input.characters.characters[0];
