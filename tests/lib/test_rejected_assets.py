@@ -100,3 +100,19 @@ def test_rejected_evidence_cannot_move_approved_inventory(tmp_path):
     with pytest.raises(ValueError):
         archive(tmp_path, source, digest, evidence)
     assert (tmp_path / source).exists()
+
+
+def test_concurrent_destination_creation_is_never_deleted(tmp_path, monkeypatch):
+    source, digest, evidence = setup_asset(tmp_path)
+    destination = tmp_path / 'rejected/images/scenes/S01' / ('asset-' + digest[:12] + '.png')
+    original_open = Path.open
+    def competing_open(path, mode='r', *args, **kwargs):
+        if path == destination and mode == 'xb':
+            destination.write_bytes(b'other writer')
+            raise FileExistsError('competing destination')
+        return original_open(path, mode, *args, **kwargs)
+    monkeypatch.setattr(Path, 'open', competing_open)
+    with pytest.raises(FileExistsError):
+        archive(tmp_path, source, digest, evidence)
+    assert destination.read_bytes() == b'other writer'
+    assert (tmp_path / source).read_bytes() == b'image bytes'

@@ -94,9 +94,12 @@ def archive_rejected(project_root: Path, source: str, expected_sha256: str, cate
         raise ValueError('Archive destination collision')
     record = {'original_path': source, 'archived_path': dest.relative_to(root).as_posix(), 'sha256': expected_sha256, 'rejection_evidence': rejection_evidence, 'status': 'rejected'}
     index_file = _path(root, 'rejected/index.json', 'rejected')
+    created = False
     try:
-        with src.open('rb') as incoming, dest.open('xb') as outgoing:
-            shutil.copyfileobj(incoming, outgoing)
+        with src.open('rb') as incoming:
+            with dest.open('xb') as outgoing:
+                created = True
+                shutil.copyfileobj(incoming, outgoing)
         if _digest(dest) != expected_sha256:
             raise ValueError('Archive hash mismatch')
         src.unlink()
@@ -106,7 +109,7 @@ def archive_rejected(project_root: Path, source: str, expected_sha256: str, cate
             os.replace(dest, src)
             raise
     except BaseException:
-        if src.exists() and dest.exists():
+        if created and src.exists() and dest.exists():
             dest.unlink()
         raise
     return record
