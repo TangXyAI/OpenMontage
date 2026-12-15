@@ -1,0 +1,19 @@
+{
+  "id": "short-drama-scene-template",
+  "name": "Sxx 场景模板",
+  "description": "尺寸及布局为待确认假设，单位：厘米",
+  "activeFloorId": "ground",
+  "floors": [
+    {
+      "id": "ground",
+      "name": "一层",
+      "level": 0,
+      "walls": [],
+      "doors": [],
+      "windows": [],
+      "furniture": [],
+      "rooms": [],
+      "textAnnotations": []
+    }
+  ]
+}

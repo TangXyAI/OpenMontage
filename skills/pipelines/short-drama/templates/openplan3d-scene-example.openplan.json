@@ -1,0 +1,102 @@
+{
+  "id": "short-drama-S01-example",
+  "name": "S01 示例客厅",
+  "description": "尺寸及布局为待确认假设，单位：厘米",
+  "activeFloorId": "ground",
+  "floors": [
+    {
+      "id": "ground",
+      "name": "一层",
+      "level": 0,
+      "walls": [
+        {
+          "id": "w0",
+          "start": {
+            "x": 0,
+            "y": 0
+          },
+          "end": {
+            "x": 600,
+            "y": 0
+          },
+          "thickness": 20,
+          "height": 280
+        },
+        {
+          "id": "w1",
+          "start": {
+            "x": 600,
+            "y": 0
+          },
+          "end": {
+            "x": 600,
+            "y": 400
+          },
+          "thickness": 20,
+          "height": 280
+        },
+        {
+          "id": "w2",
+          "start": {
+            "x": 600,
+            "y": 400
+          },
+          "end": {
+            "x": 0,
+            "y": 400
+          },
+          "thickness": 20,
+          "height": 280
+        },
+        {
+          "id": "w3",
+          "start": {
+            "x": 0,
+            "y": 400
+          },
+          "end": {
+            "x": 0,
+            "y": 0
+          },
+          "thickness": 20,
+          "height": 280
+        }
+      ],
+      "doors": [
+        {
+          "id": "door",
+          "wallId": "w2",
+          "position": 0.75,
+          "width": 90
+        }
+      ],
+      "windows": [
+        {
+          "id": "window",
+          "wallId": "w0",
+          "position": 0.5,
+          "width": 150
+        }
+      ],
+      "furniture": [
+        {
+          "id": "sofa1",
+          "catalogId": "sofa",
+          "position": {
+            "x": 300,
+            "y": 100
+          }
+        }
+      ],
+      "rooms": [],
+      "textAnnotations": [
+        {
+          "id": "note1",
+          "x": 150,
+          "y": 200,
+          "text": "示意尺寸与陈设，待确认"
+        }
+      ]
+    }
+  ]
+}
