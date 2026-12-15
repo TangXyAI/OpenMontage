@@ -22,7 +22,7 @@
 
 场景陈设归场景锚点、一次性手部道具镜头级提示词解决——都不单独建资产。
 
-产出 `art.json` + Markdown + 一个双击就能开的 `art-report.html`。报告界面默认中文；render 加 `--lang en` 输出全英文界面（或在 art.json 顶层写 `"lang": "en"`，`--lang` 优先）： 英文界面下质量门标签同样翻译（阈值原样），门的失败详情与数据内容保持原文。
+产出 `art.json` 和一个双击就能开的 `art-report.html`。短剧场景另依 `skills/pipelines/short-drama/art-director.md` 制作 OpenPlan3D 项目及生图前图文设计稿。报告界面默认中文；render 加 `--lang en` 输出全英文界面（或在 art.json 顶层写 `"lang": "en"`，`--lang` 优先）： 英文界面下质量门标签同样翻译（阈值原样），门的失败详情与数据内容保持原文。
 
 ![art-report.html](assets/report.webp)
 

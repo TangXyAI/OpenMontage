@@ -64,6 +64,9 @@ class ImageSelector(BaseTool):
         "type": "object",
         "required": ["prompt"],
         "properties": {
+            "scene_design_project_root": {"type": "string", "description": "Short-drama project root for approved scene design."},
+            "scene_design_review_path": {"type": "string", "description": "Approved short-drama scene design review JSON."},
+            "scene_design_scene_id": {"type": "string", "description": "Exact short-drama scene ID."},
             "preferred_tool": {
                 "type": "string",
                 "description": "Exact tool name; never falls back.",
@@ -278,6 +281,11 @@ class ImageSelector(BaseTool):
         import logging
         from lib.scoring import rank_providers
 
+        if any(inputs.get(k) for k in ("scene_design_project_root", "scene_design_review_path", "scene_design_scene_id")):
+            error = self._validate_scene_design_reference(inputs)
+            if error:
+                return ToolResult(success=False, error=error)
+
         logger = logging.getLogger(__name__)
         task_context = self._prepare_task_context(inputs)
         candidates = self._filter_candidates(inputs, self._providers())
@@ -331,6 +339,8 @@ class ImageSelector(BaseTool):
         adapted.pop("preferred_tool", None)
         adapted.pop("hosting_provider", None)
         adapted.pop("require_ordered_image_inputs", None)
+        for key in ("scene_design_project_root", "scene_design_review_path", "scene_design_scene_id"):
+            adapted.pop(key, None)
 
         # Pass through generation params only to tools that accept them.
         if hasattr(tool, "input_schema"):
@@ -397,6 +407,35 @@ class ImageSelector(BaseTool):
                 if t.name != tool.name and t.get_status().value == "available"
             ]
         return result
+
+    @staticmethod
+    def _validate_scene_design_reference(inputs: dict[str, Any]) -> str | None:
+        """Fail closed for the opt-in short-drama scene-design reference contract."""
+        import json
+        import subprocess
+        from pathlib import Path
+
+        try:
+            if not all(inputs.get(k) for k in ("scene_design_project_root", "scene_design_review_path", "scene_design_scene_id", "preferred_tool", "image_path")):
+                raise ValueError("scene design review, scene, preferred tool and reference image are required")
+            if inputs.get("generation_mode") != "edit":
+                raise ValueError("scene design requires image edit mode")
+            root = Path(inputs["scene_design_project_root"]).resolve(strict=True)
+            review = Path(inputs["scene_design_review_path"]).resolve(strict=True)
+            review.relative_to(root)
+            record = json.loads(review.read_text(encoding="utf-8"))
+            if record.get("sceneId") != inputs["scene_design_scene_id"]:
+                raise ValueError("scene design scene mismatch")
+            image = Path(inputs["image_path"]).resolve(strict=True)
+            if image not in {(root / record[key]["path"]).resolve(strict=True) for key in ("plan2d", "view3d")}:
+                raise ValueError("reference image is not an approved scene view")
+            script = Path(__file__).resolve().parents[2] / "skills/pipelines/short-drama/scripts/scene-design-review.mjs"
+            result = subprocess.run(["node", str(script), str(root), str(review)], capture_output=True, text=True, timeout=30)
+            if result.returncode:
+                raise ValueError("scene design approval is missing or stale: " + (result.stdout or result.stderr).strip())
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            return str(exc)
+        return None
 
     def _select_best_tool(
         self,

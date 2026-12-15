@@ -4,7 +4,7 @@ version: 2.0.0
 description: |
   给 AI 短剧出美术设定集（场景 + 叙事道具）：场景的设计意图、一致性锚点、光照时段变体、
   空景提示词；道具的戏剧功能、状态变体、尺度参照、白底无手提示词。
-  产出 art.json + Markdown + 单页评审报告（含导出 JSON）。
+  产出 art.json、OpenPlan3D 场景项目及图文评审报告（含导出 JSON）。
   为 AI 生成而设计，不是实拍——环境和道具都是生成资产，交付的是让它们跨集长一样的一致性方案；
   结构和引用由脚本检查；无人、无手、白底、尺度与语言语义由大模型评审。
   有 novel-outline 的 outline.json 就用 seed 预填场景清单与出现集。
@@ -102,9 +102,10 @@ node {baseDir}/scripts/novel-art.mjs validate <art.json> --cast <cast.json>
 
 ### Step 4 — 输出与汇报
 
+短剧场景另按 `skills/pipelines/short-drama/art-director.md` 制作 OpenPlan3D 可编辑项目和生图前图文设计稿；下方 art-report 是美术数据报告，不替代场景设计评审。
+
 ```bash
 cd <输出目录>
-node {baseDir}/scripts/novel-art.mjs render <剧名>-art.json --md   > <剧名>-art.md
 node {baseDir}/scripts/novel-art.mjs render <剧名>-art.json --html > art-report.html
 ```
 
@@ -119,7 +120,6 @@ node {baseDir}/scripts/novel-art.mjs render <剧名>-art.json --html > art-repor
 ```
 <输出目录>/
 ├── <剧名>-art.json
-├── <剧名>-art.md
 ├── art-report.html                ← 双击就能开
 └── images/                        ← 本 skill 不写这个目录
     └── <slug>-sheet.png           ← 下游出完图放这儿，render 会捡起来
