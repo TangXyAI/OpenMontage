@@ -176,3 +176,7 @@ node skills/pipelines/short-drama/scripts/validate-short-drama-artifacts.mjs war
 - The demand list has no unresolved gap and every referenced asset is
   approved. Old assets dropped by the final storyboard remain in history and
   do not enter H3.
+
+### 场景生图前设计评审
+
+按 `art-director.md` 的 OpenPlan3D 流程，为每个需要新场景锚点的 Sxx 取得项目、2D/3D 视图和图文评审页的明确批准，并在同一 checkpoint 记录批准与文件摘要。每次生图前运行 `scene-design-review.mjs` 检查当前文件；任何缺失或过期记录阻止该场景的新锚点生成。已有有效批准的历史锚点可按原规则复用，无需伪造新设计批准。场景设计视图仅作为待生成锚点的空间参考，不能用于取代该锚点或 staging 的图像溯源。
