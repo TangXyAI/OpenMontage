@@ -420,6 +420,8 @@ class ImageSelector(BaseTool):
                 raise ValueError("scene design review, scene, preferred tool and reference image are required")
             if inputs.get("generation_mode") != "edit":
                 raise ValueError("scene design requires image edit mode")
+            if any(inputs.get(key) for key in ("images", "image_paths", "image_url", "image_urls", "image_list", "element_list", "reference_image_path", "reference_images", "workflow_json", "workflow_path")):
+                raise ValueError("scene design requires exactly one approved view; additional or custom image inputs are not allowed")
             root = Path(inputs["scene_design_project_root"]).resolve(strict=True)
             review = Path(inputs["scene_design_review_path"]).resolve(strict=True)
             review.relative_to(root)
@@ -583,6 +585,10 @@ class ImageSelector(BaseTool):
                 )
             ):
                 filtered.append(tool)
+        if inputs.get("scene_design_scene_id"):
+            filtered = [tool for tool in filtered if callable(getattr(tool, "accepts_image_input", None)) or any(
+                key in getattr(tool, "input_schema", {}).get("properties", {}) for key in ("image_path", "images")
+            )]
         return filtered
 
     @staticmethod
