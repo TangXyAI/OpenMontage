@@ -33,7 +33,7 @@ def write_checkpoint(tmp_path, artifact, name="checkpoint_storyboard.json", stag
 def run(tmp_path, storyboard_path, *extra):
     return subprocess.run(
         ["node", str(VALIDATOR), "storyboard", "--project-root", str(tmp_path), "--storyboard", str(storyboard_path), *extra],
-        text=True, capture_output=True,
+        text=True, encoding="utf-8", capture_output=True,
     )
 
 
