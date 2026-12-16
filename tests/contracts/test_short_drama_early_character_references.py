@@ -140,7 +140,7 @@ def test_visual_design_emits_the_reference_inventory_with_one_gate(manifest):
     assert visual_design["human_approval_default"] is True
     instructions = director("reference-assets-director")
     assert "preserve approved character records" in instructions
-    assert "versioned path" in instructions
+    assert "unique project-relative path" in instructions
     assert "never overwrite" in instructions.lower()
 
 
