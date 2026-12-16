@@ -16,7 +16,7 @@ def setup_asset(root, content=b'image bytes', status='rejected', approved=False)
     evidence = root / 'artifacts/reviews/rejection.json'
     evidence.parent.mkdir(parents=True, exist_ok=True)
     evidence.write_text(json.dumps({'status': status, 'user_approved': approved, 'image_path': source, 'image_sha256': digest}))
-    return source, digest, str(evidence.relative_to(root))
+    return source, digest, evidence.relative_to(root).as_posix()
 
 
 def archive(root, source, digest, evidence):
