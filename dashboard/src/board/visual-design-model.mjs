@@ -71,6 +71,7 @@ function emptyView(id, sceneId) {
   return {
     id,
     sceneId: sceneId ?? sceneIdFromViewId(id),
+    locationId: null,
     role: null,
     status: null,
     approved: false,
@@ -119,6 +120,10 @@ function inventoryMismatch(visible, anchor) {
 function anchorInventoryFor(view, viewMap) {
   if (view.anchorInventory) return view.anchorInventory;
   if (!view.sceneId) return null;
+  if (view.locationId) {
+    const anchor = viewMap.get(view.derivedFrom?.view_id);
+    return anchor?.sceneId === view.sceneId && anchor.locationId === view.locationId ? anchor.anchorInventory : null;
+  }
   return viewMap.get(`${view.sceneId}-V1`)?.anchorInventory ?? null;
 }
 
@@ -129,6 +134,7 @@ function viewModel(view) {
   return {
     id: view.id,
     sceneId: view.sceneId,
+    locationId: view.locationId,
     role: view.role,
     status: view.status,
     approved: view.approved,
@@ -167,6 +173,7 @@ function buildViews(storyboardRows, assetRows) {
     const id = viewIdFromRow(row);
     if (!id) continue;
     const view = ensure(id, text(row.scene_id));
+    view.locationId = text(row.location_id) ?? view.locationId;
     view.role = text(row.role) ?? view.role;
     view.source = text(row.source) ?? view.source;
     view.facing = text(row.facing) ?? view.facing;
@@ -190,6 +197,7 @@ function buildViews(storyboardRows, assetRows) {
     if ((ranks.get(id) ?? -1) > rank) continue;
     ranks.set(id, rank);
     if (!view.sceneId) view.sceneId = text(row.scene_id) ?? sceneIdFromViewId(id);
+    view.locationId = text(row.location_id) ?? view.locationId;
     if (!view.role) view.role = text(row.role) ?? null;
     view.status = text(row.status) ?? view.status;
     view.approved = row.status === "approved" && row.approved === true;
@@ -413,6 +421,7 @@ export function buildVisualDesignModel(input = {}) {
 
   const sceneMap = new Map();
   const stagingByScene = new Map();
+  const stagingByPhysicalLocation = new Map();
   for (const scene of array(staging.scenes)) {
     const sceneId = text(scene.sceneId);
     if (!sceneId) continue;
@@ -421,7 +430,9 @@ export function buildVisualDesignModel(input = {}) {
   }
   for (const location of array(staging.locations)) {
     const sceneId = text(location.sceneId);
-    if (sceneId && !stagingByScene.has(sceneId)) stagingByScene.set(sceneId, location);
+    const locationId = text(location.locationId);
+    if (sceneId && locationId) stagingByPhysicalLocation.set(`${sceneId}::${locationId}`, location);
+    else if (sceneId && !stagingByScene.has(sceneId)) stagingByScene.set(sceneId, location);
   }
 
   const narrativeById = new Map();
@@ -463,6 +474,7 @@ export function buildVisualDesignModel(input = {}) {
     const episodeNumber = Number(episode?.ep);
     const ep = Number.isFinite(episodeNumber) ? episodeNumber : episodeIndex + 1;
     const segments = [];
+    let episodeShotIndex = 0;
     array(episode?.segments).forEach((segment, segmentIndex) => {
       segmentCount += 1;
       const segmentId = text(segment.id) ?? `E${pad2(ep)}-${pad2(segmentIndex + 1)}`;
@@ -486,8 +498,8 @@ export function buildVisualDesignModel(input = {}) {
       const segmentShotIds = [];
 
       array(segment.cuts).forEach((cut, cutIndex) => {
-        const index = cutIndex + 1;
-        const id = shotId(ep, segmentId, index);
+        const index = ++episodeShotIndex;
+        const id = shotId(ep, segmentId, cutIndex + 1);
         const explicitViewId = text(cut.locationViewId);
         const implicitViewId = !explicitViewId && legacy && sceneId ? `${sceneId}-V1` : null;
         const viewId = explicitViewId ?? implicitViewId;
@@ -500,6 +512,7 @@ export function buildVisualDesignModel(input = {}) {
           segmentId,
           index,
           sceneId,
+          locationId: text(cut.locationId) ?? text(segment.locationId),
           explicitViewId,
           implicitViewId,
           viewId,
@@ -512,7 +525,9 @@ export function buildVisualDesignModel(input = {}) {
           cameraTrigger: text(cut.cameraTrigger),
           ambientMotion: text(cut.ambientMotion) ?? ambientMotion,
           h3Prompt: text(cut.h3Prompt) ?? segmentH3Prompt,
-          lighting: text(cut.lighting) ?? text(stagingByScene.get(sceneId)?.lighting) ?? null,
+          lighting: text(cut.lighting) ?? (text(cut.locationId) ?? text(segment.locationId)
+            ? text(stagingByPhysicalLocation.get(`${sceneId}::${text(cut.locationId) ?? text(segment.locationId)}`)?.lighting)
+            : text(stagingByScene.get(sceneId)?.lighting)) ?? null,
           cast: array(cut.characters).map(text).filter(id => id && id !== "VO"),
           outfitContext: text(cut.outfit_context),
           outfits: array(cut.character_outfits)

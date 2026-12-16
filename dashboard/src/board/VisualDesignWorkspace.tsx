@@ -4,6 +4,7 @@ import { buildVisualDesignModel } from './visual-design-model.mjs';
 import { AssetInspector } from './VisualDesignAssetInspector';
 import { VisualDesignReportDrawer, reportKinds, type VisualDesignReportKind } from './VisualDesignReportDrawer';
 import { ShortDramaReport } from './ShortDramaReports';
+import { Staging } from './Staging';
 import {
   ShotInspector,
   type SelectedAsset,
@@ -262,20 +263,24 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
 
   const stageArtifacts = stage?.artifacts ?? {};
   const projectArtifacts = s?.artifacts ?? {};
+  const stagingDraft = stage?.review_artifacts?.staging_draft;
+  const hasStagingDraft = Array.isArray(stagingDraft?.locations) && Array.isArray(stagingDraft?.scenes) && stagingDraft.scenes.length > 0;
+  const storyboardDraft = stage?.review_artifacts?.storyboard_draft;
+  const useStoryboardDraft = !stageArtifacts.short_drama_storyboard && Array.isArray(storyboardDraft?.episodes) && storyboardDraft.episodes.length > 0;
   const availableReports = useMemo(
     () => new Set(reportKinds.filter(kind => Boolean(stageArtifacts[kind] ?? projectArtifacts[kind]))),
     [stageArtifacts, projectArtifacts],
   );
   const model = useMemo(() => buildVisualDesignModel({
-    storyboard: stageArtifacts.short_drama_storyboard,
+    storyboard: useStoryboardDraft ? storyboardDraft : stageArtifacts.short_drama_storyboard,
     referenceAssets: stageArtifacts.short_drama_reference_assets,
     characters: stageArtifacts.short_drama_characters,
     art: stageArtifacts.short_drama_art,
-    staging: stageArtifacts.short_drama_staging,
+    staging: stageArtifacts.short_drama_staging ?? (useStoryboardDraft ? stagingDraft : undefined),
     shotOutline: projectArtifacts.short_drama_shot_outline,
     outline: projectArtifacts.short_drama_outline,
     proposal: projectArtifacts.proposal_packet,
-  }) as VisualDesignModel, [stageArtifacts, projectArtifacts]);
+  }) as VisualDesignModel, [stageArtifacts, projectArtifacts, useStoryboardDraft, storyboardDraft, stagingDraft]);
 
   const filteredShots = useMemo(() => filteredShotsFor(model.shots, gapFilter), [model.shots, gapFilter]);
   const filteredShotIds = useMemo(() => new Set(filteredShots.map(shot => shot.id)), [filteredShots]);
@@ -340,7 +345,7 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
   };
   const closeReport = () => setReport(null);
   const restoreReportFocus = () => reportTrigger.current?.focus();
-  const reportValue = report ? stageArtifacts[report] ?? projectArtifacts[report] : null;
+  const reportValue = report === 'staging_draft' ? (hasStagingDraft ? stagingDraft : null) : report ? stageArtifacts[report] ?? projectArtifacts[report] : null;
 
   return <div className="vd-workspace">
     <p className="vd-sr-only" role="status" aria-live="polite">
@@ -348,6 +353,16 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
         ? `已选择镜头 ${pad2(selectedShot.index)}${selectedShot.view ? `，机位 ${selectedShot.view.id}` : ''}`
         : '未选择镜头'}
     </p>
+    {hasStagingDraft && <section className="vd-staging-draft" aria-label="局部站位草稿">
+      <div><b>站位草稿</b><span>局部草稿 · {stagingDraft.scenes.length} 场 · 待审阅</span></div>
+      <button type="button" onClick={event=>openReport('staging_draft',event.currentTarget)}>打开站位草稿</button>
+    </section>}
+    {useStoryboardDraft && <section className="vd-staging-draft-details" aria-label="花厅分镜草稿说明">
+      <p className="vd-staging-draft-note" role="status">{typeof storyboardDraft.draft_label === 'string' ? storyboardDraft.draft_label : '分镜工作稿'} · 镜头时长为审阅建议，尚待配音核对；机位、站位和视频生成分段待确认，尚非已校验的正式分镜。</p>
+      {typeof storyboardDraft.timing_summary === 'string' && <p className="vd-staging-draft-note">{storyboardDraft.timing_summary}</p>}
+      {Array.isArray(storyboardDraft.episode_timing_review?.scenes) && <details><summary>查看第 1 集整体时长估算</summary><p>{storyboardDraft.episode_timing_review.method}</p><ul>{storyboardDraft.episode_timing_review.scenes.map((item:Data)=><li key={item.scene}><b>第 {item.scene} 场 · {item.title} · {item.seconds} 秒</b>（{item.basis}）{Array.isArray(item.beats) && <ul>{item.beats.map((beat:Data)=><li key={beat.range.join('-')}>节拍 {beat.range.join('–')} · {beat.seconds} 秒：{beat.note}</li>)}</ul>}</li>)}</ul><p>{storyboardDraft.episode_timing_review.scope}</p><p>{storyboardDraft.episode_timing_review.recommendation}</p></details>}
+      {Array.isArray(storyboardDraft.view_requirements) && <details><summary>查看需补充的花厅视角（{storyboardDraft.view_requirements.length} 项）</summary><ul>{storyboardDraft.view_requirements.map((view:Data)=><li key={view.name}><b>{view.name}</b> · {view.priority} · {view.status}<p>{view.description}</p></li>)}</ul></details>}
+    </section>}
     <CoverageStrip coverage={coverage} demandCount={demandGapCount(stageArtifacts.visual_design_demand)} gapFilter={gapFilter} legacy={model.legacy} diagnostic={strategyDiagnostic} onFilter={toggleFilter}/>
     <div className="vd-layout">
       <ShotCanvas model={model} shots={filteredShots} filter={gapFilter} orphanViews={orphanViews} projectId={projectId} selectedShotId={selectedShotId} onSelectShot={selectShot} episode={episode} onSelectEpisode={selectEpisode}/>
@@ -370,7 +385,9 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
         : <ShotInspector shot={selectedShot} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} onOpenReport={openReport} availableReports={availableReports} report={report} headingRef={inspectorHeadingRef}/>}
     </div>
     <VisualDesignReportDrawer open={report !== null} kind={report} onClose={closeReport} onRestoreFocus={restoreReportFocus}>
-      {report && reportValue
+      {report === 'staging_draft' && reportValue
+        ? <><p className="vd-staging-draft-note">局部草稿，仅供检查和调整；不代表完整场面调度已经完成。</p><Staging value={reportValue} project={projectId} storageScope="staging-draft"/></>
+        : report && reportValue
         ? <ShortDramaReport
             name={report}
             value={reportValue}

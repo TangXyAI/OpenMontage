@@ -30,3 +30,6 @@ Plan every scene's opening positions from the approved screenplay and the actual
 ## Review
 
 Every staging location matches exactly one approved image record; its current bytes match the recorded hash, and the report points to that actual image file. Every screenplay scene appears exactly once; cast, extras and positions match the image. Upstream staging quality gates pass before storyboard can proceed.
+## Multiple physical locations under a narrative scene
+
+For an art scene with `locations`, create one image-grounded `locations[]` entry for each physical location using the same `sceneId` plus its explicit `locationId`, matching exactly one approved anchor path and SHA-256. Set the opening `locationId` explicitly on each staging scene; do not infer it from text. Each physical location records its own `ambientBaseline`, `soundBaseline`, and `lightingDetail` so a later segment cannot silently reuse a different room's baseline. When seeding via `seedFromScript`, an explicit `locationMap` can supply the opening `ep:scene` bindings; unresolved choices stay unresolved. Preserve the original screenplay scene IDs.

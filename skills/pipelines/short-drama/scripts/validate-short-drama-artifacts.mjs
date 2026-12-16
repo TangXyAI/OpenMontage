@@ -150,7 +150,16 @@ async function validateSharedGenerationRequest({ projectRoot, profile, baseline,
   assert(baseline?.status === 'approved' && baseline.identity_sha256 === item.identity_sha256 && baseline.visual_style_sha256 === plan.visual_style_sha256 && baseline.sha256 === item.identity_baseline_sha256, 'Shared wardrobe requires approved current identity baseline');
   const roles = item.stage === 'view' ? ['edit_target','garment_reference'] : ['edit_target'];
   assert(item.inputs.length === roles.length && item.inputs.every((input,index) => input.role === roles[index]), 'Shared wardrobe input order or edit target is invalid');
-  assert(item.inputs[0].path === baseline.path && item.inputs[0].sha256 === baseline.sha256 && item.inputs[0].lineage_node_id === baseline.lineage_node_id, 'Shared wardrobe edit target must be original identity baseline');
+  const useApprovedFront = item.stage === 'shared_portrait' && item.role === 'portrait_side' && item.source_policy === 'approved_front_portrait';
+  if (useApprovedFront) {
+    const front = record.shared_portraits?.portrait_front;
+    assert(front?.status === 'approved' && front.approved === true && !front.stale && front.source_identity_baseline_sha256 === baseline.sha256, 'Shared portrait front must be approved and current');
+    assert(item.inputs[0].path === front.path && item.inputs[0].sha256 === front.sha256 && item.inputs[0].lineage_node_id === front.lineage_node_id, 'Shared portrait input must match approved front');
+    const frontNode = (record.generation_lineage?.nodes || []).find(node => node.id === front.lineage_node_id);
+    assert(frontNode?.inputs?.length === 1 && frontNode.inputs[0].role === 'edit_target' && frontNode.inputs[0].node_id === baseline.lineage_node_id, 'Shared portrait front must derive directly from original identity baseline');
+  } else {
+    assert(item.inputs[0].path === baseline.path && item.inputs[0].sha256 === baseline.sha256 && item.inputs[0].lineage_node_id === baseline.lineage_node_id, 'Shared wardrobe edit target must be original identity baseline');
+  }
   if (item.stage === 'view') {
     if (item.execution_tool === 'image_selector') assert(item.require_ordered_image_inputs === true, 'Shared wardrobe requires an enforced ordered image input contract');
     assert(['full_body_front_headless','full_body_side_headless','full_body_back_headed'].includes(item.role), 'Shared wardrobe garment view role is invalid');
@@ -605,13 +614,20 @@ function isAnchorRecord(record) {
   return true;
 }
 
+function physicalLocationKey(sceneId, locationId) {
+  if (locationId === undefined || locationId === null) return sceneId;
+  assert(typeof locationId === 'string' && /^[a-z0-9][a-z0-9_-]*$/.test(locationId), `Invalid physical location identifier: ${locationId}`);
+  return `${sceneId}::${locationId}`;
+}
+
 export function approvedAnchorsById(sceneImages) {
   const anchorsByScene = new Map();
   for (const record of sceneImages || []) {
     if (!isApproved(record) || !isAnchorRecord(record)) continue;
-    const list = anchorsByScene.get(record.scene_id) || [];
+    const key = physicalLocationKey(record.scene_id, record.location_id);
+    const list = anchorsByScene.get(key) || [];
     list.push(record);
-    anchorsByScene.set(record.scene_id, list);
+    anchorsByScene.set(key, list);
   }
   return anchorsByScene;
 }
@@ -622,6 +638,7 @@ function approvedSceneViews(sceneImages) {
 
 function sceneViewSummary(record) {
   const summary = { scene_id: record.scene_id };
+  if (record.location_id !== undefined) summary.location_id = record.location_id;
   if (record.view_id !== undefined) summary.view_id = record.view_id;
   if (record.role !== undefined) summary.role = record.role;
   summary.path = record.path;
@@ -775,7 +792,15 @@ async function validateSharedWardrobeRecord(projectRoot, record, profile, styleH
       assert(matchesPrompt(view.source_prompt,view.source_prompt_sha256), `Shared portrait ${role} prompt hash differs`);
       assert(view.source_identity_baseline_sha256 === baseline.sha256, `Shared portrait ${role} identity source differs`);
       const node = await checkNode(view, view.lineage_node_id, `Shared portrait ${role}`);
-      assert(node.inputs?.length === 1 && node.inputs[0].role === 'edit_target' && node.inputs[0].node_id === baseline.lineage_node_id, `Shared portrait ${role} identity target differs`);
+      let expectedParent = baseline.lineage_node_id;
+      if (role === 'portrait_side' && view.source_policy === 'approved_front_portrait') {
+        const front = portraits.portrait_front;
+        assert(front?.status === 'approved' && front.approved === true && !front.stale && front.source_identity_baseline_sha256 === baseline.sha256, 'Shared portrait front must be approved and current');
+        const frontNode = nodesById.get(front.lineage_node_id);
+        assert(frontNode?.inputs?.length === 1 && frontNode.inputs[0].role === 'edit_target' && frontNode.inputs[0].node_id === baseline.lineage_node_id, 'Shared portrait front must derive directly from original identity baseline');
+        expectedParent = front.lineage_node_id;
+      }
+      assert(node.inputs?.length === 1 && node.inputs[0].role === 'edit_target' && node.inputs[0].node_id === expectedParent, `Shared portrait ${role} identity target differs`);
       if (requireComplete) assert(view.status === 'approved' && view.approved === true && view.visual_style_sha256 === styleHash, `Shared portrait ${role} is not approved`);
     }
   }
@@ -950,22 +975,54 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
   };
   const report = (code, detail) => sceneViews.findings.push({ code, detail });
   const approvedAnchors = [...anchorsByScene.values()].flat();
+  const anchorOwners = new Map();
+  for (const anchor of approvedAnchors) {
+    if (anchor.location_id === undefined || typeof anchor.sha256 !== 'string') continue;
+    const owner = physicalLocationKey(anchor.scene_id, anchor.location_id);
+    const prior = anchorOwners.get(anchor.sha256);
+    if (prior && prior !== owner) report('duplicate_location_image', `Physical locations ${prior} and ${owner} reuse the same anchor image.`);
+    anchorOwners.set(anchor.sha256, owner);
+  }
   const sceneIds = new Set();
-  for (const { id } of art.scenes) {
+  const locationSpecs = [];
+  const allowedLocations = new Set();
+  const declaredViews = new Set();
+  for (const scene of art.scenes) {
+    const id = scene.id;
     assert(typeof id === "string" && !sceneIds.has(id), `Art has a duplicate or invalid scene ${id}.`);
     sceneIds.add(id);
+    if (scene.locations === undefined) {
+      locationSpecs.push({ id, key: id, locationId: null, anchorViewId: `${id}-V1` });
+      allowedLocations.add(id);
+      continue;
+    }
+    assert(Array.isArray(scene.locations) && scene.locations.length > 0, `Scene ${id} locations must be non-empty.`);
+    assert(scene.locations.some(location => location?.anchor_view_id === `${id}-V1`), `Scene ${id} needs its primary anchor view ${id}-V1.`);
+    for (const location of scene.locations) {
+      const loc = location?.location_id, viewId = location?.anchor_view_id;
+      assert(typeof loc === 'string' && /^[a-z0-9][a-z0-9_-]*$/.test(loc), `Scene ${id} has invalid location_id.`);
+      assert(typeof viewId === 'string' && /^S[0-9]{2}-V[1-9][0-9]*$/.test(viewId) && viewId.startsWith(`${id}-`), `Scene ${id} has invalid anchor_view_id.`);
+      const key = physicalLocationKey(id, loc);
+      assert(!allowedLocations.has(key) && !declaredViews.has(viewId), `Scene ${id} repeats a location or anchor view.`);
+      allowedLocations.add(key); declaredViews.add(viewId);
+      locationSpecs.push({ id, key, locationId: loc, anchorViewId: viewId });
+    }
   }
-  const unknownScenes = new Set();
+  const seenViewIds = new Set();
   for (const record of referenceAssets.scene_images) {
-    if (isApproved(record) && !sceneIds.has(record.scene_id)) unknownScenes.add(record.scene_id);
+    if (!isApproved(record)) continue;
+    const key = physicalLocationKey(record.scene_id, record.location_id);
+    if (!sceneIds.has(record.scene_id) || !allowedLocations.has(key)) report('unknown_scene', `Approved scene location ${key} is not represented in art.`);
+    if (record.view_id) {
+      if (seenViewIds.has(record.view_id)) report('duplicate_view', `Approved view ${record.view_id} is duplicated.`);
+      seenViewIds.add(record.view_id);
+    }
   }
-  for (const sceneId of unknownScenes) report("unknown_scene", `Approved scene row ${sceneId} is not represented in art.`);
-  for (const id of sceneIds) {
-    const anchors = anchorsByScene.get(id) || [];
-    const sceneViewRows = views.filter((view) => view.scene_id === id);
+  for (const { id, key, locationId, anchorViewId } of locationSpecs) {
+    const anchors = anchorsByScene.get(key) || [];
+    const sceneViewRows = views.filter((view) => physicalLocationKey(view.scene_id, view.location_id) === key);
     if (anchors.length !== 1) {
-      report(anchors.length > 1 ? "duplicate_anchor" : "missing_anchor",
-        `Scene ${id} must have exactly one approved anchor; found ${anchors.length}.`);
+      report(anchors.length > 1 ? "duplicate_anchor" : "missing_anchor", `Scene ${key} must have exactly one approved anchor; found ${anchors.length}.`);
     }
     for (const anchor of anchors) {
       const label = `Approved location image ${id}`;
@@ -973,8 +1030,8 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
       await verifyReferenceHash(file, anchor.sha256, label);
       if (anchor.role !== undefined || anchor.view_id !== undefined) {
         if (anchor.role !== "establishing") report("anchor_role", `Anchor for scene ${id} requires role establishing.`);
-        if (anchor.view_id !== `${id}-V1`) {
-          report("anchor_view_id", `Anchor for scene ${id} must use view_id ${id}-V1; found ${anchor.view_id ?? "none"}.`);
+        if (anchor.view_id !== anchorViewId) {
+          report("anchor_view_id", `Anchor for scene ${key} must use view_id ${anchorViewId}; found ${anchor.view_id ?? "none"}.`);
         }
       }
       if (anchor.anchor_inventory === undefined && (anchor.view_id !== undefined || anchor.role !== undefined || sceneViewRows.length > 0)) {
@@ -986,12 +1043,11 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
     const anchorInventory = anchor.anchor_inventory === undefined
       ? new Map()
       : inventoryByName(anchor.anchor_inventory, `Scene ${id} anchor_inventory`, report);
-    const anchorViewId = anchor.view_id ?? `${id}-V1`;
     for (const view of sceneViewRows) {
       const viewId = view.view_id ?? `${id}-?`;
       const label = `View ${viewId}`;
       if (typeof view.view_id !== "string" || !/^S[0-9]{2}-V[0-9]+$/.test(view.view_id) ||
-        !view.view_id.startsWith(`${id}-`) || view.view_id === `${id}-V1`) {
+        !view.view_id.startsWith(`${id}-`) || view.view_id === anchorViewId) {
         report("view_id", `${label} requires a scene-matching view_id such as ${id}-V2.`);
       }
       if (!SCENE_VIEW_ROLES.has(view.role)) {
@@ -1059,6 +1115,9 @@ export async function validateReferenceAssets({ projectRoot, referenceAssets, ar
           if (!approved) {
             report("unapproved_view", `Cut references view ${cut.locationViewId}, which has no approved reference-asset row.`);
             continue;
+          }
+          if ((approved.location_id !== undefined || cut.locationId !== undefined) && approved.location_id !== cut.locationId) {
+            report('location_mismatch', `Cut view ${cut.locationViewId} does not match physical location ${cut.locationId ?? '(missing)'}.`);
           }
           const sceneId = /^S\d{2}-/.test(cut.locationViewId) ? cut.locationViewId.slice(0, 3) : null;
           if (sceneId && typeof approved.scene_id === "string" && approved.scene_id && approved.scene_id !== sceneId) {
@@ -1239,11 +1298,12 @@ export async function validateStaging({ projectRoot, referenceAssets, staging })
   const seen = new Set();
   for (const location of locations) {
     const sceneId = location.sceneId;
-    assert(typeof sceneId === "string" && !seen.has(sceneId), `Staging has a duplicate or invalid location ${sceneId}.`);
-    seen.add(sceneId);
+    const key = physicalLocationKey(sceneId, location.locationId);
+    assert(typeof sceneId === "string" && !seen.has(key), `Staging has a duplicate or invalid location ${key}.`);
+    seen.add(key);
     assert(location.readFrom === "picture", `Staging location ${sceneId} is not image-grounded.`);
-    const anchors = anchorsByScene.get(sceneId) || [];
-    assert(anchors.length === 1, `Scene ${sceneId} must join to exactly one approved location anchor; found ${anchors.length}.`);
+    const anchors = anchorsByScene.get(key) || [];
+    assert(anchors.length === 1, `Scene ${key} must join to exactly one approved location anchor; found ${anchors.length}.`);
     const record = anchors[0];
     assert(samePath(location.referenceImagePath, record.path), `Staging location ${sceneId} path differs from its approved reference.`);
     assert(location.referenceImageSha256 === record.sha256, `Staging location ${sceneId} hash differs from its approved reference.`);
@@ -1251,7 +1311,7 @@ export async function validateStaging({ projectRoot, referenceAssets, staging })
     const actualHash = await sha256File(file);
     assert(actualHash === record.sha256, `Approved location image ${sceneId} changed after approval; staging is stale.`);
   }
-  for (const scene of staging.scenes || []) assert(seen.has(scene.sceneId), `Staging scene ${scene.sceneId} has no approved image-grounded location.`);
+  for (const scene of staging.scenes || []) assert(seen.has(physicalLocationKey(scene.sceneId, scene.locationId)), `Staging scene ${scene.sceneId} has no approved image-grounded location.`);
   for (const sceneId of anchorsByScene.keys()) assert(seen.has(sceneId), `Approved anchor ${sceneId} is not represented in staging.`);
   return { locations: locations.length, scenes: (staging.scenes || []).length };
 }
@@ -1267,9 +1327,10 @@ export async function renderStagingReport({ projectRoot, referenceAssets, stagin
   const byScene = new Map([...anchorsByScene].map(([sceneId, anchors]) => [sceneId, anchors[0]]));
   const images = {};
   for (const location of staging.locations || []) {
-    const record = byScene.get(location.sceneId);
-    const image = projectFile(root, record.path, `Approved image ${location.sceneId}`);
-    images[location.sceneId] = path.relative(outputDirectory, image).split(path.sep).join("/");
+    const key = physicalLocationKey(location.sceneId, location.locationId);
+    const record = byScene.get(key);
+    const image = projectFile(root, record.path, `Approved image ${key}`);
+    images[key] = path.relative(outputDirectory, image).split(path.sep).join("/");
   }
   await mkdir(outputDirectory, { recursive: true });
   await writeFile(output, renderHtml(staging, "zh", images) + "\n", "utf8");

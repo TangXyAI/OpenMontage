@@ -7,6 +7,7 @@ import { clearDraft, loadDraft, saveDraft } from './staging-draft';
 type Data = Record<string,any>;
 const core=stagingCore();
 const directions:Record<string,string>={north:'北',northeast:'东北',east:'东',southeast:'东南',south:'南',southwest:'西南',west:'西',northwest:'西北'};
+const facingAngles:Record<string,number>={north:0,northeast:45,east:90,southeast:135,south:180,southwest:225,west:270,northwest:315};
 const arr=(v:unknown):Data[]=>Array.isArray(v)?v.filter(x=>x && typeof x==='object' && !Array.isArray(x)):[];
 const safe=(p:unknown):p is string=>typeof p==='string' && !!p && !p.startsWith('/') && !p.includes('\\') && !p.split('/').includes('..') && !/^[a-z]+:/i.test(p);
 function storage():Storage|null { try { return window.localStorage; } catch { return null; } }
@@ -20,12 +21,13 @@ function LocationImage({path,project,items,hover}:{path:string;project:string;it
   return <div className="staging-image"><img src={mediaURL(project,path)} alt="场景参考图" onError={()=>setMissing(true)}/>{items.map((item,i)=>Array.isArray(item.box)&&item.box.length===4&&<span key={item.name||i} className={hover===item.name?'staging-highlight':''} style={{left:`${item.box[0]*100}%`,top:`${item.box[1]*100}%`,width:`${(item.box[2]-item.box[0])*100}%`,height:`${(item.box[3]-item.box[1])*100}%`}}/>)}</div>;
 }
 
-export function Staging({value,project}:{value:Data;project:string}) {
-  return <StagingEditor key={`${project}:${JSON.stringify(value)}`} initial={value} project={project}/>;
+export function Staging({value,project,storageScope}:{value:Data;project:string;storageScope?:string}) {
+  return <StagingEditor key={`${project}:${storageScope??''}:${JSON.stringify(value)}`} initial={value} project={project} storageScope={storageScope}/>;
 }
-function StagingEditor({initial,project}:{initial:Data;project:string}) {
+function StagingEditor({initial,project,storageScope}:{initial:Data;project:string;storageScope?:string}) {
   const source=JSON.stringify(initial);
-  const [stored]=useState(()=>loadDraft(storage(),project,source));
+  const storageProject=storageScope?`${project}::${storageScope}`:project;
+  const [stored]=useState(()=>loadDraft(storage(),storageProject,source));
   const [draft,setDraft]=useState<Data>(()=>stored.draft&&!stored.stale?stored.draft:structuredClone(initial));
   const [stale,setStale]=useState(stored.stale);
   const [storageError,setStorageError]=useState(stored.error);
@@ -33,7 +35,7 @@ function StagingEditor({initial,project}:{initial:Data;project:string}) {
   const drag=useRef<number|null>(null);
   const [hover,setHover]=useState<string|null>(null);
   const scenes=arr(draft.scenes), scene=scenes[selected], locations=arr(draft.locations);
-  const location=locations.find(x=>x.sceneId===scene?.sceneId);
+  const location=locations.find(x=>x.sceneId===scene?.sceneId && (scene?.locationId == null ? x.locationId == null : x.locationId===scene.locationId));
   // The upstream core permits a name-based roundness fallback. Only explicit
   // shape data is used here; natural-language meaning is not inferred.
   const items:Data[]=arr(location?.items).filter(x=>Array.isArray(x.plan)&&x.plan.length===4&&x.plan.every((n:unknown)=>typeof n==='number'&&Number.isFinite(n))).map((x):Data=>({...x,round:x.round===true}));
@@ -43,7 +45,7 @@ function StagingEditor({initial,project}:{initial:Data;project:string}) {
   const sentence=safeScene ? core.stagingBlocking(safeScene,'zh') : null;
   const setScene=(next:Data)=>{
     const copy={...draft,scenes:scenes.map((s,i)=>i===selected?next:s)};setDraft(copy);
-    if (!saveDraft(storage(),project,source,copy)) setStorageError(true);
+    if (!saveDraft(storage(),storageProject,source,copy)) setStorageError(true);
   };
   const changePlace=(index:number,next:Data)=>setScene({...scene,places:places.map((p,i)=>i===index?next:p)});
   const update=(i:number,patch:Data)=>changePlace(i,{...places[i],...patch});
@@ -57,17 +59,17 @@ function StagingEditor({initial,project}:{initial:Data;project:string}) {
     {storageError&&<p role="alert">浏览器暂存不可用，仍可编辑并导出。</p>}
     {stale&&<div className="notice" role="alert">场景源数据已变化，旧草稿不会自动应用。
       <Button variant="outline" onClick={()=>download(stored.draft)}>导出旧草稿</Button>
-      <Button variant="outline" onClick={()=>{if(!clearDraft(storage(),project))setStorageError(true);setStale(false);}}>放弃旧草稿</Button></div>}
+      <Button variant="outline" onClick={()=>{if(!clearDraft(storage(),storageProject))setStorageError(true);setStale(false);}}>放弃旧草稿</Button></div>}
     {!scene ? <p className="muted">暂无场面调度数据。</p> : <>
       <div className="staging-toolbar"><label>选择场次 <select aria-label="选择场次" value={selected} onChange={e=>setSelected(Number(e.target.value))}>{scenes.map((s,i)=><option value={i} key={`${s.ep}:${s.scene}:${s.sceneId}`}>第 {s.ep} 集 · 第 {s.scene} 场 · {s.sceneId}</option>)}</select></label><span>场景参考与开场站位</span></div>
       <div className="staging-layout"><div>
         <div className="staging-visual-label"><span>SCENE REFERENCE</span><b>场景参考图</b></div>
         {safe(location?.referenceImagePath) ? <LocationImage key={location.referenceImagePath} path={location.referenceImagePath} project={project} items={items} hover={hover}/> : <p className="muted">未提供场景参考图。</p>}
         {arr(location?.items).some(item=>typeof item.round!=='boolean')&&<p className="muted">部分物件未注明形状，平面暂按矩形显示。</p>}
-        <div className="staging-visual-label"><span>TOP VIEW</span><b>开场站位</b><small>拖动人物调整位置</small></div>
+        <div className="staging-visual-label"><span>TOP VIEW</span><b>开场站位</b><small>箭头表示人物朝向 · 拖动人物调整位置</small></div>
         <svg className="staging-plan" viewBox="0 0 100 100" aria-label="场面俯视平面" onPointerUp={e=>{const index=drag.current;if(index==null||stale)return;const r=e.currentTarget.getBoundingClientRect();const target=core.nearestPlace({x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height},items);if(target)changePlace(index,core.moveTo(places[index],target,items));drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}>
           {items.map(item=><g key={item.name} onMouseEnter={()=>setHover(item.name)} onMouseLeave={()=>setHover(null)}>{item.round?<ellipse cx={(item.plan[0]+item.plan[2])*50} cy={(item.plan[1]+item.plan[3])*50} rx={(item.plan[2]-item.plan[0])*50} ry={(item.plan[3]-item.plan[1])*50}/>:<rect x={item.plan[0]*100} y={item.plan[1]*100} width={(item.plan[2]-item.plan[0])*100} height={(item.plan[3]-item.plan[1])*100} rx="1"/>}<text x={(item.plan[0]+item.plan[2])*50} y={(item.plan[1]+item.plan[3])*50} textAnchor="middle">{item.name}</text></g>)}
-          {places.map((p,i)=>{const point=points.get(p.id);return point?<g key={p.id||p.name||JSON.stringify(p)} role="img" aria-label={`${p.name}站位`} onPointerDown={e=>{if(!stale){drag.current=i;e.currentTarget.ownerSVGElement?.setPointerCapture(e.pointerId);}}} style={{cursor:'grab'}}><circle cx={point.x*100} cy={point.y*100} r="3"/><text x={point.x*100} y={point.y*100-4} textAnchor="middle">{p.name}</text></g>:null;})}
+          {places.map((p,i)=>{const point=points.get(p.id);return point?<g key={p.id||p.name||JSON.stringify(p)} role="img" aria-label={`${p.name}站位`} aria-description={directions[p.facing]?`朝向${directions[p.facing]}`:'朝向未设置'} onPointerDown={e=>{if(!stale){drag.current=i;e.currentTarget.ownerSVGElement?.setPointerCapture(e.pointerId);}}} style={{cursor:'grab'}}><circle cx={point.x*100} cy={point.y*100} r="3"/>{Object.hasOwn(facingAngles,p.facing)&&<path className="staging-facing" data-facing={p.facing} d="M 0 -2.1 L 1.45 1.4 L 0 0.7 L -1.45 1.4 Z" transform={`translate(${point.x*100} ${point.y*100}) rotate(${facingAngles[p.facing]})`}/>}<text x={point.x*100} y={point.y*100-4} textAnchor="middle">{p.name}</text></g>:null;})}
         </svg>
       </div><div>{places.map((p,i)=><fieldset className="staging-person" key={p.id||p.name||JSON.stringify(p)} disabled={stale}><legend>{p.name||p.id}</legend>
         <label><input type="checkbox" checked={p.present===true} onChange={e=>present(i,e.target.checked)}/> 开场在场</label>

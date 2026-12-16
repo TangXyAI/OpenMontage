@@ -35,3 +35,7 @@ Do not generate keyframes, scene images, voice, or video here. Location anchors 
 ## Review
 
 Confirm full beat coverage, cut duration and segment limits, dialogue-to-cut assignment, H3 prompt alignment, scene/character/prop references, and exact blocking handoff. Confirm every segment's `ambientMotion` is continuous, visible and drawn only from approved scene elements, and every non-static cut's `cameraTrigger` names an in-frame trigger with exactly one movement and a settle point. The upstream storyboard quality gates must pass before the storyboard is approved.
+
+## Multiple physical locations in one narrative scene
+
+A cut in a declared physical location carries `locationId` as well as `locationViewId`; the selected approved view must belong to that exact location and original narrative scene. Divide video-generation segments at physical-location changes: all cuts in a segment share `segment.locationId`, and `baselineLocationId` explicitly binds that location's staging baselines. Preserve the screenplay sceneIndex and narrativeSegmentId; several video segments may cover one narrative segment. Provide lighting per physical art location or explicitly per cut, and carry that location's own ambience and sound. Review natural-language fit with the required model semantic review rather than using keywords to infer scene or meaning.

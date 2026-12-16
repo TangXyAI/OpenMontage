@@ -32,6 +32,8 @@ export function slug(name) {
 import { stagingCore } from './staging-core.mjs';
 export { stagingCore };
 
+const locationKey = (entry) => entry?.locationId == null ? entry?.sceneId : `${entry.sceneId}::${entry.locationId}`;
+
 const core = stagingCore();
 export const {
   SIDES, POSTURES, FACINGS, PLAN_GAP, MIN_APART,
@@ -62,7 +64,7 @@ export function parseEps(spec) {
   return out;
 }
 
-export function seedFromScript(script, { art = null, outline = null, eps = null } = {}) {
+export function seedFromScript(script, { art = null, outline = null, eps = null, locationMap = null } = {}) {
   const names = new Map((outline?.characters ?? []).map((c) => [c.id, c.name]));
   const artScenes = new Map((art?.scenes ?? []).map((s) => [s.id, s]));
   const scenes = [];
@@ -71,11 +73,15 @@ export function seedFromScript(script, { art = null, outline = null, eps = null 
     if (eps && !eps.has(ep.ep)) continue;
     (ep.scenes ?? []).forEach((sc, i) => {
       if (sc.sceneId && !locationIds.includes(sc.sceneId)) locationIds.push(sc.sceneId);
+      const spec = artScenes.get(sc.sceneId);
+      const declared = Array.isArray(spec?.locations) ? spec.locations : null;
+      const locationId = locationMap?.[`${ep.ep}:${i + 1}`] ?? (declared?.length === 1 ? declared[0].location_id : null);
       const cast = (sc.characters ?? []).map((id) => ({ id, name: names.get(id) ?? id }));
       scenes.push({
         ep: ep.ep,
         scene: i + 1,
         sceneId: sc.sceneId ?? null,
+        ...(locationId != null ? { locationId } : {}),
         ...(sc.lighting ? { lighting: sc.lighting } : {}),
         cast,
         // 模型要定的：开场在不在、在哪件东西的哪一侧、坐还是站、面朝哪
@@ -85,7 +91,12 @@ export function seedFromScript(script, { art = null, outline = null, eps = null 
       });
     });
   }
-  const locations = locationIds.map((id) => ({ sceneId: id, name: artScenes.get(id)?.name ?? id, readFrom: null, items: [] }));
+  const locations = locationIds.flatMap((id) => {
+    const scene = artScenes.get(id);
+    return Array.isArray(scene?.locations)
+      ? scene.locations.map((location) => ({ sceneId:id, locationId:location.location_id, name:location.name ?? location.location_id, readFrom:null, items:[] }))
+      : [{ sceneId:id, name:scene?.name ?? id, readFrom:null, items:[] }];
+  });
   return { source: script?.source ?? '', lang: script?.lang ?? 'zh', locations, scenes };
 }
 
@@ -153,20 +164,22 @@ export function stagingProblems(doc, { script = null, art = null } = {}) {
   const out = [];
   const locations = Array.isArray(doc?.locations) ? doc.locations : [];
   const scenes = Array.isArray(doc?.scenes) ? doc.scenes : [];
-  const byId = new Map(locations.map((l) => [l.sceneId, l]));
+  const byId = new Map(locations.map((l) => [locationKey(l), l]));
+  if (byId.size !== locations.length) out.push({ gate: 'location-ref', text: '地点标识重复' });
   for (const loc of locations) out.push(...locationProblems(loc));
   if (art) {
-    const known = new Set((art.scenes ?? []).map((s) => s.id));
-    for (const loc of locations) if (!known.has(loc.sceneId)) out.push({ gate: 'location-ref', text: `地点 ${loc.sceneId} 不在 art.json 里` });
+    const known = new Set((art.scenes ?? []).flatMap((s) => Array.isArray(s.locations) ? s.locations.map((l) => locationKey({sceneId:s.id,locationId:l.location_id})) : [s.id]));
+    for (const loc of locations) if (!known.has(locationKey(loc))) out.push({ gate: 'location-ref', text: `地点 ${locationKey(loc)} 不在 art.json 里` });
   }
   for (const s of scenes) {
     const label = sceneLabel(s);
-    const loc = byId.get(s.sceneId);
+    const loc = byId.get(locationKey(s));
     if (!loc) out.push({ gate: 'location-ref', text: `${label} 的地点 ${s.sceneId ?? '（空）'} 没有认图结果` });
     if (script) {
       const sc = (script.episodes ?? []).find((e) => e.ep === s.ep)?.scenes?.[s.scene - 1];
       const want = sc?.characters ?? null;
       const have = (s.cast ?? []).map((c) => c.id);
+      if (sc && sc.sceneId !== s.sceneId) out.push({ gate: 'location-ref', text: `${label} 的剧本场景是 ${sc.sceneId}，站位却使用 ${s.sceneId}` });
       if (!sc) out.push({ gate: 'cast-complete', text: `${label} 在 script.json 里找不到` });
       else if (want.length !== have.length || want.some((id) => !have.includes(id))) {
         out.push({ gate: 'cast-complete', text: `${label} 的出场人物跟剧本不一致：剧本 ${want.join('、')}，这里 ${have.join('、')}` });
@@ -203,7 +216,7 @@ export function gateReport(doc, opts = {}) {
 /** 东西名字换成另一种语言（认图时写的 alt），没写 alt 就用原名。 */
 export function nameInFor(doc, scene, lang) {
   if (lang === (doc.lang ?? 'zh')) return undefined;
-  const loc = (doc.locations ?? []).find((l) => l.sceneId === scene.sceneId);
+  const loc = (doc.locations ?? []).find((l) => locationKey(l) === locationKey(scene));
   const alt = new Map((loc?.items ?? []).map((i) => [i.name, i.alt || i.name]));
   return (name) => alt.get(name) ?? name;
 }
@@ -250,7 +263,7 @@ export function renderMarkdown(doc, lang = null) {
   }
   lines.push(`## ${t.secScenes}`, '');
   for (const { scene: s, label, blocking } of blockingLines(doc, code)) {
-    const loc = (doc.locations ?? []).find((l) => l.sceneId === s.sceneId);
+    const loc = (doc.locations ?? []).find((l) => locationKey(l) === locationKey(s));
     lines.push(`### ${label} · ${loc?.name ?? s.sceneId}${s.lighting ? ` · ${s.lighting}` : ''}`, '');
     lines.push(blocking ?? t.nobody, '');
     const absent = (s.places ?? []).filter((p) => p.present === false).map((p) => p.name);
@@ -385,7 +398,7 @@ export function renderHtml(doc, lang = null, images = {}) {
   const gateLabel = (g) => (code === 'en' ? GATE_LABELS_EN[g.id] : g.label);
 
   const picture = (loc, cls = '') => {
-    const src = images[loc.sceneId];
+    const src = images[locationKey(loc)];
     if (!src) {
       return `<div class="plate plate-empty ${cls}"><span>${esc(loc.name)} · ${esc(t.noImage)}<br><em>${esc(t.noImageHint(`images/${slug(loc.name)}-sheet.png`))}</em></span></div>`;
     }
@@ -396,7 +409,7 @@ export function renderHtml(doc, lang = null, images = {}) {
     return `<figure class="plate ${cls}"><div class="pic"><img src="${esc(src)}" alt="${esc(loc.name)}" loading="lazy">${boxes}</div></figure>`;
   };
 
-  const locationCards = locations.map((loc) => `<article class="card loc" data-loc="${esc(loc.sceneId)}">
+  const locationCards = locations.map((loc) => `<article class="card loc" data-loc="${esc(locationKey(loc))}">
   <header class="sc-h"><span class="sc-id">${esc(loc.sceneId)}</span><h3>${esc(loc.name)}</h3>
     <span class="badge${loc.readFrom === 'picture' ? '' : ' soft'}">${esc(loc.readFrom === 'picture' ? t.readFromPicture : loc.readFrom === 'prompt' ? t.readFromPrompt : t.notRead)}</span></header>
   ${picture(loc)}
@@ -406,7 +419,7 @@ export function renderHtml(doc, lang = null, images = {}) {
 </article>`).join('\n');
 
   const sceneCards = scenes.map((s, si) => {
-    const loc = locations.find((l) => l.sceneId === s.sceneId);
+    const loc = locations.find((l) => locationKey(l) === locationKey(s));
     return `<article class="card scene" data-scene="${si}" id="sc-${s.ep}-${s.scene}">
   <header class="sc-h"><span class="sc-id">${esc(sceneLabel(s, code))}</span><h3>${esc(loc?.name ?? s.sceneId ?? '')}</h3>
     ${s.lighting ? `<span class="badge soft">${esc(s.lighting)}</span>` : ''}<span class="sc-use">${esc(t.people((s.cast ?? []).length))}</span></header>
@@ -665,7 +678,8 @@ let doc = JSON.parse(ORIGINAL);
 try { const kept = localStorage.getItem(KEY); if (kept) doc = JSON.parse(kept); } catch { /* 隐私模式或禁了存储：不保存，照样能改能导出 */ }
 const selected = new Map(); // 场次序号 → 选中的人
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const locOf = (s) => (doc.locations || []).find((l) => l.sceneId === s.sceneId);
+const locKey = (entry) => entry.locationId == null ? entry.sceneId : entry.sceneId + '::' + entry.locationId;
+const locOf = (s) => (doc.locations || []).find((l) => locKey(l) === locKey(s));
 const nameIn = (s) => {
   if (LANG === WORK) return undefined;
   const alt = new Map((locOf(s)?.items || []).map((i) => [i.name, i.alt || i.name]));
@@ -687,7 +701,7 @@ function highlight(card, item) {
   card.querySelectorAll('.thing').forEach((el) => el.classList.toggle('lit', !!item && el.dataset.item === item));
   card.querySelectorAll('.pbox').forEach((el) => el.classList.toggle('lit', !!item && el.dataset.item === item));
   const loc = card.dataset.scene !== undefined ? locOf(doc.scenes[Number(card.dataset.scene)]) : null;
-  if (loc) document.querySelectorAll('.loc[data-loc="' + CSS.escape(loc.sceneId) + '"] tr[data-item]').forEach((tr) => tr.classList.toggle('lit', !!item && tr.dataset.item === item));
+  if (loc) document.querySelectorAll('.loc[data-loc="' + CSS.escape(locKey(loc)) + '"] tr[data-item]').forEach((tr) => tr.classList.toggle('lit', !!item && tr.dataset.item === item));
 }
 
 function drawScene(si) {
@@ -930,6 +944,7 @@ function main(argv) {
     const doc = seedFromScript(readJson(path), {
       art: art ? readJson(art) : null,
       outline: outline ? readJson(outline) : null,
+      locationMap: flag(rest, '--location-map') ? readJson(flag(rest, '--location-map')) : null,
       eps: parseEps(flag(rest, '--eps')),
     });
     console.log(JSON.stringify(doc, null, 2));
@@ -986,7 +1001,7 @@ function main(argv) {
     const images = {};
     for (const loc of doc.locations ?? []) {
       const abs = join(imagesDir, `${slug(loc.name)}-sheet.png`);
-      if (existsSync(abs)) images[loc.sceneId] = relative(outDir, abs).split(sep).join('/');
+      if (existsSync(abs)) images[locationKey(loc)] = relative(outDir, abs).split(sep).join('/');
     }
     process.stdout.write((rest.includes('--md') ? renderMarkdown(doc, lang) : renderHtml(doc, lang, images)) + '\n');
     return;

@@ -46,6 +46,33 @@ async function open(page: Page, state = visualDesignState()) {
   await page.goto('/p/fixture?static=1');
 }
 
+test('当前视觉设计流程不把旧人物检查点显示为额外阶段', async ({ page }) => {
+  const state = visualDesignState();
+  state.stages[0].status = 'in_progress';
+  state.stages.push({ name: 'characters', status: 'awaiting_human', undeclared: true, produces: [], artifacts: {}, report_path: '' } as typeof state.stages[number]);
+  await open(page, state);
+  await expect(page.getByRole('navigation', { name: '制作阶段' }).getByRole('button')).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: '视觉设计', exact: true })).toBeVisible();
+  await expect(page.locator('.studio-header-progress')).toContainText('0 / 1');
+  await expect(page.getByText('人物设定等待审阅')).toHaveCount(0);
+});
+
+test('局部分镜草稿显示在镜头画布并明确标记为待确认', async ({ page }) => {
+  const state = visualDesignState();
+  delete (state.stages[0].artifacts as Record<string, unknown>).short_drama_storyboard;
+  delete (state.artifacts as Record<string, unknown>).short_drama_storyboard;
+  (state.stages[0] as Record<string, unknown>).review_artifacts = { storyboard_draft: { episode_timing_review: { method:'花厅逐镜、其他场次按动作估算', scenes:[{scene:1,title:'抵达周宅',seconds:25,basis:'动作分组估算',beats:[{range:[1,1],seconds:4,note:'车停'}]}] }, episodes: [{ ep: 1, segments: [{ id: 'E01-H01', sceneId: 'S01', cuts: [{ size: 'medium', frame: '中景：花厅茶座对话。', characters: ['C01'] }] }] }] } };
+  await open(page, state);
+  await expect(page.getByText(/分镜工作稿/)).toBeVisible();
+  await expect(page.locator('.vd-shot-card')).toHaveCount(1);
+  await expect(page.locator('.vd-shot-card')).toContainText('花厅茶座对话');
+  await page.getByText('查看第 1 集整体时长估算').click();
+  await expect(page.getByText('第 1 场 · 抵达周宅 · 25 秒')).toBeVisible();
+  await expect(page.getByText('节拍 1–1 · 4 秒：车停')).toBeVisible();
+  await page.locator('.vd-shot-card').click();
+  await expect(page.getByRole('button', { name: '打开完整分镜报告' })).toBeDisabled();
+});
+
 test('visual_design page shows coverage and shot canvas, not stacked reports', async ({ page }) => {
   await open(page);
   await expect(page.getByRole('button', { name: '筛选：未绑定机位' })).toBeVisible();
@@ -376,12 +403,11 @@ test('episode switches and used-by links keep the selection consistent', async (
   await episodeTwo.click();
   await page.getByRole('button', { name: '查看视图资产' }).click();
   await expect(page.locator('.vd-asset-mode').getByText('被 2 个镜头使用')).toBeVisible();
-  // The first-episode shot is identified by its frame; segment-local shot
-  // numbers repeat across episodes.
+  // Episode-local numbers restart in the next episode.
   await page.locator('.vd-asset-mode .vd-used-by-shot').filter({ hasText: 'f3' }).click();
   await expect(page.getByRole('button', { name: '第 1 集' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.vd-shot-card[aria-current="true"]')).toContainText('f3');
-  await expect(page.locator('.vd-inspector-head h2')).toHaveText('镜头 01');
+  await expect(page.locator('.vd-inspector-head h2')).toHaveText('镜头 03');
   await expect(page.locator('.vd-asset-mode')).toHaveCount(0);
 });
 
@@ -415,4 +441,25 @@ test('legacy storyboard uses implicit anchors and shows the hint', async ({ page
   await expect(page.getByText('未绑定机位视图')).toHaveCount(0);
   await expect(page.locator('.vd-shot-card')).toHaveCount(3);
   await expect(page.locator('.vd-shot-card').first().getByText('S01-V1', { exact: true })).toBeVisible();
+});
+
+test('visual design exposes a partial staging draft and resolves each physical location', async ({ page }) => {
+  const state:any=visualDesignState();
+  delete state.stages[0].artifacts.short_drama_staging;delete state.artifacts.short_drama_staging;
+  const item=(name:string)=>({name,alt:name,box:[.1,.1,.3,.3],plan:[.1,.1,.3,.3],on:false,round:false});
+  state.stages[0].review_artifacts={staging_draft:{source:'剧',lang:'zh',locations:[
+    {sceneId:'S01',locationId:'study',name:'书房',referenceImagePath:'study.png',items:[item('书案')]},
+    {sceneId:'S01',locationId:'hall',name:'花厅',referenceImagePath:'hall.png',items:[item('茶几')]},
+  ],scenes:[{ep:1,scene:2,sceneId:'S01',locationId:'hall',cast:[{id:'C01',name:'苏槿念'}],places:[{id:'C01',name:'苏槿念',present:true,item:'茶几',side:'east',along:.5,posture:'stand',facing:'west'}],extras:0,extrasWhere:null},{ep:1,scene:3,sceneId:'S01',locationId:'study',cast:[],places:[],extras:0,extrasWhere:null}]}};
+  await open(page,state);
+  await page.getByRole('button',{name:'打开站位草稿'}).click();
+  const dialog=page.getByRole('dialog',{name:'站位草稿'});
+  await expect(dialog).toContainText('局部草稿');
+  await expect(dialog.locator('.staging-image img')).toHaveAttribute('src',/hall\.png/);
+  await expect(dialog.getByLabel('苏槿念物件')).toHaveValue('茶几');
+  await dialog.getByLabel('选择场次').selectOption('1');
+  await expect(dialog.locator('.staging-image img')).toHaveAttribute('src',/study\.png/);
+  await dialog.getByRole('button',{name:'关闭完整报告'}).click();
+  await page.locator('.vd-shot-card').nth(1).click();
+  await expect(page.getByRole('button',{name:'打开完整场面调度'})).toBeDisabled();
 });

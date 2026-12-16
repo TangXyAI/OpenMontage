@@ -29,8 +29,8 @@ function isAnchorRecord(record) {
 export function hasStoryboardViewFields(storyboard) {
   const episodes = Array.isArray(storyboard?.episodes) ? storyboard.episodes : [];
   return hasOwn(storyboard, 'locationViews') || episodes.some(episode => (episode?.segments || []).some(segment =>
-    hasOwn(segment, 'narrativeSegmentId') || (segment?.cuts || []).some(cut =>
-      hasOwn(cut, 'locationViewId') || hasOwn(cut, 'outfit_context'))));
+    hasOwn(segment, 'narrativeSegmentId') || hasOwn(segment, 'locationId') || (segment?.cuts || []).some(cut =>
+      hasOwn(cut, 'locationViewId') || hasOwn(cut, 'locationId') || hasOwn(cut, 'outfit_context'))));
 }
 
 /**
@@ -73,6 +73,7 @@ export function approvedViewRegistry(referenceAssets) {
     views.set(viewId, {
       view_id: viewId,
       scene_id: record.scene_id,
+      location_id: record.location_id,
       role: record.role,
       source: 'reference_assets',
     });

@@ -45,6 +45,13 @@ test("counts 34 shots / 10 segments and one unbound shot", () => {
   assert.equal(model.shots[0].gaps.some(g => g.code === "unbound_view"), true);
 });
 
+test("shot labels advance across segments while stable identifiers keep segment-local cut numbers", () => {
+  const model = buildVisualDesignModel(fixture());
+  assert.deepEqual(model.shots.map(shot => shot.index), Array.from({length: 34}, (_, i) => i + 1));
+  assert.equal(model.shots[4].id, 'E01-02-C01');
+  assert.equal(model.shots[4].index, 5);
+});
+
 test("derived views inherit the scene anchor inventory", () => {
   const model = buildVisualDesignModel(fixture());
   assert.equal(model.legacy, false);
@@ -216,4 +223,22 @@ test("an invalid view_id on an anchor row falls back to Sxx-V1", () => {
   assert.equal(anchor.approved, true);
   assert.equal(model.views.some(v => v.id === "not-a-view"), false);
   assert.equal(model.views.some(v => v.id === "also-not-a-view"), false);
+});
+
+test('physical locations use their own anchor inventories and lighting', () => {
+  const data=fixture();
+  data.storyboard.locationViews=[
+    {view_id:'S01-V1',scene_id:'S01',location_id:'hall',role:'establishing',source:'reference_assets',facing:'南',visible_elements:['吊灯']},
+    {view_id:'S01-V2',scene_id:'S01',location_id:'study',role:'establishing',source:'reference_assets',facing:'北',visible_elements:['书案']},
+    {view_id:'S01-V3',scene_id:'S01',location_id:'study',role:'reverse_180',source:'derived',derived_from:'S01-V2',facing:'南',visible_elements:['书案']},
+  ];
+  data.referenceAssets.scene_images=[
+    {scene_id:'S01',location_id:'hall',view_id:'S01-V1',role:'establishing',status:'approved',approved:true,path:'hall.png',sha256:'a'.repeat(64),anchor_inventory:[{name:'吊灯',count:1}]},
+    {scene_id:'S01',location_id:'study',view_id:'S01-V2',role:'establishing',status:'approved',approved:true,path:'study.png',sha256:'b'.repeat(64),anchor_inventory:[{name:'书案',count:1}]},
+    {scene_id:'S01',location_id:'study',view_id:'S01-V3',role:'reverse_180',status:'approved',approved:true,path:'study-reverse.png',sha256:'c'.repeat(64),derived_from:{view_id:'S01-V2',path:'study.png',sha256:'b'.repeat(64)}}
+  ];
+  data.storyboard.episodes[0].segments=[{id:'E01-01',sceneIndex:1,narrativeSegmentId:'E01-NS01',locationId:'study',ambientMotion:'静',cuts:[{seconds:3,locationId:'study',locationViewId:'S01-V3',camera:'Static Shot'}]}];
+  data.staging={scenes:[{ep:1,scene:1,sceneId:'S01',locationId:'hall',lighting:'厅灯'}],locations:[{sceneId:'S01',locationId:'study',lighting:'书房灯'}]};
+  const model=buildVisualDesignModel(data), view=model.views.find(v=>v.id==='S01-V3');
+  assert.deepEqual(view.anchorInventory,[{name:'书案',count:1}]);assert.equal(model.shots[0].lighting,'书房灯');
 });

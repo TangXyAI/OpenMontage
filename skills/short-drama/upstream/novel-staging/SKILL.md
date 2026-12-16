@@ -166,3 +166,9 @@ node {baseDir}/scripts/selftest.mjs
 ## 自带样例
 
 `{baseDir}/examples/渡口-staging.json`：《渡口》三个地点（渡口栈桥、渡船船舱、对岸芦苇滩）、九场的开场站位，全部质量门通过（对着样例剧本和美术）。样例没有场景图，三个地点都是按设定提示词推算的（`readFrom: prompt`）。当质量基准，也是自测夹具。
+
+### 多个实体地点共用同一剧本场景编号
+
+美术场景可在原有 Sxx 下用 `locations[]` 显式声明多个地点；站位地点行以 `sceneId` 加 `locationId` 区分，场次开场位置也填写对应 `locationId`。例如同一 Sxx 的花厅与书房分别认图、分别绑定图片，不根据台词或关键词推断地点。
+
+`seed` 可通过 `--location-map <json>` 接收开场地点映射，例如 `{"1:1":"car_interior","1:2":"hall"}`；场景有多个地点而映射缺失时不猜测，待作者填写后再校验。每个实体地点分别记录 `ambientBaseline`、`soundBaseline` 和 `lightingDetail`；后续分镜切换地点时拆分视频段，并通过显式位置标识绑定对应基线。示例与生成骨架不等于已批准站位。

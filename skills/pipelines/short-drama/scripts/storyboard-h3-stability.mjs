@@ -86,6 +86,12 @@ export function validateStoryboardSceneViews(storyboard, { referenceAssets = nul
     }
   }
 
+  const approvedIds = new Set();
+  for (const row of referenceAssets?.scene_images || []) {
+    if (row?.status !== 'approved' || row?.approved !== true || !nonEmpty(row.view_id)) continue;
+    if (approvedIds.has(row.view_id)) report('duplicate_view', `Approved view ${row.view_id} is duplicated.`);
+    approvedIds.add(row.view_id);
+  }
   const approvedViews = approvedViewRegistry(referenceAssets);
   // A storyboard may be validated before its location anchors land, so an
   // absent/empty inventory must not fail every cut. Once the project has any
@@ -94,10 +100,11 @@ export function validateStoryboardSceneViews(storyboard, { referenceAssets = nul
   const viewsById = new Map([...implicitAnchorViews(referenceAssets), ...approvedViews, ...explicitViews]);
   for (const [id, view] of explicitViews) {
     if (view.source !== 'derived') continue;
-    const expected = `${view.scene_id}-V1`;
+    const expected = nonEmpty(view.location_id) ? view.derived_from : `${view.scene_id}-V1`;
     const target = nonEmpty(view.derived_from) ? viewsById.get(view.derived_from) : null;
-    if (!target || view.derived_from !== expected || target.scene_id !== view.scene_id) {
-      report('derived_from', `Derived view ${id} must reference same-scene anchor ${expected}.`);
+    if (!target || view.derived_from !== expected || target.scene_id !== view.scene_id ||
+        (nonEmpty(view.location_id) && (target.location_id !== view.location_id || target.role !== 'establishing'))) {
+      report('derived_from', `Derived view ${id} must reference the establishing anchor of the same physical location.`);
     }
   }
 
@@ -130,6 +137,16 @@ export function validateStoryboardSceneViews(storyboard, { referenceAssets = nul
         // When an approved row exists, its scene is authoritative; otherwise
         // fall back to the storyboard registry entry (no inventory yet).
         const viewScene = approvedView?.scene_id ?? view.scene_id;
+        const actualLocation = approvedView ? approvedView.location_id : view.location_id;
+        if ((nonEmpty(actualLocation) || nonEmpty(segment.locationId)) && (!nonEmpty(segment.locationId) || segment.locationId !== cut.locationId)) {
+          report('segment_location_mismatch', `${where} must use its segment's explicit physical location.`);
+        }
+        if ((nonEmpty(actualLocation) || nonEmpty(cut.locationId)) && (!nonEmpty(cut.locationId) || cut.locationId !== actualLocation)) {
+          report('location_mismatch', `${where} must bind to physical location ${actualLocation}.`);
+        }
+        if (approvedView && nonEmpty(view.location_id) && view.location_id !== approvedView.location_id) {
+          report('location_mismatch', `${where} has conflicting location metadata for ${cut.locationViewId}.`);
+        }
         if (sceneId && viewScene !== sceneId) {
           report('scene_mismatch', `${where} uses view ${cut.locationViewId} from scene ${viewScene}, but the segment resolves to ${sceneId}.`);
         }
@@ -214,6 +231,28 @@ export function validateStoryboardH3Stability(storyboard, { art = null, staging 
     for (const [key, segments] of sceneSegments) {
       const scene = stagingScenes.get(key);
       assert(scene, `Scene ${key} is missing from the approved staging artifact.`);
+      const physical = segments.filter(segment => nonEmpty(segment.locationId));
+      const hasPhysicalInventory = (staging.locations || []).some(loc => loc.sceneId === scene.sceneId && nonEmpty(loc.locationId));
+      if (hasPhysicalInventory) assert(physical.length === segments.length, `Scene ${key} requires a physical location on every segment.`);
+      if (physical.length) {
+        assert(physical.length === segments.length, `Scene ${key} mixes physical and unspecified segment locations.`);
+        for (const segment of physical) {
+          const matching = (staging.locations || []).filter(loc => loc.sceneId === scene.sceneId && loc.locationId === segment.locationId);
+          assert(matching.length === 1 && nonEmpty(matching[0].ambientBaseline) && nonEmpty(matching[0].soundBaseline),
+            `Segment ${segment.id} physical location baseline is missing or ambiguous.`);
+          assert(segment.baselineLocationId === segment.locationId, `Segment ${segment.id} must bind its physical location baseline.`);
+          assert((segment.cuts || []).every(cut => cut.locationId === segment.locationId), `Segment ${segment.id} mixes physical locations.`);
+          if (art) {
+            const artScene = artScenes.get(scene.sceneId);
+            const location = artScene?.locations?.find(loc => loc.location_id === segment.locationId);
+            assert(location, `Segment ${segment.id} physical location is missing from art.`);
+            const cuts = segment.cuts || [];
+            assert((Array.isArray(location.lighting) && location.lighting.length > 0) || (cuts.length > 0 && cuts.every(cut => nonEmpty(cut.lighting))),
+              `Segment ${segment.id} has no physical location lighting.`);
+          }
+        }
+        continue;
+      }
       if (art) {
         const artScene = artScenes.get(scene.sceneId);
         assert(artScene, `Scene ${key} (${scene.sceneId}) is missing from the approved art artifact.`);

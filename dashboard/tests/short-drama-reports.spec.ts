@@ -1596,3 +1596,12 @@ test('无效集数和空剧本安全回退',async({page})=>{
   await open(page,state('drama_script','short_drama_script',{episodes:[]}));
   await expect(page.getByText('暂无剧本内容。',{exact:true})).toBeVisible();
 });
+
+test('分镜按实体地点显示对应光线', async ({ page }) => {
+  const board = { episodes: [{ ep: 1, segments: [{ id:'E01-01',sceneIndex:1,locationId:'study',ambientMotion:'静',cuts:[{seconds:3,camera:'Static Shot',locationId:'study',frame:'画面'}] }] }] };
+  const fixture = state('storyboard','short_drama_storyboard',board);
+  fixture.artifacts.short_drama_staging = {scenes:[{ep:1,scene:1,sceneId:'S01',locationId:'hall',lighting:'花厅光',lightingDetail:'花厅吊灯'}],locations:[{sceneId:'S01',locationId:'study',lighting:'书房光',lightingDetail:'书房台灯'}]};
+  fixture.artifacts.short_drama_art = {scenes:[{id:'S01',lighting:['花厅光'],locations:[{location_id:'study',lighting:['书房光']}]}]};
+  await open(page,fixture);
+  const lighting=page.locator('[data-field="lighting"]');await expect(lighting).toContainText('书房光');await expect(lighting).toContainText('书房台灯');await expect(lighting).not.toContainText('花厅');
+});

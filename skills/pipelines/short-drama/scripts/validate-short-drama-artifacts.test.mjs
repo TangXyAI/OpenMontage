@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { approvedAnchorsById, validateReferenceAssets, validateShotOutline, validateStaging, validateStoryboardSceneViews } from "./validate-short-drama-artifacts.mjs";
 import * as wardrobe from "./validate-short-drama-artifacts.mjs";
+import { validateStoryboardH3Stability } from "./storyboard-h3-stability.mjs";
 import { semanticSource } from "../../../short-drama/upstream/semantic-review.mjs";
 
 const VIEW_ROLES = [
@@ -2043,4 +2044,169 @@ test("vendored storyboard validator ignores locationViews without dropping them"
   const problems = validateStoryboard(copy, {});
   assert.ok(!problems.some(p => /\blocationViews\b/.test(p)));
   assert.deepEqual(copy.locationViews, storyboard.locationViews);
+});
+
+test('approved front portrait can source side portrait at depth two', async t => {
+  const f = await sharedRequestFixture(t), front = f.record.shared_portraits.portrait_front;
+  const item = {...f.item, stage:'shared_portrait', role:'portrait_side', source_policy:'approved_front_portrait',
+    inputs:[{role:'edit_target',path:front.path,sha256:front.sha256,lineage_node_id:front.lineage_node_id}]};
+  const request = await f.approvedRequest(item); request.variant = null;
+  assert.equal((await wardrobe.validateWardrobeGenerationRequest(request)).edit_depth, 2);
+  front.approved = false;
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(request), /front.*approved/i);
+});
+
+test('side portrait lineage accepts approved front parent only when declared', async t => {
+  const input = await sharedWardrobeFixture(t), row = input.referenceAssets.character_references[0];
+  const side = row.shared_portraits.portrait_side, front = row.shared_portraits.portrait_front;
+  side.source_policy = 'approved_front_portrait';
+  row.generation_lineage.nodes.find(n => n.id === side.lineage_node_id).inputs[0].node_id = front.lineage_node_id;
+  assert.equal((await validateReferenceAssets(input)).approved_wardrobe_packs.length, 2);
+  front.approved = false;
+  const result = await validateReferenceAssets(input);
+  assert.equal(result.approved_wardrobe_packs.length, 0);
+});
+
+test('front-sourced side portrait rejects tampered front bytes and unrelated ancestry', async t => {
+  const f = await sharedRequestFixture(t), front = f.record.shared_portraits.portrait_front;
+  const item = {...f.item, stage:'shared_portrait', role:'portrait_side', source_policy:'approved_front_portrait',
+    inputs:[{role:'edit_target',path:front.path,sha256:front.sha256,lineage_node_id:front.lineage_node_id}]};
+  const request = await f.approvedRequest(item); request.variant = null;
+  const node = f.record.generation_lineage.nodes.find(n => n.id === front.lineage_node_id);
+  node.inputs[0].node_id = f.variant.anchor_lineage_node_id;
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(request), /directly.*baseline/i);
+  node.inputs[0].node_id = f.baseline.lineage_node_id;
+  await writeFile(path.join(f.input.projectRoot,front.path),'tampered');
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(request), /hash/i);
+});
+
+test('physical locations keep separate anchors under the same narrative scene', async t => {
+  const input = await fixture(t);
+  input.art.scenes[0].locations = [{location_id:'hall',anchor_view_id:'S01-V1'},{location_id:'study',anchor_view_id:'S01-V2'}];
+  const hall = await makeAnchorEstablishing(input, [{name:'厅门',count:1}]); hall.location_id='hall';
+  const pathStudy='assets/images/scenes/S01/study.png';
+  await mkdir(path.dirname(path.join(input.projectRoot,pathStudy)),{recursive:true}); await writeFile(path.join(input.projectRoot,pathStudy),'study');
+  input.referenceAssets.scene_images.push({scene_id:'S01',location_id:'study',view_id:'S01-V2',role:'establishing',status:'approved',approved:true,path:pathStudy,sha256:hash('study'),anchor_inventory:[{name:'书案',count:1}]});
+  const result=await validateReferenceAssets(input);
+  assert.deepEqual(result.scene_views.findings,[]);
+  input.referenceAssets.scene_images[1].location_id='hall';
+  const bad=await validateReferenceAssets(input);
+  assert.ok(bad.scene_views.findings.some(f=>['duplicate_anchor','missing_anchor'].includes(f.code)));
+});
+
+test('staging joins image-grounded locations independently within one scene', async t => {
+  const input=await fixture(t); const hall=await makeAnchorEstablishing(input);hall.location_id='hall';
+  const studyPath='assets/images/scenes/S01/study.png';await mkdir(path.dirname(path.join(input.projectRoot,studyPath)),{recursive:true});await writeFile(path.join(input.projectRoot,studyPath),'study');
+  const study={scene_id:'S01',location_id:'study',view_id:'S01-V2',role:'establishing',status:'approved',approved:true,path:studyPath,sha256:hash('study')};input.referenceAssets.scene_images.push(study);
+  const staging={locations:[{sceneId:'S01',locationId:'hall',readFrom:'picture',referenceImagePath:hall.path,referenceImageSha256:hall.sha256},{sceneId:'S01',locationId:'study',readFrom:'picture',referenceImagePath:study.path,referenceImageSha256:study.sha256}],scenes:[{sceneId:'S01',locationId:'study'}]};
+  assert.equal((await validateStaging({projectRoot:input.projectRoot,referenceAssets:input.referenceAssets,staging})).locations,2);
+  staging.locations[1].referenceImagePath=hall.path;
+  await assert.rejects(validateStaging({projectRoot:input.projectRoot,referenceAssets:input.referenceAssets,staging}),/path differs/i);
+});
+
+test('storyboard binds each cut to the declared physical location', () => {
+ const views=[locationView({location_id:'hall'}),locationView({view_id:'S01-V2',location_id:'study'})];
+ const storyboard=viewStoryboard({views,segment:{locationId:'hall'},cuts:[{locationViewId:'S01-V1',locationId:'hall'}]});
+ storyboard.episodes[0].segments.push({id:'E01-02',sceneIndex:1,narrativeSegmentId:'E01-NS01',locationId:'study',cuts:[{locationViewId:'S01-V2',locationId:'study'}]});
+ const referenceAssets={scene_images:[{scene_id:'S01',location_id:'hall',view_id:'S01-V1',role:'establishing',status:'approved',approved:true},{scene_id:'S01',location_id:'study',view_id:'S01-V2',role:'establishing',status:'approved',approved:true}]};
+ assert.equal(validateStoryboardSceneViews(storyboard,{referenceAssets,sceneMap:{'1:1':'S01'}}).status,'pass');
+ storyboard.episodes[0].segments[1].cuts[0].locationId='hall';
+ assert.ok(validateStoryboardSceneViews(storyboard,{referenceAssets,sceneMap:{'1:1':'S01'}}).findings.some(f=>f.code==='location_mismatch'));
+});
+
+test('physical staging keeps distinct locations through vendored checks and report', async () => {
+  const { stagingProblems, renderHtml } = await import('../../../short-drama/upstream/novel-staging/scripts/novel-staging.mjs');
+  const items=[{name:'门',alt:'door',box:[.1,.1,.2,.2],plan:[.1,.1,.2,.2],on:false},{name:'窗',alt:'window',box:[.2,.2,.3,.3],plan:[.2,.2,.3,.3],on:false},{name:'桌',alt:'table',box:[.3,.3,.4,.4],plan:[.3,.3,.4,.4],on:false},{name:'椅',alt:'chair',box:[.4,.4,.5,.5],plan:[.4,.4,.5,.5],on:true}];
+  const staging={source:'例',lang:'zh',locations:[{sceneId:'S01',locationId:'hall',name:'花厅',readFrom:'picture',items},{sceneId:'S01',locationId:'study',name:'书房',readFrom:'picture',items}],scenes:[{ep:1,scene:1,sceneId:'S01',locationId:'study',cast:[{id:'C01',name:'甲'}],places:[{id:'C01',name:'甲',present:true,item:'桌',side:'north',along:.5,posture:'stand',facing:'south'}],extras:0,extrasWhere:null}]};
+  const art={scenes:[{id:'S01',locations:[{location_id:'hall'},{location_id:'study'}]}]};
+  assert.ok(!stagingProblems(staging,{art}).some(p=>p.gate==='location-ref'));
+  const html=renderHtml(staging,'zh',{'S01::hall':'hall.png','S01::study':'study.png'});
+  assert.match(html,/hall\.png/);assert.match(html,/study\.png/);assert.match(html,/S01::hall/);assert.match(html,/S01::study/);
+  staging.scenes[0].locationId='missing';assert.ok(stagingProblems(staging,{art}).some(p=>p.gate==='location-ref'));
+});
+
+test('physical storyboard cannot hide or swap the approved location identity', () => {
+ const storyboard=viewStoryboard({views:[locationView({location_id:'hall'}),locationView({view_id:'S01-V2',location_id:'study'})],cuts:[{locationViewId:'S01-V2'}]});
+ const referenceAssets={scene_images:[{scene_id:'S01',location_id:'hall',view_id:'S01-V1',role:'establishing',status:'approved',approved:true},{scene_id:'S01',location_id:'study',view_id:'S01-V2',role:'establishing',status:'approved',approved:true}]};
+ assert.ok(validateStoryboardSceneViews(storyboard,{referenceAssets,sceneMap:{'1:1':'S01'}}).findings.some(f=>f.code==='location_mismatch'));
+ storyboard.episodes[0].segments[0].cuts[0].locationId='study';storyboard.locationViews[1].location_id='hall';
+ assert.ok(validateStoryboardSceneViews(storyboard,{referenceAssets,sceneMap:{'1:1':'S01'}}).findings.some(f=>f.code==='location_mismatch'));
+});
+
+test('staging seed requires explicit physical location when a scene has several', async () => {
+  const { seedFromScript } = await import('../../../short-drama/upstream/novel-staging/scripts/novel-staging.mjs');
+  const script={source:'例',episodes:[{ep:1,scenes:[{sceneId:'S01',characters:['C01']},{sceneId:'S01',characters:['C01']}]}]};
+  const art={scenes:[{id:'S01',locations:[{location_id:'hall',name:'花厅'},{location_id:'study',name:'书房'}]}]};
+  const unresolved=seedFromScript(script,{art});assert.equal(unresolved.locations.length,2);assert.equal(unresolved.scenes[0].locationId,undefined);
+  const resolved=seedFromScript(script,{art,locationMap:{'1:1':'hall','1:2':'study'}});assert.deepEqual(resolved.scenes.map(s=>s.locationId),['hall','study']);
+});
+
+test('storyboard forbids claiming a physical location on a legacy anchor', () => {
+ const storyboard=viewStoryboard({views:[locationView({location_id:'hall'})],cuts:[{locationViewId:'S01-V1',locationId:'hall'}]});
+ const refs={scene_images:[{scene_id:'S01',view_id:'S01-V1',role:'establishing',status:'approved',approved:true}]};
+ assert.ok(validateStoryboardSceneViews(storyboard,{referenceAssets:refs,sceneMap:{'1:1':'S01'}}).findings.some(f=>f.code==='location_mismatch'));
+});
+
+test('storyboard rejects duplicate approved physical view identifiers', () => {
+ const storyboard=viewStoryboard({views:[locationView({location_id:'hall'})],cuts:[{locationViewId:'S01-V1',locationId:'hall'}]});
+ const refs={scene_images:[{scene_id:'S01',location_id:'hall',view_id:'S01-V1',role:'establishing',status:'approved',approved:true},{scene_id:'S01',location_id:'study',view_id:'S01-V1',role:'establishing',status:'approved',approved:true}]};
+ assert.ok(validateStoryboardSceneViews(storyboard,{referenceAssets:refs,sceneMap:{'1:1':'S01'}}).findings.some(f=>f.code==='duplicate_view'));
+});
+
+test('derived view must use its own physical location anchor and inventory', async t => {
+ const input=await fixture(t);input.art.scenes[0].locations=[{location_id:'hall',anchor_view_id:'S01-V1'},{location_id:'study',anchor_view_id:'S01-V2'}];
+ const hall=await makeAnchorEstablishing(input,[{name:'吊灯',count:1}]);hall.location_id='hall';
+ const sp='assets/images/scenes/S01/study.png';await mkdir(path.dirname(path.join(input.projectRoot,sp)),{recursive:true});await writeFile(path.join(input.projectRoot,sp),'study');const study={scene_id:'S01',location_id:'study',view_id:'S01-V2',role:'establishing',status:'approved',approved:true,path:sp,sha256:hash('study'),anchor_inventory:[{name:'书案',count:1}]};input.referenceAssets.scene_images.push(study);
+ const view=await addSceneView(input,{view_id:'S01-V3',location_id:'study',derived_from:{view_id:'S01-V2',path:sp,sha256:hash('study')},visible_inventory:[{name:'书案',count:1}]});
+ const good=await validateReferenceAssets(input);assert.deepEqual(good.scene_views.findings,[]);
+ view.derived_from={view_id:'S01-V1',path:hall.path,sha256:hall.sha256};view.visible_inventory=[{name:'吊灯',count:1}];const bad=await validateReferenceAssets(input);assert.ok(bad.scene_views.findings.some(f=>f.code==='derived_from'));assert.ok(bad.scene_views.findings.some(f=>f.code==='inventory_unknown'));
+});
+
+test('reference-assets rejects a cut bound to the wrong physical location', async t => {
+ const input=await fixture(t);input.art.scenes[0].locations=[{location_id:'hall',anchor_view_id:'S01-V1'}];const hall=await makeAnchorEstablishing(input,[]);hall.location_id='hall';
+ const storyboard=viewStoryboard({views:[locationView({location_id:'hall'})],cuts:[{locationViewId:'S01-V1',locationId:'study'}]});
+ const result=await validateReferenceAssets({...input,storyboard});assert.ok(result.scene_views.findings.some(f=>f.code==='location_mismatch'));
+});
+
+test('physical locations cannot reuse an identical approved anchor image', async t => {
+ const input=await fixture(t);input.art.scenes[0].locations=[{location_id:'hall',anchor_view_id:'S01-V1'},{location_id:'study',anchor_view_id:'S01-V2'}];const hall=await makeAnchorEstablishing(input,[]);hall.location_id='hall';
+ input.referenceAssets.scene_images.push({...hall,location_id:'study',view_id:'S01-V2'});
+ const result=await validateReferenceAssets(input);assert.ok(result.scene_views.findings.some(f=>f.code==='duplicate_location_image'));
+});
+
+test('a physical storyboard segment cannot mix different location baselines', () => {
+ const views=[locationView({location_id:'hall'}),locationView({view_id:'S01-V2',location_id:'study'})];
+ const board=viewStoryboard({views,segment:{locationId:'hall'},cuts:[{locationViewId:'S01-V1',locationId:'hall'},{locationViewId:'S01-V2',locationId:'study'}]});
+ const refs={scene_images:[{scene_id:'S01',location_id:'hall',view_id:'S01-V1',role:'establishing',status:'approved',approved:true},{scene_id:'S01',location_id:'study',view_id:'S01-V2',role:'establishing',status:'approved',approved:true}]};
+ assert.ok(validateStoryboardSceneViews(board,{referenceAssets:refs,sceneMap:{'1:1':'S01'}}).findings.some(f=>f.code==='segment_location_mismatch'));
+});
+
+test('physical segments require their own location baselines before H3 stability passes', () => {
+ const board={episodes:[{ep:1,segments:[{id:'E01-01',sceneIndex:1,locationId:'study',baselineLocationId:'study',ambientMotion:'书房的窗帘轻动。',soundscape:'书房钟声。',cuts:[{camera:'Static Shot',locationId:'study'}]}]}]};
+ const staging={scenes:[{ep:1,scene:1,sceneId:'S01',locationId:'hall',ambientBaseline:'花厅灯光。',soundBaseline:'宾客说话。'}],locations:[{sceneId:'S01',locationId:'hall'},{sceneId:'S01',locationId:'study'}]};
+ assert.throws(()=>validateStoryboardH3Stability(board,{staging}),/physical.*baseline/i);
+ staging.locations[1].ambientBaseline='书房的窗帘轻动。';staging.locations[1].soundBaseline='书房钟声。';
+ assert.doesNotThrow(()=>validateStoryboardH3Stability(board,{staging}));
+});
+
+test('physical H3 scene cannot omit its location and reuse a generic scene baseline', () => {
+ const board={episodes:[{ep:1,segments:[{id:'E01-01',sceneIndex:1,ambientMotion:'旧环境',soundscape:'旧声音',cuts:[{camera:'Static Shot'}]}]}]};
+ const staging={scenes:[{ep:1,scene:1,sceneId:'S01',locationId:'hall',ambientBaseline:'旧环境',soundBaseline:'旧声音'}],locations:[{sceneId:'S01',locationId:'hall',ambientBaseline:'大厅',soundBaseline:'人声'}]};
+ assert.throws(()=>validateStoryboardH3Stability(board,{staging}),/physical.*location/i);
+});
+
+test('staging seed CLI accepts an explicit opening location map', async t => {
+ const dir=await mkdtemp(path.join(os.tmpdir(),'staging-locations-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const script={source:'例',episodes:[{ep:1,scenes:[{sceneId:'S01',characters:[]}]}]},art={scenes:[{id:'S01',locations:[{location_id:'hall',name:'花厅'},{location_id:'study',name:'书房'}]}]};
+ for(const [name,data] of Object.entries({script,art,map:{'1:1':'study'}}))await writeFile(path.join(dir,`${name}.json`),JSON.stringify(data));
+ const cli=fileURLToPath(new URL('../../../short-drama/upstream/novel-staging/scripts/novel-staging.mjs',import.meta.url));
+ const {stdout}=await run(process.execPath,[cli,'seed',path.join(dir,'script.json'),'--art',path.join(dir,'art.json'),'--location-map',path.join(dir,'map.json')]);
+ const doc=JSON.parse(stdout);assert.equal(doc.scenes[0].locationId,'study');assert.equal(doc.locations.length,2);
+});
+
+test('staging rejects a changed narrative scene id even if cast matches', async () => {
+ const {stagingProblems}=await import('../../../short-drama/upstream/novel-staging/scripts/novel-staging.mjs');
+ const script={episodes:[{ep:1,scenes:[{sceneId:'S01',characters:['C01']}]}]};
+ const staging={locations:[],scenes:[{ep:1,scene:1,sceneId:'S04',locationId:'car_interior',cast:[{id:'C01'}],places:[]}]};
+ assert.ok(stagingProblems(staging,{script}).some(p=>p.gate==='location-ref'&&p.text.includes('S01')));
 });

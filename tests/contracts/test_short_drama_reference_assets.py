@@ -284,3 +284,12 @@ def test_inventory_preserves_legacy_stale_markers_without_early_provenance():
     character.update(stale=True, stale_reason="Legacy pack superseded.")
     character["views"][0].update(stale=True, stale_reason="Legacy view superseded.")
     _validate(artifact)
+
+
+def test_scene_anchor_accepts_explicit_physical_location_identifier():
+    artifact = _early_artifact()
+    artifact['scene_images'] = [{**_scene_image(), 'location_id': 'study', 'view_id': 'S01-V2', 'role': 'establishing'}]
+    _validate(artifact)
+    artifact['scene_images'][0]['location_id'] = '../outside'
+    with pytest.raises(jsonschema.ValidationError):
+        _validate(artifact)

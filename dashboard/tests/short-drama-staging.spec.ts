@@ -51,6 +51,19 @@ test('可用表单调整站位而无需拖动',async({page})=>{
   await page.getByLabel('林岚位置').selectOption('east');
   await expect(page.locator('p').filter({hasText:/林岚.*桌子东侧/})).toBeVisible();
 });
+test('人物标记的箭头随朝向变化并在刷新后保持',async({page})=>{
+  await open(page);
+  const person=page.getByLabel('林岚站位');
+  const arrow=person.locator('.staging-facing');
+  for(const [direction,angle] of [['north',0],['northeast',45],['east',90],['southeast',135],['south',180],['southwest',225],['west',270],['northwest',315]] as const){
+    await page.getByLabel('林岚朝向').selectOption(direction);
+    await expect(arrow).toHaveAttribute('data-facing',direction);
+    await expect(arrow).toHaveAttribute('transform',new RegExp(`rotate\\(${angle}\\)$`));
+  }
+  await page.reload();
+  await expect(page.getByLabel('林岚站位').locator('.staging-facing')).toHaveAttribute('data-facing','northwest');
+  await expect(page.getByLabel('林岚站位')).toHaveAttribute('aria-description','朝向西北');
+});
 test('圆形场景物件使用圆形显示',async({page})=>{
   const doc=structuredClone(document);doc.locations[0].items[0].round=true;
   await open(page,doc);
