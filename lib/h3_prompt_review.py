@@ -133,6 +133,14 @@ def reference_context_sha256(inputs: Mapping[str, Any]) -> str:
         for name, value in named.items():
             add_media("audio", value, str(name))
 
+    for kind, field in (("image", "reference_image_paths"), ("video", "reference_video_paths"),
+                        ("audio", "reference_audio_paths"), ("refmod", "refmod_paths")):
+        for value in inputs.get(field) or []:
+            add_media(kind, value, field)
+    for field in ("refmod_labels", "reference_video_has_audio", "tela_mixed_references"):
+        if field in inputs:
+            context.append({"kind": field, "value": inputs[field]})
+
     # Do not double-count selector-uploaded aliases when a local source path is
     # also present. Explicit URL lists remain ordered and are fingerprinted.
     if not any(inputs.get(field) for field in path_fields["image"]):
@@ -362,7 +370,7 @@ def generation_context_sha256(inputs: Mapping[str, Any]) -> str:
     fields = (
         "num_frames", "frame_rate", "fps", "width", "height",
         "aspect_ratio", "ratio", "resolution", "shot_policy", "model_family",
-        "workflow_model", "checkpoint_name", "loader", "steps",
+        "workflow_model", "checkpoint_name", "loader", "steps", "num_inference_steps", "audio_mode", "tela_mode",
     )
     context = {key: inputs[key] for key in fields if key in inputs}
     context["shot_policy"] = str(inputs.get("shot_policy", "multi_shot"))
@@ -821,13 +829,15 @@ def _expected_labels(inputs: Mapping[str, Any]) -> list[str]:
         last = any(inputs.get(key) for key in (
             "last_frame_image_path", "last_frame_image", "last_image_url", "end_image_url",
         ))
+        first = first or bool(inputs.get("reference_image_paths"))
         count = int(first) + (int(last) if operation == "first_last_frame_to_video" else 0)
         return [f"<Picture {i}>" for i in range(1, count + 1)]
     for row in inputs.get("refmod_assets") or []:
         if not isinstance(row, Mapping):
             continue
         labels.extend(str(x) for x in (row.get("prompt_labels") or [row.get("prompt_label")]) if x)
-    if labels:
+    labels.extend(str(x) for x in inputs.get("refmod_labels") or [])
+    if labels and not inputs.get("tela_mixed_references"):
         return labels
     images = list(inputs.get("reference_image_urls") or []) + list(inputs.get("reference_image_paths") or [])
     images += list(inputs.get("reference_images") or []) if isinstance(inputs.get("reference_images"), list) else []
@@ -855,15 +865,17 @@ def _expected_labels(inputs: Mapping[str, Any]) -> list[str]:
                 continue
             kind = str(item.get("type", "image")).lower()
             {"image": images, "video": videos, "audio": audio}.get(kind, []).append(item)
-    return [*(f"<Picture {i}>" for i in range(1, len(images)+1)),
+    return [*labels, *(f"<Picture {i}>" for i in range(1, len(images)+1)),
             *(f"<Video {i}>" for i in range(1, len(videos)+1)),
-            *(f"<Audio {i}>" for i in range(1, len(audio)+1))]
+            *(f"<Audio {i}>" for i in range(1, len(audio)+sum(inputs.get("reference_video_has_audio") or [])+1))]
 
 
 def is_h3_request(tool_name: str, inputs: Mapping[str, Any]) -> bool:
     model = str(inputs.get("model", "")).lower()
     family = str(inputs.get("model_family", "")).lower()
     workflow_model = str(inputs.get("workflow_model", "")).lower()
+    if tool_name == "tela_video":
+        return True
     if tool_name == "minimax_fal_video":
         return True
     if tool_name == "minimax_video":

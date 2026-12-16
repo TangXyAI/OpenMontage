@@ -719,4 +719,7 @@ class VideoSelector(BaseTool):
         caller-supplied custom workflow even while bundled models report DEGRADED."""
         if tool.get_status() == ToolStatus.AVAILABLE:
             return True
+        if tool.name == "tela_video" and inputs.get("checkpoint_name"):
+            from tools.video.tela_video import _checkpoint, _executable
+            return bool(_executable() and _checkpoint(str(inputs["checkpoint_name"])))
         return self._custom_workflow_eligible(tool, inputs)
