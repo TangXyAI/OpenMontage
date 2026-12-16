@@ -286,6 +286,7 @@ stages:
     required_tools:
       - comfyui_video
     optional_tools:
+      - short_drama_comparison
       - comfyui_refmod
       - tts_selector
       - music_library
@@ -294,6 +295,7 @@ stages:
       - music_gen
       - audio_mixer
     tools_available:
+      - short_drama_comparison
       - comfyui_video
       - comfyui_refmod
       - tts_selector
@@ -341,6 +343,14 @@ stages:
         review_focus:
           - Exact prompt and reference hashes match h3_prompt_review
           - Visual action, identity, native dialogue, and duration match the approved cut
+      - name: sample_comparison
+        description: "Compare approved sample with approved local RIFE, FILM and Real-ESRGAN routes"
+        condition: short_drama_sample_comparison_ready
+        human_approval_default: true
+        tools_available: [short_drama_comparison]
+        review_focus:
+          - Original sample and review snapshot hashes remain unchanged
+          - Per-route results preserve audio and require human sync and visual review
 
   - name: drama_edit
     skill: pipelines/short-drama/edit-director
