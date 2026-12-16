@@ -118,7 +118,7 @@ def _script_art_report(script: dict, art: dict) -> dict:
     module = (Path(__file__).resolve().parent.parent / 'skills/pipelines/short-drama/scripts/stage-script-validation.mjs').as_uri()
     code = f"import {{validateScriptArt}} from {json.dumps(module)}; let s=''; for await (const c of process.stdin) s+=c; const x=JSON.parse(s); console.log(JSON.stringify(validateScriptArt(x.script,x.art)));"
     try:
-        completed = subprocess.run(['node', '--input-type=module', '-e', code], input=json.dumps({'script':script,'art':art}, ensure_ascii=False), text=True, capture_output=True, check=True, timeout=30)
+        completed = subprocess.run(['node', '--input-type=module', '-e', code], input=json.dumps({'script':script,'art':art}, ensure_ascii=False), text=True, encoding='utf-8', capture_output=True, check=True, timeout=30)
         return json.loads(completed.stdout)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         raise CheckpointValidationError('视觉设计剧本美术对账无法执行') from exc
