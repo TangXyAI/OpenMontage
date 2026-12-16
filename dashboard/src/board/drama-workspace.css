@@ -166,3 +166,26 @@
 .proposal-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 180px),1fr));gap:12px}
 .proposal-overview-card,.proposal-decision{border:1px solid var(--line);background:var(--surface2);border-radius:10px;padding:18px;min-width:0;overflow-wrap:anywhere}
 .proposal-overview-card span,.proposal-overview-card b{display:block}.proposal-overview-card span{opacity:.7;margin-bottom:8px}.proposal-decision{margin:12px 0}.proposal-decision h4{margin:0 0 10px}
+
+/* Keep the production plan easy to scan without changing other reports. */
+.studio-report-area>.proposal-workspace{padding:22px 24px}
+.proposal-workspace .report-masthead{padding-bottom:14px;margin-bottom:14px}
+.proposal-workspace .report-masthead h2{margin-top:5px}
+.proposal-workspace .proposal-overview{gap:8px}
+.proposal-workspace .proposal-overview+.proposal-overview{margin-top:8px}
+.proposal-workspace .proposal-overview-card,.proposal-workspace .proposal-decision{padding:12px 14px;border-radius:8px}
+.proposal-workspace .proposal-overview-card span{margin-bottom:4px;font-size:12px}
+.proposal-workspace .proposal-overview-card b{font-size:14px;line-height:1.4}
+.proposal-workspace .proposal-section{padding:18px 0}
+.studio-report-area>.proposal-workspace .proposal-section h3{margin:0 0 12px;font-size:18px}
+.proposal-workspace .proposal-card{padding:12px 14px}
+.proposal-workspace .proposal-card h4{margin:0;font-size:14px;line-height:1.5}
+.proposal-workspace .proposal-card>b{display:inline-block;margin-top:4px;color:var(--accent);font-size:11px}
+.proposal-workspace .proposal-card p{margin-top:6px;line-height:1.6}
+.proposal-workspace details{margin-top:8px}
+.proposal-workspace details summary{cursor:pointer}
+.proposal-workspace .proposal-section>p{margin:10px 0 0;line-height:1.6}
+.proposal-workspace .proposal-decision{margin:8px 0}
+.proposal-workspace .proposal-decision h4{margin:0 0 6px}
+.proposal-workspace .proposal-decision p{margin:4px 0;line-height:1.6}
+@media(max-width:700px){.studio-report-area>.proposal-workspace{padding:18px 16px}.proposal-workspace .proposal-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
