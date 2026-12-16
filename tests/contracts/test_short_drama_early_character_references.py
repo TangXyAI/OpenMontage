@@ -188,7 +188,7 @@ def test_assets_keeps_approved_inputs_and_gates_and_binds_only_the_chosen_strate
     assert _stage_requires_approval("short-drama", "assets") is True
     gates = get_stage_sub_stages(manifest, "assets")
     assert {gate["name"] for gate in gates if gate["human_approval_default"]} == {
-        "shot_batch_plan", "sample_shot",
+        "shot_batch_plan", "sample_shot", "sample_comparison",
     }
     instructions = director("assets-director")
     assert "`identity_refmod` requires a complete approved pack" in instructions

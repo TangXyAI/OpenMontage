@@ -432,7 +432,7 @@ class ComfyUIRefMod(BaseTool):
         asset = catalog.data.get("assets", {}).get(asset_id)
         if not isinstance(asset, dict):
             return False
-        if (record.get("project_path") != str(paths["project_path"].relative_to(catalog.root))
+        if (str(record.get("project_path") or "").replace("\\", "/") != paths["project_path"].relative_to(catalog.root).as_posix()
                 or record.get("loader_name") != paths["loader_name"]
                 or record.get("source_sha256") != paths["source_sha256"]
                 or record.get("concept_type") != concept_type
@@ -894,7 +894,7 @@ class ComfyUIRefMod(BaseTool):
                 raise
             data = {
                 "asset_id": asset_id,
-                "project_path": str(project_path.relative_to(project_root)),
+                "project_path": project_path.relative_to(project_root).as_posix(),
                 "loader_name": paths["loader_name"],
                 "source_sha256": source_sha256,
                 "refmod_sha256": mod_sha256,

@@ -86,7 +86,7 @@ class NarrativeAssets:
         full = (self.root / path).resolve()
         if not full.is_relative_to(self.root) or not full.is_file():
             raise ValueError(f"Media must exist inside the project: {path}")
-        return str(full.relative_to(self.root))
+        return full.relative_to(self.root).as_posix()
 
     @staticmethod
     def _sha256(path: Path) -> str:
