@@ -370,7 +370,7 @@ def generation_context_sha256(inputs: Mapping[str, Any]) -> str:
     fields = (
         "num_frames", "frame_rate", "fps", "width", "height",
         "aspect_ratio", "ratio", "resolution", "shot_policy", "model_family",
-        "workflow_model", "checkpoint_name", "loader", "steps", "num_inference_steps", "audio_mode",
+        "workflow_model", "checkpoint_name", "loader", "steps", "num_inference_steps", "audio_mode", "tela_mode",
     )
     context = {key: inputs[key] for key in fields if key in inputs}
     context["shot_policy"] = str(inputs.get("shot_policy", "multi_shot"))

@@ -192,3 +192,74 @@ def test_refmod_and_raw_reference_labels_are_combined():
               'refmod_paths': ['body.safetensors'], 'refmod_labels': ['<Picture 2>'],
               'tela_mixed_references': True}
     assert set(_expected_labels(inputs)) == {'<Picture 1>', '<Picture 2>'}
+
+
+def test_pi_h3_uses_fl2va_first_frame_and_dwd_adapter(setup_tela, monkeypatch):
+    root, models = setup_tela
+    checkpoint = models / 'diffusion_models' / 'minimax_h3_fl2va_pruned_int8_convrot.safetensors'
+    checkpoint.touch()
+    adapter = models / 'loras' / 'pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors'
+    adapter.parent.mkdir()
+    adapter.touch()
+    ref = root / 'first frame.png'
+    ref.touch()
+    output = root / 'pi.mp4'
+    calls = []
+    def run(args, **kwargs):
+        calls.append(args)
+        output.write_bytes(b'video')
+        return SimpleNamespace(returncode=0, stdout='', stderr='')
+    monkeypatch.setattr('tools.video.tela_video.subprocess.run', run)
+    monkeypatch.setattr('tools.video.tela_video.h3_tool_review_errors', lambda *args: [])
+    result = TelaVideo().execute({'tela_mode': 'pi_h3_1_5_dwd', 'operation': 'image_to_video',
+        'reference_image_path': str(ref), 'prompt': 'test', 'num_frames': 73, 'output_path': str(output)})
+    assert result.success, result.error
+    cmd = calls[0]
+    assert cmd[cmd.index('--checkpoint') + 1] == str(checkpoint)
+    assert cmd[cmd.index('--dwd-adapter') + 1] == str(adapter)
+    assert cmd[cmd.index('--first-frame') + 1] == str(ref)
+    assert cmd[cmd.index('--sampler') + 1] == 'piflow'
+    assert cmd[cmd.index('--steps') + 1] == '4'
+    assert '--ref' not in cmd
+
+
+def test_pi_h3_rejects_incompatible_refs_and_missing_weights(setup_tela, monkeypatch):
+    root, models = setup_tela
+    monkeypatch.setattr('tools.video.tela_video.h3_tool_review_errors', lambda *args: [])
+    inputs = {'tela_mode': 'pi_h3_1_5_dwd', 'operation': 'text_to_video', 'prompt': 'test', 'num_frames': 73, 'output_path': str(root / 'pi.mp4')}
+    result = TelaVideo().execute(inputs)
+    assert not result.success and 'checkpoint' in result.error.lower()
+    (models / 'diffusion_models' / 'minimax_h3_fl2va_pruned_int8_convrot.safetensors').touch()
+    result = TelaVideo().execute(inputs)
+    assert not result.success and 'adapter' in result.error.lower()
+    result = TelaVideo().execute({**inputs, 'operation': 'video_to_video_reference'})
+    assert not result.success and ('operation' in result.error.lower() or 'reference' in result.error.lower())
+
+
+def test_pi_h3_experimental_ref2va_uses_sulphur_and_refs(setup_tela, monkeypatch):
+    root, models = setup_tela
+    adapter = models / 'loras' / 'pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors'
+    adapter.parent.mkdir()
+    adapter.touch()
+    ref = root / 'portrait.png'
+    ref.touch()
+    out = root / 'pi-ref.mp4'
+    calls = []
+    def run(args, **kwargs):
+        calls.append(args)
+        out.write_bytes(b'video')
+        return SimpleNamespace(returncode=0, stdout='', stderr='')
+    monkeypatch.setattr('tools.video.tela_video.subprocess.run', run)
+    monkeypatch.setattr('tools.video.tela_video.h3_tool_review_errors', lambda *args: [])
+    result = TelaVideo().execute({'tela_mode': 'pi_h3_1_5_dwd', 'operation': 'reference_to_video',
+        'reference_image_paths': [str(ref)], 'prompt': 'test', 'num_frames': 73, 'output_path': str(out)})
+    assert result.success, result.error
+    assert Path(calls[0][calls[0].index('--checkpoint') + 1]).name == DEFAULT_CHECKPOINT
+    assert calls[0][calls[0].index('--ref') + 1] == str(ref)
+    assert result.data['experimental'] is True
+
+
+def test_pi_h3_mode_is_bound_to_review():
+    from lib.h3_prompt_review import generation_context_sha256
+    inputs = {'num_frames': 73, 'num_inference_steps': 4}
+    assert generation_context_sha256(inputs) != generation_context_sha256({**inputs, 'tela_mode': 'pi_h3_1_5_dwd'})

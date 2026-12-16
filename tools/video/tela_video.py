@@ -15,6 +15,8 @@ from lib.h3_prompt_review import h3_tool_review_errors
 from tools.base_tool import BaseTool, ToolResult, ToolRuntime, ToolStability, ToolStatus, ToolTier
 
 DEFAULT_CHECKPOINT = "Sulphur3_10ErosMax_SingularityV2_TriPRISM_TurboFusion_realism_int8_convrot.safetensors"
+PI_H3_CHECKPOINT = "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
+PI_H3_ADAPTER = "pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors"
 
 
 def _executable() -> str | None:
@@ -57,6 +59,16 @@ def list_checkpoints() -> list[str]:
     return list(found)
 
 
+def _adapter(name: str) -> Path | None:
+    value = Path(name).expanduser()
+    if value.is_absolute() or value.parent != Path("."):
+        return value.resolve() if value.is_file() else None
+    for root in _roots():
+        for path in (root / "loras" / name, root / "diffusion_models" / name):
+            if path.is_file(): return path.resolve()
+    return None
+
+
 def _video_has_audio(path: str) -> bool:
     probe = shutil.which("ffprobe")
     if not probe: raise ValueError("ffprobe is required to inspect reference video audio")
@@ -83,6 +95,7 @@ class TelaVideo(BaseTool):
     install_instructions = "Install tela and its CUDA dependencies; set OPENMONTAGE_TELA_EXECUTABLE if tela is not on PATH, and configure TELA_MODELS or COMFYUI_MODELS."
     input_schema = {"type": "object", "properties": {
         "operation": {"type": "string", "enum": ["text_to_video", "image_to_video", "reference_to_video", "video_to_video_reference", "create_refmod"]},
+        "tela_mode": {"type": "string", "enum": ["standard", "pi_h3_1_5_dwd"], "default": "standard"},
         "prompt": {"type": "string"}, "checkpoint_name": {"type": "string", "default": DEFAULT_CHECKPOINT},
         "reference_image_path": {"type": "string"},
         "reference_image_paths": {"type": "array", "items": {"type": "string"}},
@@ -114,6 +127,22 @@ class TelaVideo(BaseTool):
         if not exe:
             return ToolResult(success=False, error="tela executable not found. " + self.install_instructions)
         operation = inputs.get("operation", "text_to_video")
+        mode = inputs.get("tela_mode", "standard")
+        if mode not in {"standard", "pi_h3_1_5_dwd"}:
+            return ToolResult(success=False, error=f"Unsupported tela_mode: {mode}")
+        pi_mode = mode == "pi_h3_1_5_dwd"
+        if pi_mode and operation not in {"text_to_video", "image_to_video", "reference_to_video"}:
+            return ToolResult(success=False, error="Unsupported pi-H3 operation: use text, one first frame, or experimental image Ref2VA")
+        if pi_mode and (inputs.get("reference_video_path") or inputs.get("reference_video_paths") or inputs.get("reference_audio_path") or inputs.get("reference_audio_paths") or inputs.get("refmod_paths") or inputs.get("refmod_assets")):
+            return ToolResult(success=False, error="pi-H3 experimental mode currently supports image references only")
+        if pi_mode and operation == "image_to_video" and (not inputs.get("reference_image_path") or inputs.get("reference_image_paths")):
+            return ToolResult(success=False, error="pi-H3 image_to_video requires exactly one reference_image_path as first frame")
+        if pi_mode and operation == "text_to_video" and (inputs.get("reference_image_path") or inputs.get("reference_image_paths")):
+            return ToolResult(success=False, error="pi-H3 text_to_video does not accept image references")
+        if pi_mode and operation == "reference_to_video" and not (inputs.get("reference_image_path") or inputs.get("reference_image_paths")):
+            return ToolResult(success=False, error="Experimental pi-H3 reference_to_video requires at least one image reference")
+        if pi_mode and inputs.get("num_inference_steps", 4) != 4:
+            return ToolResult(success=False, error="pi-H3 1.5 uses the 4-step adapter; num_inference_steps must be 4")
         if operation not in {"text_to_video", "image_to_video", "reference_to_video", "video_to_video_reference", "create_refmod"}:
             return ToolResult(success=False, error=f"Unsupported tela operation: {operation}")
         for key in ("reference_image_url", "reference_image_urls", "reference_video_url", "reference_video_urls", "reference_audio_url", "reference_audio_urls", "video_path"):
@@ -170,10 +199,13 @@ class TelaVideo(BaseTool):
                 return ToolResult(success=False, error=str(exc))
         if operation == "create_refmod" and not refs:
             return ToolResult(success=False, error="RefMod creation requires at least one reference")
-        checkpoint_name = str(inputs.get("checkpoint_name") or DEFAULT_CHECKPOINT)
+        checkpoint_name = str(inputs.get("checkpoint_name") or (PI_H3_CHECKPOINT if pi_mode and operation != "reference_to_video" else DEFAULT_CHECKPOINT))
         checkpoint = _checkpoint(checkpoint_name) if operation != "create_refmod" else None
         if operation != "create_refmod" and checkpoint is None:
             return ToolResult(success=False, error=f"Checkpoint not found: {checkpoint_name}; check TELA_MODELS / COMFYUI_MODELS")
+        adapter = _adapter(PI_H3_ADAPTER) if pi_mode else None
+        if pi_mode and adapter is None:
+            return ToolResult(success=False, error=f"pi-H3 DWD adapter not found: {PI_H3_ADAPTER}; install it under a tela models/loras directory")
         if operation != "create_refmod":
             if not isinstance(inputs.get("prompt"), str) or not inputs["prompt"].strip():
                 return ToolResult(success=False, error="prompt is required")
@@ -213,12 +245,15 @@ class TelaVideo(BaseTool):
             if review_errors: return ToolResult(success=False, error="H3 prompt review blocked generation: " + "; ".join(review_errors))
         args = [exe, "refmod" if operation == "create_refmod" else "render"]
         if checkpoint: args += ["--checkpoint", str(checkpoint), "--prompt", inputs["prompt"]]
-        for ref in refs: args += ["--ref", ref]
+        for ref in refs: args += ["--first-frame" if pi_mode and operation == "image_to_video" else "--ref", ref]
         for refmod in refmods: args += ["--refmod", str(refmod)]
         if inputs.get("width"): args += ["--size", f"{inputs['width']}x{inputs['height']}"]
         for key, flag in (("num_frames", "--frames"), ("duration", "--seconds"), ("seed", "--seed"), ("num_inference_steps", "--steps"), ("audio_mode", "--audio")):
             if inputs.get(key) is not None: args += [flag, str(inputs[key])]
         if operation != "create_refmod" and inputs.get("seed") is None: args += ["--seed", "42"]
+        if pi_mode:
+            if inputs.get("num_inference_steps") is None: args += ["--steps", "4"]
+            args += ["--sampler", "piflow", "--shift", "12/3", "--cfg", "1.0", "--lora", "none", "--dwd-adapter", str(adapter)]
         args += ["-o", str(target)]
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -235,7 +270,8 @@ class TelaVideo(BaseTool):
             seed=actual_seed, duration_seconds=round(time.monotonic() - started, 2),
             data={"output": str(target), "output_path": str(target), "model": checkpoint_name if checkpoint else None,
                   "checkpoint_path": str(checkpoint) if checkpoint else None, "executable": str(exe),
-                  "operation": operation, "seed": actual_seed,
+                  "operation": operation, "seed": actual_seed, "tela_mode": mode,
+                  "dwd_adapter": str(adapter) if adapter else None, "experimental": bool(pi_mode and operation == "reference_to_video"),
                   "num_frames": inputs.get("num_frames"), "duration": inputs.get("duration"),
                   "width": inputs.get("width"), "height": inputs.get("height"),
                   "num_inference_steps": inputs.get("num_inference_steps"), "audio_mode": inputs.get("audio_mode")})
