@@ -70,6 +70,8 @@ Backlot 服务运行时会自动发现项目 `assets/` 和 `renders/` 中的新�
 
 需要提供标题、所属阶段、镜头等明确关系时，可调用 `backlot.resources.upsert_resource(project_dir, record)` 补充结构化记录；不需要修改 Dashboard 代码。该入口以文件锁防止并发丢失，并原子替换索引。`record` 使用稳定的项目内 `id`，以及 `kind`、`title`、`stage`、`media_type`（`image`、`video`、`audio` 或其他）、项目相对 `path`、文件 `sha256`、`status` 和 `associations`。关联可包含 `shot_id`、`scene_id`、`character_id`、`episode_id`、`report_id` 和其他稳定标识；没有可靠关联就留空，不得从标题推断。已登记的同一文件不会在页面重复展示。
 
+镜头关联从明确的结构化数据实时派生：已绑定镜头的计划所记录的 `first_sample.output_path`、批次条目中的 `shot_id` 与 `output_path`、资源自身的 `shot_id` 或 `associations.shot_id`、素材清单中按资产 ID 关联的镜头元数据，以及剪辑记录中的镜头与输入/输出路径。计划中同时作为输入的文件不会被视作输出；如果计划提供 `output_sha256`，文件摘要必须一致。不同记录对镜头的指向冲突时不自动关联；单个镜头属于唯一逐镜报告时才补全报告关联。关联不会改写原记录，也不代表生成来源或审批已核实；计划输出路径与已有文件相同，只表示记录了该文件的预期用途。不会根据文件名、提示词或内容猜测镜头。
+
 对已由 checkpoint 的 `metadata.review_artifacts` 绑定的审阅资料，使用 `review_ref: {"stage": "visual_design", "key": "<记录键>"}` 指向已验证记录，并在 `associations` 中提供已有的明确关联。Dashboard 从该记录读取标题、状态、图片路径和摘要；检查点绑定失效或图片摘要不符时不预览。计划、样图和审批应分别登记及引用其权威记录；登记本身不表示获批。更新同一资源时使用相同 `id`，新增版本使用不同 ID，保留历史证据。需要完整的生成记录和审批流程时，仍按各流水线指引写 checkpoint 与对应产物。
 
 结构定义见 `schemas/artifacts/dashboard_resource_index.schema.json`。直接登记的媒体必须提供 SHA-256；登记的 `status` 不作为批准依据。只有能将样图与当前内容摘要及批准证据对应时才展示已批准；证据不全或相互冲突时显示未知。`associations.plan_id` 可指向同一索引内的方案 ID。

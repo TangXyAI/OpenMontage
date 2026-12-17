@@ -10,6 +10,7 @@ from typing import Any
 from contextlib import contextmanager
 from datetime import datetime
 from functools import lru_cache
+from backlot.resource_shot_links import derive_shot_links
 
 INDEX = 'resource-index.json'
 
@@ -260,6 +261,7 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
             item['details'] = data if isinstance(data, dict) else {'value': data}
         except (OSError, ValueError, UnicodeError) as exc:
             item.update(availability='unavailable', unavailable_reason=str(exc), status='未知（资源不可验证）')
+    derive_shot_links(root, items, artifacts)
     # Explicit records have the authoritative title, relationships, and review
     # bindings; do not show the automatic discovery of the same file twice.
     recorded_paths = {item.get('path') for item in items if not item.get('automatically_discovered') and item.get('path') and item.get('availability') == 'available'}

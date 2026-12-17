@@ -1,5 +1,8 @@
 {
   "scope": "范围",
+  "type": "类型",
+  "sources": "关联记录",
+  "report_conflict": "报告关联冲突",
   "status": "记录状态（未核验）",
   "first_sample": "生成计划",
   "inputs": "参考图输入顺序",

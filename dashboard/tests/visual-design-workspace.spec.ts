@@ -150,7 +150,7 @@ test('逐镜检查可从总览进入对应镜头并查看检查结果', async ({
 test('资源只出现在明确关联的镜头，同时保留未关联资源', async ({ page }) => {
   const state: any=visualDesignState();
   state.resources={version:1,issues:[],items:[
-    {id:'one',title:'镜头一新资源',stage:'visual_design',kind:'asset',media_type:'document',availability:'metadata',associations:{shot_id:'E01-01-C01'}},
+    {id:'one',title:'镜头一新资源',stage:'visual_design',kind:'asset',media_type:'document',availability:'metadata',associations:{shot_id:'E01-01-C01'},association_note:'依据计划中记录的目标输出路径关联；不代表已核实生成来源或批准。',association_origin:{type:'planned_output',sources:['plan-1']}},
     {id:'two',title:'镜头二新资源',stage:'visual_design',kind:'asset',media_type:'document',availability:'metadata',associations:{shot_id:'E01-01-C02'}},
     {id:'none',title:'未关联资源',stage:'visual_design',kind:'asset',media_type:'document',availability:'metadata',associations:{}}
   ]};
@@ -159,6 +159,8 @@ test('资源只出现在明确关联的镜头，同时保留未关联资源', as
   await page.locator('.vd-shot-card').first().click();
   const related=page.getByRole('region',{name:'当前镜头资源'});
   await expect(related.getByText('镜头一新资源')).toBeVisible();
+  await expect(related.getByText('依据计划中记录的目标输出路径关联；不代表已核实生成来源或批准。')).toBeVisible();
+  await expect(related.getByRole('region',{name:'镜头关联依据'}).getByText('plan-1',{exact:true})).toBeVisible();
   await expect(related.getByText('镜头二新资源')).toHaveCount(0);
   await expect(related.getByText('未关联资源')).toHaveCount(0);
 });

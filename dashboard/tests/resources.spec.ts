@@ -15,6 +15,7 @@ test('new registered resources appear without changing components', async ({page
   state.resources.items.push({id:'evidence',title:'身份基准兼容性核对',stage:'assets',kind:'review',media_type:'document',availability:'metadata',associations:{},details:{baseline_path:'assets/identity.png',baseline_sha256:'b'.repeat(64),source_style_checkpoint:{path:'history/checkpoint.json',sha256:'c'.repeat(64)},user_approved_reuse:true}});
   state.resources.items.push({id:'html',title:'审阅报告',stage:'assets',kind:'review',media_type:'document',path:'reviews/report.html',availability:'available',associations:{}});
   state.resources.items.push({id:'markdown',title:'审阅说明',stage:'assets',kind:'review',media_type:'document',path:'reviews/note.md',availability:'available',associations:{}});
+  state.resources.items.push({id:'conflict',title:'关联冲突素材',stage:'assets',kind:'asset',media_type:'document',availability:'metadata',associations:{},association_note:'镜头关联记录有冲突，未自动关联。',association_origin:{type:'conflict',sources:['plan-a','plan-b']}});
   state.resources.items.push({id:'image-plan',title:'首帧图片计划',stage:'assets',kind:'review',media_type:'document',availability:'metadata',associations:{},field_labels:{novel_field:'现场备注'},field_order:['novel_field'],details:{status:'计划草稿',first_sample:{count:1,provider:'内置',model:'未披露',aspect_ratio:'16:9',inputs:[{role:'车内环境',path:'images/room.png'},{role:'人物身份',path:'images/person.png'}]},novel_field:{threshold:0,verified:false,note:'未来新增字段'},new_list:['新值一','新值二',...Array.from({length:8},(_,i)=>`其他值${i}`)],new_long_text:'长文本'.repeat(200)}});
   await page.reload();
   const area=page.getByRole('region',{name:'项目资源'});
@@ -33,6 +34,9 @@ test('new registered resources appear without changing components', async ({page
   await expect(evidence.getByText('已记录同意复用')).toBeVisible();
   await expect(area.getByTitle('审阅报告预览')).toHaveAttribute('sandbox','');
   await expect(area.getByRole('article').filter({hasText:'审阅说明'}).getByRole('link',{name:'打开资源'})).toHaveAttribute('href','/media/resources/reviews/note.md');
+  const conflict=area.getByRole('article').filter({hasText:'关联冲突素材'});
+  await expect(conflict.getByText('镜头关联记录有冲突，未自动关联。')).toBeVisible();
+  await expect(conflict.getByRole('region',{name:'镜头关联依据'}).getByText('plan-a',{exact:true})).toBeVisible();
   await expect(area.getByRole('list',{name:'参考图输入顺序'})).toContainText('车内环境');
   await expect(area.getByRole('list',{name:'参考图输入顺序'})).toContainText('人物身份');
   const plan=area.getByRole('article').filter({hasText:'首帧图片计划'});

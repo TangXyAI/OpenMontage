@@ -17,6 +17,8 @@ function Resource({item, project, planTitle}:{item:Data;project:string;planTitle
   const regions=Array.isArray(overlay?.regions) ? overlay.regions.filter((region:Data | null)=>region!==null && typeof region==='object' && typeof region.label==='string' && ['x','y','width','height'].every(key=>typeof region[key]==='number'&&Number.isFinite(region[key])&&region[key]>=0&&region[key]<=100)) : [];
   const url=item.path && item.availability==='available' ? mediaURL(project,item.path) : null;
   return <article className={`resource-card${overlay ? ' resource-card-wide' : ''}`}><h3>{item.title||item.id}</h3><p>{item.status||'未知'}</p>
+    {typeof item.association_note==='string'&&<p>{item.association_note}</p>}
+    {item.association_origin && typeof item.association_origin==='object' && <section aria-label="镜头关联依据"><h4>镜头关联依据</h4><StructuredResourceFields value={item.association_origin}/></section>}
     {planTitle&&<p>关联方案：{planTitle}</p>}
     {overlay && typeof overlay.background_path==='string' && <figure><div className="resource-overlay" role="img" aria-label="镜头构图示意"><img src={mediaURL(project,overlay.background_path)} alt=""/>{regions.map((region:Data,index:number)=><div className={`resource-overlay-region is-${index%2}`} key={`${region.label}:${index}`} style={{left:`${region.x}%`,top:`${region.y}%`,width:`${region.width}%`,height:`${region.height}%`}}><span>{region.label}</span></div>)}</div><figcaption>{overlay.caption}</figcaption></figure>}
     <StructuredResourceFields value={details} fieldLabels={item.field_labels} fieldOrder={item.field_order}/>
