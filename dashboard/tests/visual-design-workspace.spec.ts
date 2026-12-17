@@ -108,6 +108,25 @@ test('胶片轨道隐藏滚动条但保持横向滚动', async ({ page }) => {
   await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
 });
 
+test('胶片齿孔跨整条轨道连续排列，镜头画格无间距', async ({ page }) => {
+  await page.setViewportSize({width: 375, height: 812});
+  await open(page);
+  const film = page.getByLabel('分镜胶片轨道');
+  const cards = film.locator('.vd-film-shot');
+  await expect(cards).toHaveCount(3);
+  await expect(film.locator('.vd-film-perforations')).toHaveCount(2);
+  const geometry = await film.evaluate(el => {
+    const frames = [...el.querySelectorAll('.vd-film-shot')].map(frame => frame.getBoundingClientRect());
+    const strips = [...el.querySelectorAll('.vd-film-perforations')].map(strip => strip.getBoundingClientRect());
+    return {gaps: frames.slice(1).map((frame, i) => frame.left - frames[i].right), frameWidth:frames.at(-1)!.right - frames[0].left, strips: strips.map(strip => strip.width)};
+  });
+  expect(geometry.gaps.every(gap => Math.abs(gap) < 0.5)).toBe(true);
+  for (const width of geometry.strips) expect(Math.abs(width - geometry.frameWidth)).toBeLessThan(0.5);
+  await cards.nth(1).click();
+  await expect(cards.nth(1)).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByLabel('镜头检视')).toContainText('f2');
+});
+
 test('吸附轨道在滚动长详情时保留横向位置', async ({ page }) => {
   await page.setViewportSize({width:800,height:600});
   const state = visualDesignState();

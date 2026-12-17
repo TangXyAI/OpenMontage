@@ -39,6 +39,8 @@ export function VisualDesignFilmstrip({ shots, resources, projectId, selectedSho
           {timeline.scenes.map((scene: {sceneIndex:number|null;firstShotIndex:number;shotCount:number}) => <div key={scene.firstShotIndex} className="vd-film-scene" style={{gridColumn: `${scene.firstShotIndex + 1} / span ${scene.shotCount}`}}>{scene.sceneIndex === null ? '场次未标注' : `第 ${scene.sceneIndex} 场`}</div>)}
         </div>
         <div className="vd-film-times">{timeline.shots.map(({shot, startSeconds}: {shot:VisualDesignShot;startSeconds:number|null}) => <span key={shot.id} title={`镜头 ${shot.index} 开始：${time(startSeconds)}`}>{time(startSeconds)}</span>)}<span className="vd-film-end">{time(timeline.shots.at(-1)?.endSeconds ?? null)}</span></div>
+        <div className="vd-film-band">
+        <div className="vd-film-perforations" aria-hidden="true" />
         <div className="vd-film-shots">{timeline.shots.map(({shot}: {shot:VisualDesignShot}) => {
           const resource = selectShotVideo(resources, shot.id);
           const dim = matchingShotIds !== null && !matchingShotIds.has(shot.id);
@@ -51,6 +53,8 @@ export function VisualDesignFilmstrip({ shots, resources, projectId, selectedSho
             {warning && <span className="vd-sr-only">{warning}</span>}
           </button>;
         })}</div>
+        <div className="vd-film-perforations" aria-hidden="true" />
+        </div>
       </div>
     </div>
   </section>;
