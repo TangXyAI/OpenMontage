@@ -28,7 +28,8 @@
 .vd-filmstrip{padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;min-width:0}
 .vd-filmstrip-header{display:flex;align-items:center;gap:12px;margin-bottom:10px;font-size:12px}
 .vd-filmstrip-header span{color:var(--muted);font-size:11px}
-.vd-filmstrip-scroll{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;padding:2px 0 8px}
+.vd-filmstrip-scroll{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding:2px 0 8px}
+.vd-filmstrip-scroll::-webkit-scrollbar{display:none}
 .vd-filmstrip-scroll:focus-visible{outline:2px solid var(--accent)}
 .vd-filmstrip-inner{position:relative;min-width:0}
 .vd-film-scenes{display:grid;gap:0;margin-bottom:7px}

@@ -96,6 +96,18 @@ test('胶片画面占满镜头块，编号与时长叠在画面底部', async ({
   expect(new Set(borders).size).toBe(1);
 });
 
+test('胶片轨道隐藏滚动条但保持横向滚动', async ({ page }) => {
+  await page.setViewportSize({width: 375, height: 812});
+  await open(page);
+  const scroll = page.getByLabel('横向浏览镜头');
+  await expect(page.locator('.vd-film-shot')).toHaveCount(3);
+  expect(await scroll.evaluate(el => getComputedStyle(el).scrollbarWidth)).toBe('none');
+  expect(await scroll.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await scroll.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => scroll.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+});
+
 test('吸附轨道在滚动长详情时保留横向位置', async ({ page }) => {
   await page.setViewportSize({width:800,height:600});
   const state = visualDesignState();
