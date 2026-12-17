@@ -226,6 +226,8 @@ At pipeline initialization, before any stage runs:
 
 All tools and agents must write outputs to these paths — **always pass an explicit `output_path` under `projects/<project-id>/`**. Assets written to the repo root, cwd, or temp dirs are invisible to the user's board and violate the workspace contract.
 
+Backlot automatically registers files in the project `assets/` and `renders/` directories for Dashboard display. Add explicit resource relationships to the versioned project resource index as documented in `backlot/README.md` when known; never infer them from filenames or natural language. Preserve canonical artifacts, checkpoint bindings and approval evidence; do not edit Dashboard source code to add individual resources. The index is a display aid, not an approval record.
+
 **This applies to atelier and HyperFrames-skill runs too**: hand-authored compositions still write the canonical artifacts they have (script or beats-plan, scene_plan-equivalent, asset manifest) plus checkpoints into `projects/<project-id>/`. The board is runtime-agnostic; only runs that skip the artifacts get a degraded board.
 
 ## Music Library

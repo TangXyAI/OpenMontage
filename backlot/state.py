@@ -16,6 +16,7 @@ from typing import Any, Optional
 
 from lib.events import read_events
 from lib.paths import PROJECTS_DIR, REPO_ROOT  # single source of truth (env-overridable)
+from backlot.resources import read_resources
 
 MEDIA_IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}
 MEDIA_VIDEO_EXT = {".mp4", ".webm", ".mov"}
@@ -794,6 +795,7 @@ def load_board_state(project_dir: Path) -> dict[str, Any]:
         "character_images": character_images,
         "storyboard": storyboard,
         "media": media,
+        "resources": read_resources(project_dir, stages, artifacts),
         "events": events,
         "cost": cost,
         "last_activity": last_activity,

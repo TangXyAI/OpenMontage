@@ -19,3 +19,4 @@
 .drama-timeline{display:grid;gap:10px;padding-left:22px}.drama-timeline p{margin:4px 0}.drama-table{overflow-x:auto}.drama-table table{border-collapse:collapse;min-width:100%;font-size:12px}.drama-table th,.drama-table td{padding:8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
 
 .character-group h4{margin:16px 10px 4px;color:var(--muted);font-size:11px;font-weight:600}.character-group .character-star{flex:none;color:#c29234;fill:#c29234}
+.resource-list{margin:1.5rem 0}.resource-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:1rem}.resource-card{min-width:0;padding:1rem;border:1px solid var(--border, #444);border-radius:8px}.resource-card img,.resource-card video{display:block;max-width:100%;max-height:320px;object-fit:contain}.resource-card audio{max-width:100%}.resource-card pre{max-height:20rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}

@@ -10,6 +10,7 @@ import { ExpandableValue, ShortDramaReport } from './ShortDramaReports';
 import { VisualDesignWorkspace } from './VisualDesignWorkspace';
 import { Scene } from './Scene';
 import { ProposalWorkspace } from './ProposalWorkspace';
+import { Resources } from './Resources';
 import './drama-workspace.css';
 
 type Data = Record<string,any>;
@@ -103,6 +104,7 @@ export function DramaWorkspace({s,stage,awaiting,entries,projectId,backUrl,error
             quality={stage?.review_artifacts?.quality_checks} approved={stage?.human_approved===true} sourceFiles={stage?.source_files}/>;return name==='short_drama_shot_outline'&&entries.some(([item])=>item==='short_drama_script')?<details key={name} className="script-support"><summary>查看完整叙事切分</summary>{report}</details>:<Fragment key={name==='quality_checks'?`${stage?.name}:${name}`:name}>{report}</Fragment>;})}</>:<div className="studio-empty"><span><Film size={20}/></span><h3>{stage?.status==='pending'?'这一阶段还未开始':'暂无阶段内容'}</h3><p>阶段产物准备好后，会在这里显示。</p></div>}</div>
           {!['art','drama_script','storyboard','drama_edit','drama_compose'].includes(stage?.name)&&stage?.review_artifacts?.quality_checks&&<section className="studio-review-details"><ExpandableValue title="查看质量检查" name="质量检查" value={stage.review_artifacts.quality_checks} project={projectId}/></section>}
           <StageMedia s={s} stage={stage} projectId={projectId} previews={previews} setPreviews={setPreviews} renderIndex={renderIndex} setRenderIndex={setRenderIndex}/>
+          <Resources items={(s.resources?.items||[]).filter((item:Data)=>!item.stage||item.stage===stage?.name||!s.stages.some((entry:Data)=>entry.name===item.stage))} issues={s.resources?.issues||[]} project={projectId}/>
           <StageReview review={stage?.review}/>
           <div className="studio-page-end"><span>OPENMONTAGE / 制作记录</span><span>{String(stageIndex+1).padStart(2,'0')} — {String(s.stages.length).padStart(2,'0')}</span></div>
         </main>

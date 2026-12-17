@@ -73,6 +73,93 @@ test('局部分镜草稿显示在镜头画布并明确标记为待确认', async
   await expect(page.getByRole('button', { name: '打开完整分镜报告' })).toBeDisabled();
 });
 
+test('茶座机位草稿可切换剧情时刻与机位', async ({ page }) => {
+  const state: any = visualDesignState();
+  state.stages[0].review_artifacts = { hall_tea_view_plan:{title:'茶座样图方案',image_count:1,provider:'内置工具',model:'未披露',aspect_ratio:'16:9',cost_note:'费用未知',review_criteria:['空景'],next_views:[{name:'西北机位',usage:'朝苏',status:'待规划'}],prompt:'完整提示词',output_path:'assets/test.png'}, camera_plan_draft: {
+    source_note:'示意，不代表精确测量', items:[], scenarios:[
+      {id:'tea',label:'第 2 场 · 开场站立',description:'周太太在茶几旁',people:[{name:'苏槿念',x:35,y:48,direction:'west'},{name:'周太太',x:18,y:48,direction:'east'}],cameras:[{id:'A',label:'双人关系',x:26,y:20,targetX:26,targetY:48,description:'关系镜头'},{id:'B',label:'朝苏槿念',x:10,y:30,targetX:35,targetY:48,description:'朝苏'}]},
+      {id:'fu',label:'第 3 场 · 傅走近后',description:'苏起身',people:[{name:'苏槿念',x:18,y:48,direction:'east'},{name:'傅寒声',x:35,y:48,direction:'west'}],cameras:[{id:'A',label:'双人关系',x:26,y:20,targetX:26,targetY:48,description:'关系镜头'}]},
+    ]
+  }};
+  await open(page, state);
+  await page.getByRole('button',{name:'打开茶座机位图'}).click();
+  const dialog=page.getByRole('dialog',{name:'茶座机位图'});
+  await dialog.getByText('查看花厅视角补充方案 · 首张样图待确认').click();
+  await expect(dialog.getByText('茶座样图方案')).toBeVisible();
+  await expect(dialog.getByText(/西北机位/)).toBeVisible();
+  await expect(dialog.getByRole('img',{name:'第 2 场 · 开场站立的茶座机位俯视图'})).toBeVisible();
+  await dialog.getByRole('button',{name:/B 朝苏槿念/}).click();
+  await expect(dialog.getByRole('button',{name:/B 朝苏槿念/})).toHaveAttribute('aria-pressed','true');
+  await dialog.getByRole('button',{name:'第 3 场 · 傅走近后'}).click();
+  await expect(dialog.getByRole('img',{name:'第 3 场 · 傅走近后的茶座机位俯视图'})).toContainText('傅寒声');
+});
+
+test('逐镜检查可从总览进入对应镜头并查看检查结果', async ({ page }) => {
+  const state: any = visualDesignState();
+  state.stages[0].review_artifacts = {episode_01_shot_01_costume_props_plan:{title:'镜头 01 · 车内服装与道具方案',status:'待审阅',scenario:'包保持关闭',clothing:[{name:'手套',detail:'深棕色',status:'待审阅'}],props:[],continuity:[]},episode_01_c01_banquet_outfit_draft:{title:'苏槿念赴宴造型',status:'文字方案 · 待审阅',source_evidence:[{source:'原著',text:'黛青旗袍',meaning:'颜色依据'}],design:[{name:'旗袍',description:'黛青色',basis:'原著依据'}]},episode_01_arrival_shot_review:{scope:'六镜检查',recommendation:'确认服装',reference_assets:[],shots:[{shot_id:'E01-01-C01',number:1,title:'车内按住锁扣',seconds:4,frame:'车内动作',findings:[{category:'人物与服装',status:'待确认',detail:'寿宴服装尚未绑定'}]}]}};
+  state.stages[0].review_artifacts.episode_01_shot_01_image_plan={title:'黛青旗袍无人锚点',status:'待审阅',first_sample:{count:1,provider:'内置生图',model:'未披露',aspect_ratio:'2:3',prompt:'首样提示词'},prerequisites:['通过校验'],later_steps:[],review_criteria:[]};
+  state.stages[0].review_artifacts.episode_01_shot_01_anchor_sample={title:'黛青旗袍锚点首样',status:'已生成 · 待用户审阅',path:'assets/sample.png',scope:'不含披肩',self_review:'待审阅'};
+  state.stages[0].review_artifacts.episode_01_c01_banquet_front_view_plan={title:'黛青旗袍正面视图方案',status:'待审阅',first_sample:{count:1,provider:'内置',model:'未披露',aspect_ratio:'2:3',inputs:[]},criteria:['空领口'],prerequisites:['先确认'],later:'披肩后续规划'};
+  state.stages[0].review_artifacts.episode_01_c01_banquet_front_view_sample={title:'正面服装视图',status:'已生成 · 待用户审阅',path:'assets/front.png',scope:'不含披肩'};
+  state.stages[0].review_artifacts.episode_01_c01_banquet_side_view_plan={title:'黛青旗袍侧面视图方案',status:'待审阅',first_sample:{count:1,provider:'内置',model:'未披露',aspect_ratio:'2:3',inputs:[]},criteria:['严格 90° 侧身'],prerequisites:['单独确认']};
+  state.stages[0].review_artifacts.episode_01_c01_banquet_side_view_sample={title:'侧面服装视图',status:'已生成 · 待用户审阅',path:'assets/side.png',scope:'不含披肩'};
+  state.stages[0].review_artifacts.episode_01_c01_banquet_back_view_plan={title:'黛青旗袍背面视图方案',status:'待审阅',first_sample:{count:1,provider:'内置',model:'未披露',aspect_ratio:'2:3',inputs:[]},criteria:['严格正背面'],prerequisites:['单独确认']};
+  state.stages[0].review_artifacts.episode_01_c01_banquet_back_view_sample={title:'背面服装视图',status:'已生成 · 待用户审阅',path:'assets/back.png',scope:'不含披肩'};
+  state.stages[0].review_artifacts.episode_01_shawl_image_plan={title:'深灰棕披肩独立参考图方案',status:'待审阅',first_sample:{count:1,provider:'内置',model:'未披露',aspect_ratio:'1:1',inputs:[]},criteria:['无人披肩'],prerequisites:['单独确认']};
+  state.stages[0].review_artifacts.episode_01_shawl_image_sample={title:'披肩样图',status:'待用户审阅',path:'assets/shawl.png',scope:'单独参考',aspect_ratio_note:'实际横向 3:2'};
+  state.stages[0].review_artifacts.episode_01_briefcase_image_plan={title:'女款公文包独立参考图方案',status:'待审阅',first_sample:{count:1,provider:'内置',model:'未披露',aspect_ratio:'3:2',inputs:[]},criteria:['中央锁扣清晰'],prerequisites:['单独确认']};
+  state.stages[0].review_artifacts.episode_01_briefcase_image_sample={title:'公文包样图',status:'待用户审阅',path:'assets/briefcase.png',scope:'单独参考',aspect_ratio_note:'实际横向 4:3'};
+  state.stages[0].review_artifacts.episode_01_shot_01_costume_props_plan.bag_diagram={label:'公文包',caption:'设计示意'};
+  state.resources={version:1,issues:[],items:Object.entries(state.stages[0].review_artifacts).filter(([key])=>key!=='episode_01_arrival_shot_review').map(([key,value]:[string,any])=>({id:key,title:value.title,status:value.status,stage:'visual_design',kind:'review',media_type:value.path?'image':'document',path:value.path,availability:value.path?'available':'metadata',details:value,associations:{report_id:'episode_01_arrival_shot_review'}}))};
+  await open(page,state);
+  await page.getByRole('button',{name:'打开逐镜检查'}).click();
+  const dialog=page.getByRole('dialog',{name:'镜头 01—06 素材与视角检查'});
+  await expect(dialog.getByRole('heading',{name:'苏槿念赴宴造型',exact:true})).toBeVisible();
+  await expect(dialog.getByRole('heading',{name:'镜头 01 · 车内服装与道具方案',exact:true})).toBeVisible();
+  await expect(dialog.getByRole('heading',{name:'黛青旗袍无人锚点',exact:true})).toBeVisible();
+  await expect(dialog.getByRole('img',{name:'黛青旗袍锚点首样'})).toBeVisible();
+  await expect(dialog.getByRole('img',{name:'正面服装视图'})).toBeVisible();
+  await expect(dialog.getByRole('img',{name:'侧面服装视图'})).toBeVisible();
+  await expect(dialog.getByRole('img',{name:'背面服装视图'})).toBeVisible();
+  await expect(dialog.getByRole('heading',{name:'黛青旗袍正面视图方案',exact:true})).toBeVisible();
+  await expect(dialog.getByRole('heading',{name:'黛青旗袍侧面视图方案',exact:true})).toBeVisible();
+  await expect(dialog.getByRole('heading',{name:'黛青旗袍背面视图方案',exact:true})).toBeVisible();
+  await expect(dialog.getByRole('heading',{name:'深灰棕披肩独立参考图方案',exact:true})).toBeVisible();
+  await expect(dialog.getByText('无人披肩')).toBeVisible();
+  await expect(dialog.getByRole('heading',{name:'女款公文包独立参考图方案',exact:true})).toBeVisible();
+  await expect(dialog.getByText('中央锁扣清晰')).toBeVisible();
+  await expect(dialog.getByRole('img',{name:'公文包样图'})).toBeVisible();
+  await expect(dialog.getByText('实际横向 4:3')).toBeVisible();
+  await expect(dialog.getByRole('img',{name:'披肩样图'})).toBeVisible();
+  await expect(dialog.getByText('实际横向 3:2')).toBeVisible();
+  await expect(dialog.getByText('严格正背面')).toBeVisible();
+  await expect(dialog.getByText('严格 90° 侧身')).toBeVisible();
+  await expect(dialog.getByText('空领口')).toBeVisible();
+  await expect(dialog.getByText('通过校验')).toBeVisible();
+  await expect(dialog.getByRole('img',{name:'公文包与中央锁扣的设计示意'})).toBeVisible();
+  await expect(dialog.getByText(/颜色依据/)).toBeVisible();
+  await expect(dialog.getByText('寿宴服装尚未绑定')).toBeVisible();
+  await dialog.getByRole('button',{name:'查看镜头'}).click();
+  await expect(page.locator('.vd-inspector-head h2')).toHaveText('镜头 01');
+  await expect(page.getByLabel('逐镜素材检查').getByText('寿宴服装尚未绑定')).toBeVisible();
+});
+
+test('资源只出现在明确关联的镜头，同时保留未关联资源', async ({ page }) => {
+  const state: any=visualDesignState();
+  state.resources={version:1,issues:[],items:[
+    {id:'one',title:'镜头一新资源',stage:'visual_design',kind:'asset',media_type:'document',availability:'metadata',associations:{shot_id:'E01-01-C01'}},
+    {id:'two',title:'镜头二新资源',stage:'visual_design',kind:'asset',media_type:'document',availability:'metadata',associations:{shot_id:'E01-01-C02'}},
+    {id:'none',title:'未关联资源',stage:'visual_design',kind:'asset',media_type:'document',availability:'metadata',associations:{}}
+  ]};
+  await open(page,state);
+  await expect(page.getByRole('region',{name:'项目资源'}).getByText('未关联资源')).toBeVisible();
+  await page.locator('.vd-shot-card').first().click();
+  const related=page.getByRole('region',{name:'当前镜头资源'});
+  await expect(related.getByText('镜头一新资源')).toBeVisible();
+  await expect(related.getByText('镜头二新资源')).toHaveCount(0);
+  await expect(related.getByText('未关联资源')).toHaveCount(0);
+});
+
 test('visual_design page shows coverage and shot canvas, not stacked reports', async ({ page }) => {
   await open(page);
   await expect(page.getByRole('button', { name: '筛选：未绑定机位' })).toBeVisible();

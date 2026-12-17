@@ -86,6 +86,24 @@ def _write_png(path: Path, color: tuple[int, int, int] = (200, 40, 80)) -> None:
 
 
 class TestBacklotServerApi:
+    def test_generated_file_is_registered_without_producer_changes(self, client, projects_root):
+        project = _make_project(projects_root, 'auto-registration')
+        image = project / 'assets' / 'images' / 'new-sample.png'
+        _write_png(image)
+        deadline = time.monotonic() + 8
+        records = []
+        while time.monotonic() < deadline:
+            response = client.get('/api/project/auto-registration/state')
+            records = response.json()['resources']['items']
+            if any(item.get('path') == 'assets/images/new-sample.png' for item in records):
+                break
+            time.sleep(.1)
+        record = next(item for item in records if item.get('path') == 'assets/images/new-sample.png')
+        assert record['availability'] == 'available'
+        assert record['status'] == '未知（未验证审批）'
+        assert record['associations'] == {}
+        assert any(item['id'] == record['id'] for item in json.loads((project / 'resource-index.json').read_text())['items'])
+
     def test_health(self, client):
         response = client.get("/api/health")
         assert response.status_code == 200

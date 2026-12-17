@@ -5,6 +5,9 @@ import { AssetInspector } from './VisualDesignAssetInspector';
 import { VisualDesignReportDrawer, reportKinds, type VisualDesignReportKind } from './VisualDesignReportDrawer';
 import { ShortDramaReport } from './ShortDramaReports';
 import { Staging } from './Staging';
+import { CameraPlan } from './CameraPlan';
+import { ShotDemandReview } from './ShotDemandReview';
+import { Resources } from './Resources';
 import {
   ShotInspector,
   type SelectedAsset,
@@ -265,6 +268,10 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
   const projectArtifacts = s?.artifacts ?? {};
   const stagingDraft = stage?.review_artifacts?.staging_draft;
   const hasStagingDraft = Array.isArray(stagingDraft?.locations) && Array.isArray(stagingDraft?.scenes) && stagingDraft.scenes.length > 0;
+  const cameraPlanDraft = stage?.review_artifacts?.camera_plan_draft;
+  const hasCameraPlanDraft = Array.isArray(cameraPlanDraft?.scenarios) && cameraPlanDraft.scenarios.length > 0;
+  const shotDemandReview = stage?.review_artifacts?.episode_01_arrival_shot_review;
+  const hasShotDemandReview = Array.isArray(shotDemandReview?.shots) && shotDemandReview.shots.length > 0;
   const storyboardDraft = stage?.review_artifacts?.storyboard_draft;
   const useStoryboardDraft = !stageArtifacts.short_drama_storyboard && Array.isArray(storyboardDraft?.episodes) && storyboardDraft.episodes.length > 0;
   const availableReports = useMemo(
@@ -345,7 +352,7 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
   };
   const closeReport = () => setReport(null);
   const restoreReportFocus = () => reportTrigger.current?.focus();
-  const reportValue = report === 'staging_draft' ? (hasStagingDraft ? stagingDraft : null) : report ? stageArtifacts[report] ?? projectArtifacts[report] : null;
+  const reportValue = report === 'staging_draft' ? (hasStagingDraft ? stagingDraft : null) : report === 'camera_plan_draft' ? (hasCameraPlanDraft ? cameraPlanDraft : null) : report === 'shot_demand_review' ? (hasShotDemandReview ? shotDemandReview : null) : report ? stageArtifacts[report] ?? projectArtifacts[report] : null;
 
   return <div className="vd-workspace">
     <p className="vd-sr-only" role="status" aria-live="polite">
@@ -357,6 +364,8 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
       <div><b>站位草稿</b><span>局部草稿 · {stagingDraft.scenes.length} 场 · 待审阅</span></div>
       <button type="button" onClick={event=>openReport('staging_draft',event.currentTarget)}>打开站位草稿</button>
     </section>}
+    {hasCameraPlanDraft && <section className="vd-staging-draft" aria-label="茶座机位草稿"><div><b>茶座机位图</b><span>{cameraPlanDraft.status || '人物关系与三个建议机位 · 待审阅'}</span></div><button type="button" onClick={event=>openReport('camera_plan_draft',event.currentTarget)}>打开茶座机位图</button></section>}
+    {hasShotDemandReview && <section className="vd-staging-draft" aria-label="抵达周宅逐镜检查"><div><b>镜头 01—06 素材与视角检查</b><span>{shotDemandReview.status || '工作检查 · 待审阅'}</span></div><button type="button" onClick={event=>openReport('shot_demand_review',event.currentTarget)}>打开逐镜检查</button></section>}
     {useStoryboardDraft && <section className="vd-staging-draft-details" aria-label="花厅分镜草稿说明">
       <p className="vd-staging-draft-note" role="status">{typeof storyboardDraft.draft_label === 'string' ? storyboardDraft.draft_label : '分镜工作稿'} · 镜头时长为审阅建议，尚待配音核对；机位、站位和视频生成分段待确认，尚非已校验的正式分镜。</p>
       {typeof storyboardDraft.timing_summary === 'string' && <p className="vd-staging-draft-note">{storyboardDraft.timing_summary}</p>}
@@ -382,10 +391,16 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
             availableReports={availableReports}
             headingRef={inspectorHeadingRef}
           />
-        : <ShotInspector shot={selectedShot} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} onOpenReport={openReport} availableReports={availableReports} report={report} headingRef={inspectorHeadingRef}/>}
+        : <ShotInspector shot={selectedShot} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} onOpenReport={openReport} availableReports={availableReports} report={report} headingRef={inspectorHeadingRef} demandReview={hasShotDemandReview && selectedShot ? shotDemandReview.shots.find((item:Data)=>item.shot_id===selectedShot.id) : null}/>}
     </div>
+    {selectedShot && <Resources items={(s.resources?.items || []).filter((item:Data)=>item.associations?.shot_id === selectedShot.id)} project={projectId} title="当前镜头资源"/>}
+    {selectedAsset && <Resources items={(s.resources?.items || []).filter((item:Data)=>item.associations?.[selectedAsset.kind === 'character' ? 'character_id' : selectedAsset.kind === 'scene' ? 'scene_id' : 'asset_id'] === selectedAsset.id)} project={projectId} title="当前对象资源"/>}
     <VisualDesignReportDrawer open={report !== null} kind={report} onClose={closeReport} onRestoreFocus={restoreReportFocus}>
-      {report === 'staging_draft' && reportValue
+      {report === 'shot_demand_review' && reportValue
+        ? <ShotDemandReview value={reportValue} project={projectId} onSelectShot={selectShot} resources={(s.resources?.items || []).filter((item:Data)=>item.associations?.report_id === 'episode_01_arrival_shot_review')}/>
+        : report === 'camera_plan_draft' && reportValue
+        ? <CameraPlan value={reportValue} project={projectId} viewPlan={stage?.review_artifacts?.hall_tea_view_plan}/>
+        : report === 'staging_draft' && reportValue
         ? <><p className="vd-staging-draft-note">局部草稿，仅供检查和调整；不代表完整场面调度已经完成。</p><Staging value={reportValue} project={projectId} storageScope="staging-draft"/></>
         : report && reportValue
         ? <ShortDramaReport

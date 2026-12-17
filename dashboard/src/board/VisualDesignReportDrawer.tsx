@@ -8,7 +8,9 @@ export type VisualDesignReportKind =
   | 'short_drama_characters'
   | 'short_drama_art'
   | 'short_drama_staging'
-  | 'staging_draft';
+  | 'staging_draft'
+  | 'camera_plan_draft'
+  | 'shot_demand_review';
 
 export const reportKinds: VisualDesignReportKind[] = [
   'short_drama_storyboard',
@@ -25,6 +27,8 @@ export const reportTitles: Record<VisualDesignReportKind, string> = {
   short_drama_art: '完整美术设定',
   short_drama_staging: '完整场面调度',
   staging_draft: '站位草稿',
+  camera_plan_draft: '茶座机位图',
+  shot_demand_review: '镜头 01—06 素材与视角检查',
 };
 
 interface VisualDesignReportDrawerProps {

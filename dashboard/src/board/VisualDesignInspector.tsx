@@ -1,6 +1,7 @@
 import { Film } from 'lucide-react';
 import type { RefObject } from 'react';
 import type { VisualDesignReportKind } from './VisualDesignReportDrawer';
+import { ShotDemandFindings } from './ShotDemandReview';
 
 export type SelectedAsset = { kind: 'view' | 'character' | 'scene' | 'anchor'; id: string } | null;
 
@@ -95,6 +96,7 @@ interface ShotInspectorProps {
   availableReports: ReadonlySet<VisualDesignReportKind>;
   report: VisualDesignReportKind | null;
   headingRef?: RefObject<HTMLHeadingElement | null>;
+  demandReview?: { findings?: Array<Record<string, any>> } | null;
 }
 
 const fullReports: Array<[VisualDesignReportKind, string]> = [
@@ -219,7 +221,7 @@ const assetKindLabel = (kind: NonNullable<SelectedAsset>['kind']) => {
   return '锚图';
 };
 
-export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, onOpenReport, availableReports, report, headingRef }: ShotInspectorProps) {
+export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, onOpenReport, availableReports, report, headingRef, demandReview }: ShotInspectorProps) {
   return <aside className="vd-inspector" aria-label="镜头检视" data-report={report ?? undefined} data-asset={selectedAsset ? `${selectedAsset.kind}:${selectedAsset.id}` : undefined}>
     {shot ? <>
       <header className="vd-inspector-head">
@@ -230,6 +232,7 @@ export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelec
       {shot.view ? <ViewBlock view={shot.view} onSelectAsset={onSelectAsset}/> : null}
       <AssetsBlock shot={shot} characters={characters} scenes={scenes} onSelectAsset={onSelectAsset}/>
       <ScriptBlock shot={shot}/>
+      {demandReview && <section className="vd-block" aria-label="逐镜素材检查"><h3>逐镜素材与视角检查</h3><ShotDemandFindings findings={demandReview.findings || []}/></section>}
       <GapsBlock gaps={shot.gaps}/>
       <section className="vd-block vd-report-actions" aria-label="完整报告">
         <h3>完整报告</h3>

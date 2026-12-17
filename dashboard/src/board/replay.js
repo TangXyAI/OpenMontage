@@ -24,6 +24,7 @@ export function replayBounds(s) {
 
 export function stateAt(s, T) {
   const view = structuredClone(s);
+  view.resources = {version: 1, items: [], issues: []};
   for (const st of view.stages) {
     // Current checkpoint payloads and report files do not prove their historic
     // contents. Avoid showing current work as though it existed at replay time.

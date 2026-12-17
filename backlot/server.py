@@ -2,7 +2,7 @@
 
 The watcher observes ``projects/`` with watchfiles; on any change it bumps a
 per-project version and wakes SSE subscribers, who tell the browser to
-refetch state. The server never writes to project directories.
+refetch state. The server maintains a display-only resource index for generated files.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from backlot.state import (
     series_from_disk,
     summarize_project,
 )
+from backlot.resources import sync_generated_resources
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 THUMB_CACHE_DIR = REPO_ROOT / ".backlot" / "thumbs"
@@ -158,18 +159,41 @@ async def _watch_projects() -> None:
             hub.publish(pid)
 
 
+async def _sync_resource_indexes() -> None:
+    """Reconcile generated files even when a producer bypasses Backlot tools."""
+    while True:
+        if PROJECTS_DIR.is_dir():
+            try:
+                projects = [p for p in PROJECTS_DIR.iterdir() if p.is_dir() and not p.name.startswith(('.', '_')) and not p.is_symlink()]
+            except OSError:
+                projects = []
+            for project in projects:
+                try:
+                    changed = await asyncio.to_thread(sync_generated_resources, project)
+                except (OSError, ValueError):
+                    continue
+                if changed:
+                    _invalidate_summary(project.name)
+                    hub.publish(project.name)
+        await asyncio.sleep(3)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     """Own and cleanly stop the project watcher with FastAPI's lifespan API."""
 
     task = asyncio.create_task(_watch_projects())
+    resource_task = asyncio.create_task(_sync_resource_indexes())
     app.state.watch_task = task
     try:
         yield
     finally:
         task.cancel()
+        resource_task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+        with suppress(asyncio.CancelledError):
+            await resource_task
 
 
 def create_app() -> FastAPI:
