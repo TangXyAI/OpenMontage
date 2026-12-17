@@ -43,6 +43,7 @@ export interface VisualDesignShot {
   id: string;
   episode: number;
   index: number;
+  sceneIndex: number | null;
   seconds: number | null;
   size: string | null;
   sizeDetail: string | null;
