@@ -114,6 +114,8 @@ test('胶片齿孔跨整条轨道连续排列，镜头画格无间距', async ({
   const film = page.getByLabel('分镜胶片轨道');
   const cards = film.locator('.vd-film-shot');
   await expect(cards).toHaveCount(3);
+  const dividerWidths = await cards.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).borderRightWidth));
+  expect(dividerWidths).toEqual(['0px', '0px', '0px']);
   await expect(film.locator('.vd-film-perforations')).toHaveCount(2);
   const geometry = await film.evaluate(el => {
     const frames = [...el.querySelectorAll('.vd-film-shot')].map(frame => frame.getBoundingClientRect());
