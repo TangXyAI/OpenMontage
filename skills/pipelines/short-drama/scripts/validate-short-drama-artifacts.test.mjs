@@ -1526,6 +1526,48 @@ test('shared wardrobe request permits exact builtin multi-image request',async t
   const f=await sharedRequestFixture(t);assert.equal((await wardrobe.validateWardrobeGenerationRequest(await f.approvedRequest())).valid,true);
 });
 
+test('shared anchor accepts only a request-bound, verified legacy baseline style review',async t=>{
+  const f=await sharedRequestFixture(t);
+  const oldStyle={description:'历史身份图风格'};
+  f.baseline.visual_style_sha256=hash(JSON.stringify(oldStyle));
+  const item={...f.item,stage:'anchor',output_path:'assets/images/characters/C01/v2/new-ghost.png',inputs:[f.item.inputs[0]]};
+  delete item.role;delete item.anchor_sha256;
+  const request=await f.approvedRequest(item);
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(request),/identity baseline/i);
+  const history={artifacts:{short_drama_reference_assets:{metadata:{character_reference_style:oldStyle},character_references:[{character_id:'C01'}]}}};
+  const historyBytes=Buffer.from(JSON.stringify(history));
+  await writeFile(path.join(f.input.projectRoot,'artifacts/style-history.json'),historyBytes);
+  const review={scope:'original_identity_anchor_only',user_approved_reuse:true,character_id:'C01',baseline_path:f.baseline.path,baseline_sha256:f.baseline.sha256,identity_sha256:item.identity_sha256,source_style_sha256:f.baseline.visual_style_sha256,target_style_sha256:f.variant.visual_style_sha256,approved_plan_sha256:request.checkpoint.metadata.wardrobe_image_batch_approval.plan_sha256,request_prompt_sha256:item.source_prompt_sha256,source_style_checkpoint:{path:'artifacts/style-history.json',sha256:hash(historyBytes)},semantic_review:{method:'llm',model:'test-model',compatible:true,detail:'identity image checked against current style'}};
+  const reviewBytes=Buffer.from(JSON.stringify(review));
+  await writeFile(path.join(f.input.projectRoot,'artifacts/style-review.json'),reviewBytes);
+  request.checkpoint.metadata.review_artifacts.wardrobe_baseline_style_compatibility={path:'artifacts/style-review.json',sha256:hash(reviewBytes)};
+  assert.equal((await wardrobe.validateWardrobeGenerationRequest(request)).valid,true);
+  review.request_prompt_sha256=hash('other request');
+  const wrong=Buffer.from(JSON.stringify(review));await writeFile(path.join(f.input.projectRoot,'artifacts/style-review.json'),wrong);
+  request.checkpoint.metadata.review_artifacts.wardrobe_baseline_style_compatibility.sha256=hash(wrong);
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(request),/compatibility review/i);
+  await writeFile(path.join(f.input.projectRoot,'artifacts/style-review.json'),reviewBytes);
+  request.checkpoint.metadata.review_artifacts.wardrobe_baseline_style_compatibility.sha256=hash(reviewBytes);
+  await writeFile(path.join(f.input.projectRoot,'artifacts/style-history.json'),'tampered');
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(request),/hash/i);
+});
+
+test('legacy baseline style review for garment view binds role, garment and plan',async t=>{
+  const f=await sharedRequestFixture(t),oldStyle={description:'历史身份图风格'};
+  f.baseline.visual_style_sha256=hash(JSON.stringify(oldStyle));
+  const request=await f.approvedRequest();
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(request),/identity baseline/i);
+  const history=Buffer.from(JSON.stringify({artifacts:{short_drama_reference_assets:{metadata:{character_reference_style:oldStyle},character_references:[{character_id:'C01'}]}}}));
+  await writeFile(path.join(f.input.projectRoot,'artifacts/style-history.json'),history);
+  const review={scope:'original_identity_garment_view_only',user_approved_reuse:true,character_id:'C01',baseline_path:f.baseline.path,baseline_sha256:f.baseline.sha256,identity_sha256:f.item.identity_sha256,source_style_sha256:f.baseline.visual_style_sha256,target_style_sha256:f.variant.visual_style_sha256,approved_plan_sha256:request.checkpoint.metadata.wardrobe_image_batch_approval.plan_sha256,request_prompt_sha256:f.item.source_prompt_sha256,role:f.item.role,garment_sha256:f.item.anchor_sha256,source_style_checkpoint:{path:'artifacts/style-history.json',sha256:hash(history)},semantic_review:{method:'llm',model:'test-model',compatible:true,detail:'images inspected'}};
+  const save=async()=>{const data=Buffer.from(JSON.stringify(review));await writeFile(path.join(f.input.projectRoot,'artifacts/style-review.json'),data);request.checkpoint.metadata.review_artifacts.wardrobe_baseline_style_compatibility={path:'artifacts/style-review.json',sha256:hash(data)};};
+  await save();assert.equal((await wardrobe.validateWardrobeGenerationRequest(request)).edit_depth,2);
+  review.garment_sha256=hash('other garment');await save();
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(request),/compatibility review/i);
+  review.garment_sha256=f.item.anchor_sha256;review.scope='original_identity_anchor_only';await save();
+  await assert.rejects(wardrobe.validateWardrobeGenerationRequest(request),/compatibility review/i);
+});
+
 test('shared wardrobe request rejects changed reference bytes',async t=>{
   const f=await sharedRequestFixture(t),request=await f.approvedRequest();
   await writeFile(path.join(f.input.projectRoot,f.baseline.path),'changed');

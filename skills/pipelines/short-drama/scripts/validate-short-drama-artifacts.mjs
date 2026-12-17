@@ -115,7 +115,34 @@ function approvedGhostReview(variant) {
     (review.method === 'human' || (review.method === 'llm' && typeof review.model === 'string' && review.model.trim()));
 }
 
-async function validateSharedGenerationRequest({ projectRoot, profile, baseline, variant, item, plan, planRef, record }) {
+async function validateBaselineStyleCompatibility({ projectRoot, checkpoint, profile, baseline, item, plan, planRef }) {
+  const ref = checkpoint?.metadata?.review_artifacts?.wardrobe_baseline_style_compatibility;
+  assert(['anchor','view'].includes(item.stage) && item.execution_tool === 'image_gen__imagegen' && isSha256(ref?.sha256), 'Shared wardrobe requires approved current identity baseline');
+  const file = await requireFile(projectRoot, ref.path, 'Baseline style compatibility review');
+  await verifyReferenceHash(file, ref.sha256, 'Baseline style compatibility review');
+  const review = JSON.parse(await readFile(file, 'utf8'));
+  const scopeMatches = item.stage === 'anchor' ? review.scope === 'original_identity_anchor_only' :
+    review.scope === 'original_identity_garment_view_only' && review.role === item.role &&
+    review.garment_sha256 === item.anchor_sha256 && review.garment_sha256 === item.inputs?.[1]?.sha256;
+  assert(scopeMatches && review.user_approved_reuse === true &&
+    review.character_id === profile.id && review.baseline_path === baseline.path && review.baseline_sha256 === baseline.sha256 &&
+    review.identity_sha256 === item.identity_sha256 && review.source_style_sha256 === baseline.visual_style_sha256 &&
+    review.target_style_sha256 === plan.visual_style_sha256 && review.approved_plan_sha256 === planRef.sha256 &&
+    review.request_prompt_sha256 === item.source_prompt_sha256 && review.semantic_review?.method === 'llm' &&
+    typeof review.semantic_review.model === 'string' && review.semantic_review.model.trim() && review.semantic_review.compatible === true &&
+    typeof review.semantic_review.detail === 'string' && review.semantic_review.detail.trim(), 'Baseline style compatibility review does not match the request');
+  const source = review.source_style_checkpoint;
+  assert(isSha256(source?.sha256), 'Baseline style source checkpoint is missing');
+  const sourceFile = await requireFile(projectRoot, source.path, 'Baseline style source checkpoint');
+  await verifyReferenceHash(sourceFile, source.sha256, 'Baseline style source checkpoint');
+  const history = JSON.parse(await readFile(sourceFile, 'utf8'));
+  const originalStyle = history?.artifacts?.short_drama_reference_assets?.metadata?.character_reference_style;
+  assert(originalStyle && sha256(canonicalJson(originalStyle)) === baseline.visual_style_sha256, 'Baseline original style evidence differs');
+  const originalRecord = (history?.artifacts?.short_drama_reference_assets?.character_references || []).find(row => row.character_id === profile.id);
+  assert(originalRecord, 'Baseline style source does not include the character');
+}
+
+async function validateSharedGenerationRequest({ projectRoot, profile, baseline, variant, item, plan, planRef, record, checkpoint }) {
   const stages = ['identity', 'shared_portrait', 'anchor', 'view'];
   assert(stages.includes(item.stage) && item.character_id === profile?.id &&
     ['image_selector','image_gen__imagegen'].includes(item.execution_tool) && item.source_tool === item.execution_tool &&
@@ -147,7 +174,10 @@ async function validateSharedGenerationRequest({ projectRoot, profile, baseline,
     return {valid:true,plan_sha256:planRef.sha256,output_path:item.output_path,edit_depth:0};
   }
   assert(!baseline?.stale, 'Shared wardrobe identity baseline is stale');
-  assert(baseline?.status === 'approved' && baseline.identity_sha256 === item.identity_sha256 && baseline.visual_style_sha256 === plan.visual_style_sha256 && baseline.sha256 === item.identity_baseline_sha256, 'Shared wardrobe requires approved current identity baseline');
+  assert(baseline?.status === 'approved' && baseline.identity_sha256 === item.identity_sha256 && baseline.sha256 === item.identity_baseline_sha256, 'Shared wardrobe requires approved current identity baseline');
+  if (baseline.visual_style_sha256 !== plan.visual_style_sha256) {
+    await validateBaselineStyleCompatibility({ projectRoot, checkpoint, profile, baseline, item, plan, planRef });
+  }
   const roles = item.stage === 'view' ? ['edit_target','garment_reference'] : ['edit_target'];
   assert(item.inputs.length === roles.length && item.inputs.every((input,index) => input.role === roles[index]), 'Shared wardrobe input order or edit target is invalid');
   const useApprovedFront = item.stage === 'shared_portrait' && item.role === 'portrait_side' && item.source_policy === 'approved_front_portrait';
