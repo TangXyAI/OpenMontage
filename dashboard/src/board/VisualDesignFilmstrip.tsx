@@ -1,0 +1,55 @@
+import { Film } from 'lucide-react';
+import { useState } from 'react';
+import { mediaURL } from '../lib/api';
+import { buildFilmstrip, selectShotVideo } from './filmstrip-model.mjs';
+import type { VisualDesignShot } from './VisualDesignInspector';
+
+type Resource = Record<string, any>;
+interface Props {
+  shots: VisualDesignShot[];
+  resources: Resource[];
+  projectId: string;
+  selectedShotId: string | null;
+  matchingShotIds: Set<string> | null;
+  onSelectShot: (id: string) => void;
+}
+
+function time(seconds: number | null) {
+  if (seconds === null) return '时间未定';
+  const minutes = Math.floor(seconds / 60);
+  const remainder = Math.round((seconds % 60) * 10) / 10;
+  return `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
+}
+
+function ShotVideo({ resource, projectId }: { resource: Resource | null; projectId: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!resource || failed) return <span className="vd-film-placeholder" role="img" aria-label="暂无视频"><Film aria-hidden="true"/><small>暂无视频</small></span>;
+  return <video src={mediaURL(projectId, resource.path)} preload="metadata" muted playsInline onError={() => setFailed(true)} aria-label="镜头视频预览" />;
+}
+
+export function VisualDesignFilmstrip({ shots, resources, projectId, selectedShotId, matchingShotIds, onSelectShot }: Props) {
+  const timeline = buildFilmstrip(shots);
+  return <section className="vd-filmstrip" aria-label="分镜胶片轨道">
+    <div className="vd-filmstrip-header"><b>分镜轨道</b><span>等宽镜头 · 时间为审阅建议</span></div>
+    <div className="vd-filmstrip-scroll" tabIndex={0} aria-label="横向浏览镜头">
+      <div className="vd-filmstrip-inner" style={{width: `${shots.length * 160}px`}}>
+        <div className="vd-film-scenes" style={{gridTemplateColumns: `repeat(${shots.length}, 160px)`}}>
+          {timeline.scenes.map((scene: {sceneIndex:number|null;firstShotIndex:number;shotCount:number}) => <div key={scene.firstShotIndex} className="vd-film-scene" style={{gridColumn: `${scene.firstShotIndex + 1} / span ${scene.shotCount}`}}>{scene.sceneIndex === null ? '场次未标注' : `第 ${scene.sceneIndex} 场`}</div>)}
+        </div>
+        <div className="vd-film-times">{timeline.shots.map(({shot, startSeconds}: {shot:VisualDesignShot;startSeconds:number|null}) => <span key={shot.id} title={`镜头 ${shot.index} 开始：${time(startSeconds)}`}>{time(startSeconds)}</span>)}<span className="vd-film-end">{time(timeline.shots.at(-1)?.endSeconds ?? null)}</span></div>
+        <div className="vd-film-shots">{timeline.shots.map(({shot}: {shot:VisualDesignShot}) => {
+          const resource = selectShotVideo(resources, shot.id);
+          const dim = matchingShotIds !== null && !matchingShotIds.has(shot.id);
+          const unbound = shot.gaps.some(gap => gap.code === 'unbound_view');
+          const unapproved = !unbound && shot.gaps.some(gap => gap.code === 'unapproved_view');
+          const warning = unbound ? '未绑定机位视图' : unapproved ? (!shot.view?.status && !shot.view?.path ? '无视图资产' : '视图未批准') : null;
+          return <button type="button" className={`vd-shot-card vd-film-shot${dim ? ' is-dim' : ''}`} key={shot.id} data-gap={unbound ? 'unbound' : unapproved ? 'unapproved' : undefined} title={shot.frame || undefined} aria-current={shot.id === selectedShotId ? 'true' : undefined} onClick={() => onSelectShot(shot.id)}>
+            <span className="vd-film-thumb"><ShotVideo key={resource?.id ?? 'empty'} resource={resource} projectId={projectId}/></span>
+            <span className="vd-film-shot-label"><b>镜头 {String(shot.index).padStart(2, '0')}</b><span>{shot.seconds != null && shot.seconds > 0 ? `${shot.seconds} 秒` : '时长未定'}</span></span>
+            {warning && <span className="vd-film-warning">{warning}</span>}
+          </button>;
+        })}</div>
+      </div>
+    </div>
+  </section>;
+}

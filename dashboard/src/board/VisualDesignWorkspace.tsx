@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { mediaURL } from '../lib/api';
+import { VisualDesignFilmstrip } from './VisualDesignFilmstrip';
 import { buildVisualDesignModel } from './visual-design-model.mjs';
 import { AssetInspector } from './VisualDesignAssetInspector';
 import { VisualDesignReportDrawer, reportKinds, type VisualDesignReportKind } from './VisualDesignReportDrawer';
@@ -142,48 +142,6 @@ function CoverageStrip({ coverage, demandCount, gapFilter, legacy, diagnostic, o
   </section>;
 }
 
-function ShotCard({ shot, characters, projectId, selected, onSelect }: {
-  shot: VisualDesignShot;
-  characters: VisualDesignCharacter[];
-  projectId: string;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  const unbound = isUnbound(shot);
-  const unapproved = !unbound && hasUnapprovedView(shot);
-  const view = shot.view;
-  const gap = unbound ? 'unbound' : unapproved ? 'unapproved' : undefined;
-  const warning = unbound
-    ? '未绑定机位视图'
-    : unapproved
-      ? (isPlaceholderView(view) ? '无视图资产' : '视图未批准')
-      : null;
-  const cast = shot.characterIds.map(id => ({ id, name: characters.find(character => character.id === id)?.name ?? id }));
-  return <button type="button" className="vd-shot-card" aria-current={selected ? 'true' : undefined} data-gap={gap} onClick={onSelect}>
-    <span className="vd-shot-thumb">{view?.path
-      ? <img src={mediaURL(projectId, view.path)} alt="" width={160} height={90} loading="lazy"/>
-      : <span className="vd-shot-placeholder">暂无视图</span>}</span>
-    <span className="vd-shot-body">
-      <span className="vd-shot-head">
-        <span className="vd-shot-number">镜头 {pad2(shot.index)}</span>
-        <span className="vd-shot-duration">{shot.seconds != null ? `${shot.seconds}s` : '时长未定'}</span>
-      </span>
-      <span className="vd-shot-tags">
-        {shot.sizeDetail ?? shot.size ? <span>{shot.sizeDetail ?? shot.size}</span> : null}
-        {shot.camera ? <span>{shot.camera}</span> : null}
-      </span>
-      {cast.length
-        ? <span className="vd-shot-cast">{cast.map(character => <span key={character.id}>{character.name}</span>)}</span>
-        : null}
-      {warning ? <span className="vd-shot-warning">{warning}</span> : null}
-      {view && !unbound
-        ? <span className="vd-shot-view"><span>{view.id}</span>{view.role ? <span>{view.role}</span> : null}</span>
-        : null}
-      {shot.frame ? <span className="vd-shot-frame">{shot.frame}</span> : null}
-    </span>
-  </button>;
-}
-
 function CanvasEmpty({ filter, orphans }: { filter: GapFilter | null; orphans: VisualDesignView[] }) {
   if (filter === 'orphan_view') {
     return <div className="vd-canvas-empty">
@@ -197,62 +155,6 @@ function CanvasEmpty({ filter, orphans }: { filter: GapFilter | null; orphans: V
     </div>;
   }
   return <div className="vd-canvas-empty">{filter ? '没有符合筛选的镜头。' : '暂无可展示的镜头。'}</div>;
-}
-
-function ShotCanvas({ model, shots, filter, orphanViews, projectId, selectedShotId, onSelectShot, episode, onSelectEpisode }: {
-  model: VisualDesignModel;
-  shots: VisualDesignShot[];
-  filter: GapFilter | null;
-  orphanViews: VisualDesignView[];
-  projectId: string;
-  selectedShotId: string | null;
-  onSelectShot: (id: string) => void;
-  episode: VisualDesignEpisode | null;
-  onSelectEpisode: (ep: number) => void;
-}) {
-  const shotsById = useMemo(() => new Map(shots.map(shot => [shot.id, shot])), [shots]);
-  const visibleEpisodeShots = (item: VisualDesignEpisode) =>
-    item.segments.some(segment => segment.shotIds.some(id => shotsById.has(id)));
-  const visibleShotCount = episode
-    ? episode.segments.reduce((total, segment) => total + segment.shotIds.filter(id => shotsById.has(id)).length, 0)
-    : 0;
-  return <section className="vd-canvas" aria-label="镜头画布">
-    {model.episodes.length > 1 && <div className="vd-episode-selector" role="group" aria-label="选择集数">
-      {model.episodes.map(item => <button type="button" key={item.ep} className={`vd-episode-button${item.ep === episode?.ep ? ' is-active' : ''}`} aria-pressed={item.ep === episode?.ep} disabled={filter !== null && !visibleEpisodeShots(item)} onClick={() => onSelectEpisode(item.ep)}>第 {item.ep} 集</button>)}
-    </div>}
-    {filter && <p className="vd-filter-note" role="status">当前筛选：{GAP_FILTER_LABELS[filter]} · {shots.length} 个镜头</p>}
-    {!shots.length
-      ? <CanvasEmpty filter={filter} orphans={orphanViews}/>
-      : episode ? <div className="vd-episode">
-          <header className="vd-episode-head">
-            <span className="vd-caption">EPISODE</span>
-            <h2>第 {episode.ep} 集</h2>
-            <span className="vd-episode-count">{visibleShotCount} 个镜头 · {episode.segments.filter(segment => segment.shotIds.some(id => shotsById.has(id))).length} 段落</span>
-          </header>
-          {episode.segments.map(segment => {
-            const segmentShots = segment.shotIds.map(id => shotsById.get(id)).filter((shot): shot is VisualDesignShot => Boolean(shot));
-            if (!segmentShots.length) return null;
-            return <section className="vd-segment" key={segment.id} aria-label={`段落 ${segment.id}`}>
-              <header className="vd-segment-head">
-                <span className="vd-caption">SEQUENCE</span>
-                <span className="vd-segment-id">{segment.id}</span>
-                {segment.narrativeSegment?.summary && <p>{segment.narrativeSegment.summary}</p>}
-                {segment.ambientMotion
-                  ? <details className="vd-segment-motion">
-                      <summary><span className="vd-caption">环境动态</span> {segment.ambientMotion}</summary>
-                      <p>{segment.ambientMotion}</p>
-                    </details>
-                  : null}
-                <small>{segmentShots.length} 镜头</small>
-              </header>
-              <div className="vd-shot-grid">
-                {segmentShots.map(shot => <ShotCard key={shot.id} shot={shot} characters={model.characters} projectId={projectId} selected={shot.id === selectedShotId} onSelect={() => onSelectShot(shot.id)}/>)}
-              </div>
-            </section>;
-          })}
-        </div>
-      : <CanvasEmpty filter={filter} orphans={orphanViews}/>}
-  </section>;
 }
 
 export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorkspaceProps) {
@@ -349,7 +251,7 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
   // body. Move it to the new panel's heading so keyboard users stay oriented.
   useEffect(() => {
     if (!selectedShot && !selectedAsset) return;
-    inspectorHeadingRef.current?.focus();
+    inspectorHeadingRef.current?.focus({ preventScroll: true });
   }, [selectedAsset, selectedShotId]);
   const openReport = (kind: VisualDesignReportKind, trigger?: HTMLElement | null) => {
     const active = document.activeElement;
@@ -380,7 +282,13 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
     </section>}
     <CoverageStrip coverage={coverage} demandCount={demandGapCount(stageArtifacts.visual_design_demand)} gapFilter={gapFilter} legacy={model.legacy} diagnostic={strategyDiagnostic} onFilter={toggleFilter}/>
     <div className="vd-layout">
-      <ShotCanvas model={model} shots={filteredShots} filter={gapFilter} orphanViews={orphanViews} projectId={projectId} selectedShotId={selectedShotId} onSelectShot={selectShot} episode={episode} onSelectEpisode={selectEpisode}/>
+      <div className="vd-timeline-sticky">
+        {model.episodes.length > 1 && <div className="vd-episode-selector" role="group" aria-label="选择集数">{model.episodes.map(item => <button type="button" key={item.ep} className={`vd-episode-button${item.ep === episode?.ep ? ' is-active' : ''}`} aria-pressed={item.ep === episode?.ep} disabled={gapFilter !== null && !episodeHasShots(item)} onClick={() => selectEpisode(item.ep)}>第 {item.ep} 集</button>)}</div>}
+        {gapFilter && <p className="vd-filter-note" role="status">当前筛选：{GAP_FILTER_LABELS[gapFilter]} · {filteredShots.length} 个镜头</p>}
+        {gapFilter === 'orphan_view' || !episode || !model.shots.some(shot => shot.episode === episode.ep)
+          ? <CanvasEmpty filter={gapFilter} orphans={orphanViews}/>
+          : <VisualDesignFilmstrip shots={model.shots.filter(shot => shot.episode === episode.ep)} resources={s.resources?.items || []} projectId={projectId} selectedShotId={selectedShotId} matchingShotIds={gapFilter ? filteredShotIds : null} onSelectShot={selectShot}/>}
+      </div>
       {selectedAsset
         ? <AssetInspector
             asset={selectedAsset}
@@ -398,9 +306,9 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
             headingRef={inspectorHeadingRef}
           />
         : <ShotInspector shot={selectedShot} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} onOpenReport={openReport} availableReports={availableReports} report={report} headingRef={inspectorHeadingRef} demandReview={hasShotDemandReview && selectedShot ? shotDemandReview.shots.find((item:Data)=>item.shot_id===selectedShot.id) : null}/>}
+      {selectedShot && <Resources items={(s.resources?.items || []).filter((item:Data)=>item.associations?.shot_id === selectedShot.id)} project={projectId} title="当前镜头资源"/>}
+      {selectedAsset && <Resources items={(s.resources?.items || []).filter((item:Data)=>item.associations?.[selectedAsset.kind === 'character' ? 'character_id' : selectedAsset.kind === 'scene' ? 'scene_id' : 'asset_id'] === selectedAsset.id)} project={projectId} title="当前对象资源"/>}
     </div>
-    {selectedShot && <Resources items={(s.resources?.items || []).filter((item:Data)=>item.associations?.shot_id === selectedShot.id)} project={projectId} title="当前镜头资源"/>}
-    {selectedAsset && <Resources items={(s.resources?.items || []).filter((item:Data)=>item.associations?.[selectedAsset.kind === 'character' ? 'character_id' : selectedAsset.kind === 'scene' ? 'scene_id' : 'asset_id'] === selectedAsset.id)} project={projectId} title="当前对象资源"/>}
     <VisualDesignReportDrawer open={report !== null} kind={report} title={report==='shot_demand_review' ? shotReport?.title : report==='camera_plan_draft' ? cameraReport?.title : undefined} onClose={closeReport} onRestoreFocus={restoreReportFocus}>
       {report === 'shot_demand_review' && reportValue
         ? <ShotDemandReview value={reportValue} project={projectId} onSelectShot={selectShot} resources={(s.resources?.items || []).filter((item:Data)=>item.id!==shotReport?.id && item.associations?.report_id!=null && item.associations.report_id===shotReport?.associations?.report_id)}/>

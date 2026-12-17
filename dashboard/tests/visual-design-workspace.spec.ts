@@ -46,6 +46,51 @@ async function open(page: Page, state = visualDesignState()) {
   await page.goto('/p/fixture?static=1');
 }
 
+test('胶片轨道等宽显示累计时长并在下方查看镜头', async ({ page }) => {
+  const state = visualDesignState();
+  const segments = state.stages[0].artifacts.short_drama_storyboard.episodes[0].segments;
+  segments[0].cuts[0].seconds = 4;
+  segments[1].cuts[0].seconds = 5;
+  segments[1].sceneIndex = 2;
+  await open(page, state);
+  const track = page.getByLabel('分镜胶片轨道');
+  const cards = track.locator('.vd-shot-card');
+  await expect(cards).toHaveCount(3);
+  const sizes = await cards.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
+  expect(sizes[0]).toBe(sizes[1]); expect(sizes[1]).toBe(sizes[2]);
+  await expect(track).toContainText('00:00'); await expect(track).toContainText('00:04'); await expect(track).toContainText('00:07'); await expect(track).toContainText('00:12');
+  await expect(track.getByLabel('暂无视频')).toHaveCount(3);
+  await cards.nth(1).click();
+  await expect(page.getByLabel('镜头检视')).toContainText('f2');
+  const trackBox = await track.boundingBox(); const detailBox = await page.getByLabel('镜头检视').boundingBox();
+  expect(detailBox!.y).toBeGreaterThan(trackBox!.y + trackBox!.height);
+  await page.getByRole('button', { name:'筛选：未绑定机位' }).click();
+  await expect(cards).toHaveCount(3); await expect(track).toContainText('00:12');
+});
+
+test('吸附轨道在滚动长详情时保留横向位置', async ({ page }) => {
+  await page.setViewportSize({width:800,height:600});
+  const state = visualDesignState();
+  const cuts = state.stages[0].artifacts.short_drama_storyboard.episodes[0].segments[0].cuts;
+  cuts[0].shot = '长镜头描述。'.repeat(1500);
+  for (let i=0;i<10;i++) cuts.push({...cuts[1],frame:`额外镜头${i}`});
+  await open(page,state);
+  const scroll = page.getByLabel('横向浏览镜头');
+  await page.locator('.vd-shot-card').first().click();
+  await scroll.evaluate(el => { el.scrollLeft = 400; });
+  const left = await scroll.evaluate(el => el.scrollLeft);
+  expect(left).toBeGreaterThan(0);
+  await page.evaluate(() => window.scrollBy(0, 650));
+  const before = await page.locator('.vd-timeline-sticky').boundingBox();
+  expect(before!.y).toBeGreaterThanOrEqual(-1);
+  expect(before!.y).toBeLessThan(20);
+  const y = await page.evaluate(() => window.scrollY);
+  await page.locator('.vd-shot-card').nth(3).click();
+  expect(await scroll.evaluate(el => el.scrollLeft)).toBe(left);
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - y)).toBeLessThan(3);
+  await expect(page.locator('.vd-inspector-head h2')).toHaveText('镜头 04');
+});
+
 test('当前视觉设计流程不把旧人物检查点显示为额外阶段', async ({ page }) => {
   const state = visualDesignState();
   state.stages[0].status = 'in_progress';
@@ -65,7 +110,7 @@ test('局部分镜草稿显示在镜头画布并明确标记为待确认', async
   await open(page, state);
   await expect(page.getByText(/分镜工作稿/)).toBeVisible();
   await expect(page.locator('.vd-shot-card')).toHaveCount(1);
-  await expect(page.locator('.vd-shot-card')).toContainText('花厅茶座对话');
+  await expect(page.locator('.vd-shot-card')).toHaveAttribute('title', '中景：花厅茶座对话。');
   await page.getByText('查看整体时长估算').click();
   await expect(page.getByText('第 1 场 · 抵达周宅 · 25 秒')).toBeVisible();
   await expect(page.getByText('节拍 1–1 · 4 秒：车停')).toBeVisible();
@@ -197,10 +242,7 @@ test('visual_design page shows coverage and shot canvas, not stacked reports', a
   await expect(page.getByRole('button', { name: '筛选：未批准人物包' })).toBeVisible();
   await expect(page.locator('.vd-coverage-summary')).toContainText('2 视图');
   await expect(page.locator('.vd-shot-card')).toHaveCount(3);
-  await expect(page.locator('.vd-shot-card').first().getByText('沈知微')).toBeVisible();
-  const segmentHead = page.locator('.vd-segment-head').first();
-  await expect(segmentHead.locator('.vd-caption').first()).toHaveText('SEQUENCE');
-  await expect(segmentHead.locator('.vd-segment-motion summary')).toContainText('雾在动');
+  await expect(page.getByLabel('分镜胶片轨道')).toContainText('第 1 场');
   await expect(page.locator('.drama-report')).toHaveCount(0);
   await page.locator('.vd-shot-card').nth(1).click();
   await expect(page.locator('.vd-shot-card').nth(1)).toHaveAttribute('aria-current', 'true');
@@ -366,7 +408,8 @@ test('filters shots by unbound gap', async ({ page }) => {
   await open(page);
   await expect(page.locator('.vd-shot-card')).toHaveCount(3);
   await page.getByRole('button', { name: '筛选：未绑定机位' }).click();
-  await expect(page.locator('.vd-shot-card')).toHaveCount(1);
+  await expect(page.locator('.vd-shot-card')).toHaveCount(3);
+  await expect(page.locator('.vd-shot-card.is-dim')).toHaveCount(2);
   await expect(page.locator('.vd-shot-card').first()).toHaveAttribute('data-gap', 'unbound');
   await page.getByRole('button', { name: '筛选：未绑定机位' }).click();
   await expect(page.locator('.vd-shot-card')).toHaveCount(3);
@@ -378,18 +421,16 @@ test('375px has no horizontal overflow and the inspector is reachable', async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.locator('.vd-shot-card').nth(1).click();
   await expect(page.locator('.vd-inspector')).toBeVisible();
-  await expect(page.locator('.vd-inspector')).toBeInViewport();
   await expect(page.locator('.vd-inspector-head h2')).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test('1000px uses a two-column shot grid', async ({ page }) => {
+test('1000px keeps equal-width shots in a horizontal track', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 900 });
   await open(page);
-  const columns = await page.locator('.vd-shot-grid').first().evaluate(
-    element => getComputedStyle(element).gridTemplateColumns.split(' ').length,
-  );
-  expect(columns).toBe(2);
+  await expect(page.locator('.vd-shot-card')).toHaveCount(3);
+  const boxes = await page.locator('.vd-shot-card').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
+  expect(new Set(boxes).size).toBe(1);
 });
 
 test('filters shots by unapproved view and keeps the selection valid', async ({ page }) => {
@@ -401,8 +442,9 @@ test('filters shots by unapproved view and keeps the selection valid', async ({ 
   await page.locator('.vd-shot-card').nth(2).click();
   await expect(page.locator('.vd-inspector .vd-view-id')).toHaveText('S01-V1');
   await page.getByRole('button', { name: '筛选：视图待批准' }).click();
-  await expect(page.locator('.vd-shot-card')).toHaveCount(1);
-  await expect(page.locator('.vd-shot-card')).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('.vd-shot-card')).toHaveCount(3);
+  await expect(page.locator('.vd-shot-card[aria-current="true"]')).toHaveCount(1);
+  await expect(page.locator('.vd-shot-card.is-dim')).toHaveCount(2);
   await expect(page.locator('.vd-inspector .vd-view-id')).toHaveText('S01-V2');
   await expect(page.locator('.vd-inspector')).not.toContainText('未绑定机位视图');
   await page.getByRole('button', { name: '筛选：视图待批准' }).click();
@@ -474,8 +516,8 @@ test('coverage filters shots by unapproved character packs', async ({ page }) =>
   const button = page.getByRole('button', { name: '筛选：未批准人物包' });
   await expect(button).toContainText('1');
   await button.click();
-  await expect(page.locator('.vd-shot-card')).toHaveCount(1);
-  await expect(page.locator('.vd-shot-card')).toContainText('镜头 02');
+  await expect(page.locator('.vd-shot-card')).toHaveCount(3);
+  await expect(page.locator('.vd-shot-card:not(.is-dim)')).toContainText('镜头 02');
   await expect(page.locator('.vd-filter-note')).toContainText('未批准人物包');
 });
 
@@ -524,7 +566,7 @@ test('episode switches and used-by links keep the selection consistent', async (
   // Episode-local numbers restart in the next episode.
   await page.locator('.vd-asset-mode .vd-used-by-shot').filter({ hasText: 'f3' }).click();
   await expect(page.getByRole('button', { name: '第 1 集' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.vd-shot-card[aria-current="true"]')).toContainText('f3');
+  await expect(page.locator('.vd-shot-card[aria-current="true"]')).toHaveAttribute('title', 'f3');
   await expect(page.locator('.vd-inspector-head h2')).toHaveText('镜头 03');
   await expect(page.locator('.vd-asset-mode')).toHaveCount(0);
 });
@@ -558,7 +600,8 @@ test('legacy storyboard uses implicit anchors and shows the hint', async ({ page
   await expect(page.getByText('旧分镜：使用锚图')).toBeVisible();
   await expect(page.getByText('未绑定机位视图')).toHaveCount(0);
   await expect(page.locator('.vd-shot-card')).toHaveCount(3);
-  await expect(page.locator('.vd-shot-card').first().getByText('S01-V1', { exact: true })).toBeVisible();
+  await page.locator('.vd-shot-card').first().click();
+  await expect(page.locator('.vd-inspector').getByText('S01-V1').first()).toBeVisible();
 });
 
 test('visual design exposes a partial staging draft and resolves each physical location', async ({ page }) => {
