@@ -48,7 +48,7 @@ export function VisualDesignFilmstrip({ shots, resources, projectId, selectedSho
           return <button type="button" className={`vd-shot-card vd-film-shot${dim ? ' is-dim' : ''}`} key={shot.id} data-gap={unbound ? 'unbound' : unapproved ? 'unapproved' : undefined} title={shot.frame || undefined} aria-current={shot.id === selectedShotId ? 'true' : undefined} onClick={() => onSelectShot(shot.id)}>
             <span className="vd-film-thumb"><ShotVideo key={resource?.id ?? 'empty'} resource={resource} projectId={projectId}/></span>
             <span className="vd-film-shot-label"><b>镜头 {String(shot.index).padStart(2, '0')}</b><span>{shot.seconds != null && shot.seconds > 0 ? `${shot.seconds} 秒` : '时长未定'}</span></span>
-            {warning && <span className="vd-film-warning">{warning}</span>}
+            {warning && <span className="vd-sr-only">{warning}</span>}
           </button>;
         })}</div>
       </div>

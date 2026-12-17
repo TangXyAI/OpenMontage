@@ -253,3 +253,13 @@
 .vd-staging-draft button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .vd-staging-draft-note{margin:0 0 16px;line-height:1.6}
 @media(max-width:520px){.vd-staging-draft{align-items:flex-start;flex-direction:column}}
+
+/* A shot is one continuous film frame; details live below the timeline. */
+.vd-film-shot{position:relative;height:116px;min-height:0;border-radius:4px;isolation:isolate}
+.vd-film-shot[data-gap="unbound"],.vd-film-shot[data-gap="unapproved"]{border-color:var(--line)}
+.vd-film-shot[aria-current="true"],.vd-film-shot[data-gap][aria-current="true"]{border-color:var(--accent)}
+.vd-film-shot:hover{transform:none}
+.vd-film-thumb{position:absolute;inset:0;width:100%;height:100%;border:0}
+.vd-film-shot-label{position:absolute;inset:auto 0 0;z-index:1;color:#eee;background:linear-gradient(transparent,rgba(0,0,0,.8));padding:18px 8px 7px}
+.vd-film-shot-label b{color:#fff}
+@media(max-height:600px){.vd-film-shot{height:88px;min-height:0}.vd-film-thumb{height:100%}}

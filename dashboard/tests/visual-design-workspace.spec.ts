@@ -80,6 +80,22 @@ test('胶片轨道精确显示小数秒和跨分钟刻度', async ({ page }) => 
   await expect(track).toContainText('01:02.96');
 });
 
+test('胶片画面占满镜头块，编号与时长叠在画面底部', async ({ page }) => {
+  await open(page);
+  const card = page.locator('.vd-film-shot').first();
+  await expect(card).toBeVisible();
+  const bounds = await card.evaluate(el => {
+    const cardBox = el.getBoundingClientRect();
+    const image = el.querySelector('.vd-film-thumb')!.getBoundingClientRect();
+    const label = el.querySelector('.vd-film-shot-label')!.getBoundingClientRect();
+    return { cardHeight:cardBox.height, imageHeight:image.height, imageBottom:image.bottom, labelBottom:label.bottom };
+  });
+  expect(Math.abs(bounds.imageHeight - bounds.cardHeight)).toBeLessThan(4);
+  expect(bounds.labelBottom).toBeLessThanOrEqual(bounds.imageBottom);
+  const borders = await page.locator('.vd-film-shot').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).borderColor));
+  expect(new Set(borders).size).toBe(1);
+});
+
 test('吸附轨道在滚动长详情时保留横向位置', async ({ page }) => {
   await page.setViewportSize({width:800,height:600});
   const state = visualDesignState();
@@ -513,9 +529,9 @@ test('shot cards mark unapproved and missing views separately from unbound', asy
   const cards = page.locator('.vd-shot-card');
   await expect(cards.nth(0)).toHaveAttribute('data-gap', 'unbound');
   await expect(cards.nth(1)).toHaveAttribute('data-gap', 'unapproved');
-  await expect(cards.nth(1).getByText('视图未批准')).toBeVisible();
+  await expect(cards.nth(1).getByText('视图未批准')).toHaveText('视图未批准');
   await expect(cards.nth(2)).toHaveAttribute('data-gap', 'unapproved');
-  await expect(cards.nth(2).getByText('无视图资产')).toBeVisible();
+  await expect(cards.nth(2).getByText('无视图资产')).toHaveText('无视图资产');
 });
 
 test('coverage filters shots by unapproved character packs', async ({ page }) => {
@@ -548,7 +564,7 @@ test('keyboard selection moves focus into the inspector', async ({ page }) => {
   await card.focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('.vd-inspector-head h2')).toBeFocused();
-  await expect(page.locator('.vd-sr-only')).toContainText('已选择镜头 02');
+  await expect(page.locator('p.vd-sr-only[role="status"]')).toContainText('已选择镜头 02');
   await page.locator('.vd-inspector').getByRole('button', { name: '人物 沈知微' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('.vd-asset-head h2')).toBeFocused();
