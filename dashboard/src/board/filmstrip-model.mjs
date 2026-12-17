@@ -15,3 +15,7 @@ export function buildFilmstrip(shots) {
   });
   return { shots: timeline, scenes };
 }
+
+export function selectShotVideo(resources, shotId) {
+  return resources.find(item => item.media_type === 'video' && item.availability === 'available' && typeof item.path === 'string' && item.path.trim() && item.associations?.shot_id === shotId && item.association_origin?.type !== 'planned_output') ?? null;
+}
