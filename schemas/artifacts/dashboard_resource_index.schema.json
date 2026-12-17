@@ -19,6 +19,8 @@
           "path": {"type": "string"},
           "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
           "details": {"type": "object"},
+          "field_labels": {"type": "object", "additionalProperties": {"type": "string"}},
+          "field_order": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
           "associations": {"type": "object", "additionalProperties": {"type": ["string", "integer"]}},
           "review_ref": {"type": "object", "required": ["stage", "key"], "properties": {"stage": {"type": "string"}, "key": {"type": "string"}}}
         }

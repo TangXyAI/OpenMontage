@@ -66,7 +66,7 @@ test('局部分镜草稿显示在镜头画布并明确标记为待确认', async
   await expect(page.getByText(/分镜工作稿/)).toBeVisible();
   await expect(page.locator('.vd-shot-card')).toHaveCount(1);
   await expect(page.locator('.vd-shot-card')).toContainText('花厅茶座对话');
-  await page.getByText('查看第 1 集整体时长估算').click();
+  await page.getByText('查看整体时长估算').click();
   await expect(page.getByText('第 1 场 · 抵达周宅 · 25 秒')).toBeVisible();
   await expect(page.getByText('节拍 1–1 · 4 秒：车停')).toBeVisible();
   await page.locator('.vd-shot-card').click();
@@ -81,17 +81,17 @@ test('茶座机位草稿可切换剧情时刻与机位', async ({ page }) => {
       {id:'fu',label:'第 3 场 · 傅走近后',description:'苏起身',people:[{name:'苏槿念',x:18,y:48,direction:'east'},{name:'傅寒声',x:35,y:48,direction:'west'}],cameras:[{id:'A',label:'双人关系',x:26,y:20,targetX:26,targetY:48,description:'关系镜头'}]},
     ]
   }};
+  state.resources={items:[{id:'camera',kind:'camera_plan',stage:'visual_design',title:'机位示意',details:state.stages[0].review_artifacts.camera_plan_draft,associations:{report_id:'camera'}},{id:'plan',kind:'review',stage:'visual_design',title:'茶座样图方案',details:state.stages[0].review_artifacts.hall_tea_view_plan,associations:{report_id:'camera'}}]};
   await open(page, state);
-  await page.getByRole('button',{name:'打开茶座机位图'}).click();
-  const dialog=page.getByRole('dialog',{name:'茶座机位图'});
-  await dialog.getByText('查看花厅视角补充方案 · 首张样图待确认').click();
-  await expect(dialog.getByText('茶座样图方案')).toBeVisible();
+  await page.getByRole('button',{name:'打开机位图'}).click();
+  const dialog=page.getByRole('dialog',{name:'机位示意'});
+  await expect(dialog.getByRole('heading',{name:'茶座样图方案'})).toBeVisible();
   await expect(dialog.getByText(/西北机位/)).toBeVisible();
-  await expect(dialog.getByRole('img',{name:'第 2 场 · 开场站立的茶座机位俯视图'})).toBeVisible();
+  await expect(dialog.getByRole('img',{name:'第 2 场 · 开场站立的机位俯视图'})).toBeVisible();
   await dialog.getByRole('button',{name:/B 朝苏槿念/}).click();
   await expect(dialog.getByRole('button',{name:/B 朝苏槿念/})).toHaveAttribute('aria-pressed','true');
   await dialog.getByRole('button',{name:'第 3 场 · 傅走近后'}).click();
-  await expect(dialog.getByRole('img',{name:'第 3 场 · 傅走近后的茶座机位俯视图'})).toContainText('傅寒声');
+  await expect(dialog.getByRole('img',{name:'第 3 场 · 傅走近后的机位俯视图'})).toContainText('傅寒声');
 });
 
 test('逐镜检查可从总览进入对应镜头并查看检查结果', async ({ page }) => {
@@ -111,6 +111,8 @@ test('逐镜检查可从总览进入对应镜头并查看检查结果', async ({
   state.stages[0].review_artifacts.episode_01_briefcase_image_sample={title:'公文包样图',status:'待用户审阅',path:'assets/briefcase.png',scope:'单独参考',aspect_ratio_note:'实际横向 4:3'};
   state.stages[0].review_artifacts.episode_01_shot_01_costume_props_plan.bag_diagram={label:'公文包',caption:'设计示意'};
   state.resources={version:1,issues:[],items:Object.entries(state.stages[0].review_artifacts).filter(([key])=>key!=='episode_01_arrival_shot_review').map(([key,value]:[string,any])=>({id:key,title:value.title,status:value.status,stage:'visual_design',kind:'review',media_type:value.path?'image':'document',path:value.path,availability:value.path?'available':'metadata',details:value,associations:{report_id:'episode_01_arrival_shot_review'}}))};
+  state.resources.items.push({id:'shot-review',title:'镜头 01—06 素材与视角检查',kind:'shot_review',stage:'visual_design',details:state.stages[0].review_artifacts.episode_01_arrival_shot_review,associations:{report_id:'episode_01_arrival_shot_review'}});
+  state.resources.items.push({id:'diagram',title:'公文包与中央锁扣的设计示意',kind:'asset',stage:'visual_design',media_type:'image',path:'assets/diagram.svg',availability:'available',associations:{report_id:'episode_01_arrival_shot_review'}});
   await open(page,state);
   await page.getByRole('button',{name:'打开逐镜检查'}).click();
   const dialog=page.getByRole('dialog',{name:'镜头 01—06 素材与视角检查'});
@@ -136,6 +138,7 @@ test('逐镜检查可从总览进入对应镜头并查看检查结果', async ({
   await expect(dialog.getByText('严格 90° 侧身')).toBeVisible();
   await expect(dialog.getByText('空领口')).toBeVisible();
   await expect(dialog.getByText('通过校验')).toBeVisible();
+  await expect(dialog.getByText('设计示意',{exact:true})).toBeVisible();
   await expect(dialog.getByRole('img',{name:'公文包与中央锁扣的设计示意'})).toBeVisible();
   await expect(dialog.getByText(/颜色依据/)).toBeVisible();
   await expect(dialog.getByText('寿宴服装尚未绑定')).toBeVisible();
@@ -158,6 +161,32 @@ test('资源只出现在明确关联的镜头，同时保留未关联资源', as
   await expect(related.getByText('镜头一新资源')).toBeVisible();
   await expect(related.getByText('镜头二新资源')).toHaveCount(0);
   await expect(related.getByText('未关联资源')).toHaveCount(0);
+});
+
+test('多个项目报告按各自的数据关联显示资料', async ({ page }) => {
+  const state:any=visualDesignState();
+  const report=(id:string,title:string)=>({id,kind:'shot_review',stage:'visual_design',title,details:{scope:'报告范围',shots:[{shot_id:'E01-01-C01',number:1,title,seconds:3,findings:[]}]},associations:{report_id:id}});
+  state.resources={version:1,issues:[],items:[report('new-report-a','新的检查甲'),report('new-report-b','新的检查乙'),
+    {id:'a',kind:'review',stage:'visual_design',title:'甲资料',details:{new_field:'甲内容'},associations:{report_id:'new-report-a'}},
+    {id:'b',kind:'review',stage:'visual_design',title:'乙资料',details:{new_field:'乙内容'},associations:{report_id:'new-report-b'}}]};
+  await open(page,state);
+  await page.getByRole('region',{name:'新的检查乙'}).getByRole('button',{name:'打开逐镜检查'}).click();
+  const dialog=page.getByRole('dialog',{name:'新的检查乙'});
+  await expect(dialog.getByRole('heading',{name:'乙资料'})).toBeVisible();
+  await expect(dialog.getByText('乙内容',{exact:true})).toBeVisible();
+  await expect(dialog.getByRole('heading',{name:'甲资料'})).toHaveCount(0);
+});
+
+test('多个机位图根据各自数据打开并重置视图', async ({ page }) => {
+  const state:any=visualDesignState();
+  const camera=(id:string,title:string,scenario:string)=>({id,kind:'camera_plan',stage:'visual_design',title,details:{scenarios:[{id:scenario,label:scenario,people:[],cameras:[]}]},associations:{report_id:id}});
+  state.resources={version:1,issues:[],items:[camera('camera-a','机位甲','时刻甲'),camera('camera-b','机位乙','时刻乙')]};
+  await open(page,state);
+  await page.getByRole('region',{name:'机位甲'}).getByRole('button',{name:'打开机位图'}).click();
+  await expect(page.getByRole('dialog',{name:'机位甲'}).getByRole('button',{name:'时刻甲'})).toBeVisible();
+  await page.getByRole('button',{name:'关闭完整报告'}).click();
+  await page.getByRole('region',{name:'机位乙'}).getByRole('button',{name:'打开机位图'}).click();
+  await expect(page.getByRole('dialog',{name:'机位乙'}).getByRole('button',{name:'时刻乙'})).toBeVisible();
 });
 
 test('visual_design page shows coverage and shot canvas, not stacked reports', async ({ page }) => {

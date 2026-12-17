@@ -1,0 +1,23 @@
+{
+  "scope": "范围",
+  "status": "记录状态（未核验）",
+  "first_sample": "生成计划",
+  "inputs": "参考图输入顺序",
+  "role": "用途",
+  "path": "路径",
+  "sha256": "摘要",
+  "baseline_path": "身份基准图片",
+  "baseline_sha256": "图片摘要",
+  "source_style_checkpoint": "历史检查点",
+  "user_approved_reuse": "已记录同意复用",
+  "prompt": "提示词",
+  "draft_prompt": "提示词草稿",
+  "criteria": "检查标准",
+  "prerequisites": "前置条件",
+  "preconditions": "前置条件",
+  "overlay": "构图标注数据",
+  "bag_diagram": "形制示意",
+  "source_evidence": "来源依据",
+  "self_review": "自检",
+  "aspect_ratio_note": "画幅说明"
+}

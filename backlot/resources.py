@@ -12,6 +12,16 @@ from datetime import datetime
 from functools import lru_cache
 
 INDEX = 'resource-index.json'
+
+
+class ReviewFile(dict):
+    """Internal marker for a verified non-JSON review reference."""
+
+
+class ReviewValue(dict):
+    """Internal marker for a verified JSON review with a non-object root."""
+
+
 _MEDIA_TYPES = {**dict.fromkeys(('.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'), 'image'),
                 **dict.fromkeys(('.mp4', '.webm', '.mov'), 'video'),
                 **dict.fromkeys(('.mp3', '.wav', '.m4a', '.ogg', '.flac'), 'audio')}
@@ -171,8 +181,9 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
                     mapped_reviews.add(identity)
                     record.pop('path', None)
                     record.pop('sha256', None)
-                    record.update(title=value.get('title') if isinstance(value.get('title'), str) else record.get('title', record['id']), details=value)
-                    review_file = value.get('_review_file')
+                    details = {'value': value.get('_review_value')} if isinstance(value, ReviewValue) else value
+                    record.update(title=value.get('title') if isinstance(value.get('title'), str) else record.get('title', record['id']), details=details)
+                    review_file = value.get('_review_file') if isinstance(value, ReviewFile) else None
                     if isinstance(review_file, dict) and isinstance(review_file.get('path'), str) and isinstance(review_file.get('sha256'), str):
                         record.update(path=review_file['path'], sha256=review_file['sha256'], media_type=review_file.get('media_type', 'document'))
                     elif isinstance(value.get('path'), str) and isinstance(value.get('sha256'), str):
@@ -203,7 +214,9 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
                 continue
             if not isinstance(value, dict):
                 continue
-            review_file = value.get('_review_file')
+            if isinstance(value, ReviewValue):
+                value = {'value': value.get('_review_value')}
+            review_file = value.get('_review_file') if isinstance(value, ReviewFile) else None
             if isinstance(review_file, dict):
                 file_path = review_file.get('path')
                 if isinstance(file_path, str):
@@ -211,10 +224,8 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
                 continue
             title = value.get('title')
             if not isinstance(title, str):
-                # Structured evidence may omit a title; its bound filename is
-                # an explicit display label rather than an inferred meaning.
-                if not isinstance(value.get('source_style_checkpoint'), dict) or not isinstance(value.get('baseline_path'), str):
-                    continue
+                # The verified reference supplies a label even when a producer
+                # records a new kind of structured evidence without a title.
                 title = Path(binding[0]).stem if binding else key
             # An image's hash in an already verified review JSON binds its bytes.
             path = value.get('path') if isinstance(value.get('sha256'), str) else None
@@ -232,6 +243,23 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
         if not isinstance(row, dict) or not isinstance(row.get('id'), str):
             continue
         items.append(_project({'id': 'manifest:' + row['id'], 'kind': 'asset', 'title': row.get('title') or row['id'], 'stage': 'assets', 'media_type': row.get('type', 'document'), 'path': row.get('path'), 'sha256': row.get('sha256'), 'associations': {'scene_id': row['scene_id']} if row.get('scene_id') else {}, 'details': row}, root))
+    for item in items:
+        file_path = item.get('path')
+        if item.get('availability') != 'available' or item.get('details') or not isinstance(file_path, str) or Path(file_path).suffix.lower() != '.json' or not isinstance(item.get('sha256'), str):
+            continue
+        target = _safe_file(root, file_path)
+        try:
+            if target is None:
+                raise ValueError('路径不可用')
+            raw = target.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != item['sha256']:
+                raise ValueError('文件摘要不匹配')
+            def invalid_constant(_value: str) -> None:
+                raise ValueError('JSON 包含无效数值')
+            data = json.loads(raw, parse_constant=invalid_constant)
+            item['details'] = data if isinstance(data, dict) else {'value': data}
+        except (OSError, ValueError, UnicodeError) as exc:
+            item.update(availability='unavailable', unavailable_reason=str(exc), status='未知（资源不可验证）')
     # Explicit records have the authoritative title, relationships, and review
     # bindings; do not show the automatic discovery of the same file twice.
     recorded_paths = {item.get('path') for item in items if not item.get('automatically_discovered') and item.get('path') and item.get('availability') == 'available'}

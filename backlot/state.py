@@ -16,7 +16,7 @@ from typing import Any, Optional
 
 from lib.events import read_events
 from lib.paths import PROJECTS_DIR, REPO_ROOT  # single source of truth (env-overridable)
-from backlot.resources import read_resources
+from backlot.resources import read_resources, ReviewFile, ReviewValue
 
 MEDIA_IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}
 MEDIA_VIDEO_EXT = {".mp4", ".webm", ".mov"}
@@ -164,9 +164,9 @@ def _resolve_review_artifact(project_dir: Path, reference: Any) -> Optional[dict
         if suffix in {'.md', '.txt', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.html', '.htm', '.pdf'}:
             relative = candidate.relative_to(project_dir.resolve()).as_posix()
             media_type = 'image' if suffix in MEDIA_IMAGE_EXT else 'document'
-            return {'_review_file': {'path': relative, 'sha256': digest, 'media_type': media_type}}
+            return ReviewFile({'_review_file': {'path': relative, 'sha256': digest, 'media_type': media_type}})
         result = json.loads(raw)
-        return result if isinstance(result, dict) else None
+        return result if isinstance(result, dict) else ReviewValue({'_review_container': 'json-value', '_review_value': result})
     except (OSError, ValueError, UnicodeError):
         return None
 
@@ -288,7 +288,7 @@ def _build_stage_rail(
                 else:
                     if name == 'drama_script' and key == 'quality_checks' and isinstance(resolved.get('checks'), list):
                         resolved = {**resolved, 'checks': [check for check in resolved['checks'] if not isinstance(check, dict) or check.get('id') != 'refs-scenes']}
-                    if name == 'visual_design' and key == 'quality_checks':
+                    if name == 'visual_design' and key == 'quality_checks' and not isinstance(resolved, (ReviewFile, ReviewValue)):
                         resolved = {k: v for k, v in resolved.items() if k != 'bindings'}
                         if isinstance(resolved.get('script_art'), dict):
                             resolved['script_art'] = {k: v for k, v in resolved['script_art'].items() if k != 'bindings'}

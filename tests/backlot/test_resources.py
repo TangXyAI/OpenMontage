@@ -1,5 +1,6 @@
 import hashlib
 import json
+import pytest
 from concurrent.futures import ThreadPoolExecutor
 
 from backlot.resources import read_resources, upsert_resource, sync_generated_resources
@@ -118,6 +119,17 @@ def test_automatic_resources_do_not_duplicate_registered_records(tmp_path):
     assert len(items) == 2
     assert next(item for item in items if item['id'] == 'explicit')['availability'] == 'unavailable'
     assert next(item for item in items if item.get('automatically_discovered'))['availability'] == 'available'
+
+
+@pytest.mark.parametrize('value',[{'new_field':{'flag':False,'count':0,'list':['一','二']}},[{'new_field':'新值'},False,0],0,False,None])
+def test_automatically_registered_json_exposes_unknown_fields(tmp_path, value):
+    file=tmp_path/'assets'/'data'/'new-resource.json'
+    file.parent.mkdir(parents=True)
+    file.write_text(json.dumps(value,ensure_ascii=False))
+    sync_generated_resources(tmp_path)
+    item=next(x for x in read_resources(tmp_path,[],{})['items'] if x.get('path')=='assets/data/new-resource.json')
+    assert item['details']==(value if isinstance(value,dict) else {'value':value})
+    assert item['availability']=='available'
 
 
 def test_auto_registration_does_not_follow_external_symlinks_or_clobber_bad_index(tmp_path):

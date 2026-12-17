@@ -27,8 +27,8 @@ export const reportTitles: Record<VisualDesignReportKind, string> = {
   short_drama_art: '完整美术设定',
   short_drama_staging: '完整场面调度',
   staging_draft: '站位草稿',
-  camera_plan_draft: '茶座机位图',
-  shot_demand_review: '镜头 01—06 素材与视角检查',
+  camera_plan_draft: '机位图',
+  shot_demand_review: '逐镜素材检查',
 };
 
 interface VisualDesignReportDrawerProps {
@@ -37,10 +37,11 @@ interface VisualDesignReportDrawerProps {
   onClose: () => void;
   onRestoreFocus: () => void;
   children: ReactNode;
+  title?: string;
 }
 
-export function VisualDesignReportDrawer({ open, kind, onClose, onRestoreFocus, children }: VisualDesignReportDrawerProps) {
-  const title = kind ? reportTitles[kind] : '';
+export function VisualDesignReportDrawer({ open, kind, onClose, onRestoreFocus, children, title: customTitle }: VisualDesignReportDrawerProps) {
+  const title = customTitle ?? (kind ? reportTitles[kind] : '');
   return <DialogPrimitive.Root open={open} onOpenChange={next => { if (!next) onClose(); }}>
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="vd-drawer-overlay"/>
