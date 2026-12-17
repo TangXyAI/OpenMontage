@@ -145,6 +145,24 @@ test('胶片画格跟随项目输出比例并在矮窗口保持比例', async ({
   expect(box!.width / box!.height).toBeCloseTo(16 / 9, 2);
 });
 
+test('场次条显示当前集的结构化名称，固定栏避免重复时长', async ({ page }) => {
+  const state: any = visualDesignState();
+  delete state.stages[0].artifacts.short_drama_storyboard;
+  state.stages[0].review_artifacts = {storyboard_draft:{
+    episode_timing_review:{episode:1,scenes:[{scene:1,title:'抵达周宅'}]},
+    episodes:[{ep:1,segments:[{id:'E01-01',sceneIndex:1,cuts:[{seconds:4,frame:'入场'}]}]},
+      {ep:2,segments:[{id:'E02-01',sceneIndex:1,cuts:[{seconds:3,frame:'另一场'}]}]}]
+  }};
+  await open(page, state);
+  await expect(page.locator('.vd-film-scene').first()).toContainText('第 1 场 · 抵达周宅');
+  await page.locator('.vd-film-shot').first().click();
+  await expect(page.locator('.vd-sticky-shot-head')).toContainText('镜头 01');
+  await expect(page.locator('.vd-sticky-shot-head')).not.toContainText('4s');
+  await expect(page.locator('.vd-sticky-shot-head')).not.toContainText('SHOT');
+  await page.getByRole('button', {name:'第 2 集'}).click();
+  await expect(page.locator('.vd-film-scene').first()).toHaveText('第 1 场');
+});
+
 test('吸附轨道在滚动长详情时保留横向位置', async ({ page }) => {
   await page.setViewportSize({width:800,height:600});
   const state = visualDesignState();

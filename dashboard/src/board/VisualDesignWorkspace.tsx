@@ -216,6 +216,18 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
   const episode = baseEpisode && episodeHasShots(baseEpisode)
     ? baseEpisode
     : model.episodes.find(episodeHasShots) ?? baseEpisode;
+  const sceneTitles: Record<number, string> = {};
+  const scriptEpisodes = projectArtifacts.short_drama_script?.episodes;
+  const scriptEpisode = Array.isArray(scriptEpisodes) ? scriptEpisodes.find((item:Data) => item?.ep === episode?.ep) : null;
+  for (const item of Array.isArray(scriptEpisode?.scenes) ? scriptEpisode.scenes : []) {
+    if (item && Number.isInteger(item.sceneIndex) && item.sceneIndex > 0 && typeof item.title === 'string' && item.title.trim()) sceneTitles[item.sceneIndex] = item.title.trim();
+  }
+  const timingReview = useStoryboardDraft ? storyboardDraft?.episode_timing_review : null;
+  if (timingReview?.episode === episode?.ep && Array.isArray(timingReview.scenes)) {
+    for (const item of timingReview.scenes) {
+      if (item && Number.isInteger(item.scene) && item.scene > 0 && typeof item.title === 'string' && item.title.trim()) sceneTitles[item.scene] = item.title.trim();
+    }
+  }
   const selectedShot = filteredShots.find(shot => shot.id === selectedShotId) ?? null;
   const coverage = model.coverage;
   const strategyDiagnostic = model.diagnostics.find(item => item.code === 'unknown_character_reference_strategy')?.message ?? null;
@@ -295,7 +307,7 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
         {gapFilter && <p className="vd-filter-note" role="status">当前筛选：{GAP_FILTER_LABELS[gapFilter]} · {filteredShots.length} 个镜头</p>}
         {gapFilter === 'orphan_view' || !episode || !model.shots.some(shot => shot.episode === episode.ep)
           ? <CanvasEmpty filter={gapFilter} orphans={orphanViews}/>
-          : <VisualDesignFilmstrip shots={model.shots.filter(shot => shot.episode === episode.ep)} resources={s.resources?.items || []} projectId={projectId} selectedShotId={selectedShotId} matchingShotIds={gapFilter ? filteredShotIds : null} aspectRatio={aspectRatio} aspectLabel={aspectLabel} onSelectShot={selectShot}/>}
+          : <VisualDesignFilmstrip shots={model.shots.filter(shot => shot.episode === episode.ep)} resources={s.resources?.items || []} projectId={projectId} selectedShotId={selectedShotId} matchingShotIds={gapFilter ? filteredShotIds : null} aspectRatio={aspectRatio} aspectLabel={aspectLabel} sceneTitles={sceneTitles} onSelectShot={selectShot}/>}
         {selectedShot && <ShotInspectorHeader shot={selectedShot} headingRef={selectedAsset ? undefined : inspectorHeadingRef}/>}
       </div>
       {selectedAsset

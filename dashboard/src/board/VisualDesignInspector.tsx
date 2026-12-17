@@ -133,7 +133,6 @@ function Meta({ shot }: { shot: VisualDesignShot }) {
   const size = [shot.size, shot.sizeDetail].filter(Boolean).join(' · ');
   return <p className="vd-inspector-meta">
     <span className="vd-inspector-id">{shot.id}</span>
-    <span>{shot.seconds != null ? `${shot.seconds}s` : '时长未定'}</span>
     {size ? <span>{size}</span> : null}
     {shot.camera ? <span>{shot.camera}</span> : null}
   </p>;
@@ -223,7 +222,6 @@ const assetKindLabel = (kind: NonNullable<SelectedAsset>['kind']) => {
 
 export function ShotInspectorHeader({shot, headingRef}: {shot: VisualDesignShot; headingRef?: RefObject<HTMLHeadingElement | null>}) {
   return <header className="vd-inspector-head vd-sticky-shot-head">
-    <span className="vd-caption">SHOT</span>
     <h2 ref={headingRef} tabIndex={-1}>镜头 {pad2(shot.index)}</h2>
     <Meta shot={shot}/>
   </header>;
