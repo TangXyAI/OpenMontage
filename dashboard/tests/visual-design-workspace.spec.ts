@@ -150,6 +150,7 @@ test('吸附轨道在滚动长详情时保留横向位置', async ({ page }) => 
   const state = visualDesignState();
   const cuts = state.stages[0].artifacts.short_drama_storyboard.episodes[0].segments[0].cuts;
   cuts[0].shot = '长镜头描述。'.repeat(1500);
+  cuts[1].shot = cuts[0].shot;
   for (let i=0;i<10;i++) cuts.push({...cuts[1],frame:`额外镜头${i}`});
   await open(page,state);
   const scroll = page.getByLabel('横向浏览镜头');
@@ -161,6 +162,10 @@ test('吸附轨道在滚动长详情时保留横向位置', async ({ page }) => 
   const before = await page.locator('.vd-timeline-sticky').boundingBox();
   expect(before!.y).toBeGreaterThanOrEqual(-1);
   expect(before!.y).toBeLessThan(20);
+  const heading = await page.locator('.vd-inspector-head').boundingBox();
+  const film = await page.getByLabel('分镜胶片轨道').boundingBox();
+  expect(heading!.y).toBeGreaterThanOrEqual(film!.y + film!.height);
+  expect(heading!.y + heading!.height).toBeLessThanOrEqual(600);
   const y = await page.evaluate(() => window.scrollY);
   await page.locator('.vd-shot-card').nth(3).click();
   expect(await scroll.evaluate(el => el.scrollLeft)).toBe(left);

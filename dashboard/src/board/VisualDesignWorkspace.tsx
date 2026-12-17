@@ -10,6 +10,7 @@ import { ShotDemandReview } from './ShotDemandReview';
 import { Resources } from './Resources';
 import {
   ShotInspector,
+  ShotInspectorHeader,
   type SelectedAsset,
   type VisualDesignCharacter,
   type VisualDesignScene,
@@ -295,6 +296,7 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
         {gapFilter === 'orphan_view' || !episode || !model.shots.some(shot => shot.episode === episode.ep)
           ? <CanvasEmpty filter={gapFilter} orphans={orphanViews}/>
           : <VisualDesignFilmstrip shots={model.shots.filter(shot => shot.episode === episode.ep)} resources={s.resources?.items || []} projectId={projectId} selectedShotId={selectedShotId} matchingShotIds={gapFilter ? filteredShotIds : null} aspectRatio={aspectRatio} aspectLabel={aspectLabel} onSelectShot={selectShot}/>}
+        {selectedShot && <ShotInspectorHeader shot={selectedShot} headingRef={selectedAsset ? undefined : inspectorHeadingRef}/>}
       </div>
       {selectedAsset
         ? <AssetInspector
@@ -312,7 +314,7 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
             availableReports={availableReports}
             headingRef={inspectorHeadingRef}
           />
-        : <ShotInspector shot={selectedShot} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} onOpenReport={openReport} availableReports={availableReports} report={report} headingRef={inspectorHeadingRef} demandReview={hasShotDemandReview && selectedShot ? shotDemandReview.shots.find((item:Data)=>item.shot_id===selectedShot.id) : null}/>}
+        : <ShotInspector shot={selectedShot} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} onOpenReport={openReport} availableReports={availableReports} report={report} demandReview={hasShotDemandReview && selectedShot ? shotDemandReview.shots.find((item:Data)=>item.shot_id===selectedShot.id) : null}/>}
       {selectedShot && (s.resources?.items || []).some((item:Data)=>item.associations?.shot_id === selectedShot.id) && <details className="vd-related-resources" key={`shot:${selectedShot.id}`}><summary>查看当前镜头资源</summary><Resources items={(s.resources?.items || []).filter((item:Data)=>item.associations?.shot_id === selectedShot.id)} project={projectId} title="当前镜头资源"/></details>}
       {selectedAsset && (s.resources?.items || []).some((item:Data)=>item.associations?.[selectedAsset.kind === 'character' ? 'character_id' : selectedAsset.kind === 'scene' ? 'scene_id' : 'asset_id'] === selectedAsset.id) && <details className="vd-related-resources" key={`${selectedAsset.kind}:${selectedAsset.id}`}><summary>查看当前对象资源</summary><Resources items={(s.resources?.items || []).filter((item:Data)=>item.associations?.[selectedAsset.kind === 'character' ? 'character_id' : selectedAsset.kind === 'scene' ? 'scene_id' : 'asset_id'] === selectedAsset.id)} project={projectId} title="当前对象资源"/></details>}
     </div>

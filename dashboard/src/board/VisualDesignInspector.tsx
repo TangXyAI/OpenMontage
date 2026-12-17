@@ -96,7 +96,6 @@ interface ShotInspectorProps {
   onOpenReport: (kind: VisualDesignReportKind, trigger: HTMLElement) => void;
   availableReports: ReadonlySet<VisualDesignReportKind>;
   report: VisualDesignReportKind | null;
-  headingRef?: RefObject<HTMLHeadingElement | null>;
   demandReview?: { findings?: Array<Record<string, any>> } | null;
 }
 
@@ -222,14 +221,17 @@ const assetKindLabel = (kind: NonNullable<SelectedAsset>['kind']) => {
   return '锚图';
 };
 
-export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, onOpenReport, availableReports, report, headingRef, demandReview }: ShotInspectorProps) {
+export function ShotInspectorHeader({shot, headingRef}: {shot: VisualDesignShot; headingRef?: RefObject<HTMLHeadingElement | null>}) {
+  return <header className="vd-inspector-head vd-sticky-shot-head">
+    <span className="vd-caption">SHOT</span>
+    <h2 ref={headingRef} tabIndex={-1}>镜头 {pad2(shot.index)}</h2>
+    <Meta shot={shot}/>
+  </header>;
+}
+
+export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, onOpenReport, availableReports, report, demandReview }: ShotInspectorProps) {
   return <aside className="vd-inspector" aria-label="镜头检视" data-report={report ?? undefined} data-asset={selectedAsset ? `${selectedAsset.kind}:${selectedAsset.id}` : undefined}>
     {shot ? <>
-      <header className="vd-inspector-head">
-        <span className="vd-caption">SHOT</span>
-        <h2 ref={headingRef} tabIndex={-1}>镜头 {pad2(shot.index)}</h2>
-        <Meta shot={shot}/>
-      </header>
       {shot.view ? <ViewBlock view={shot.view} onSelectAsset={onSelectAsset}/> : null}
       <AssetsBlock shot={shot} characters={characters} scenes={scenes} onSelectAsset={onSelectAsset}/>
       <ScriptBlock shot={shot}/>
