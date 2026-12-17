@@ -68,6 +68,18 @@ test('胶片轨道等宽显示累计时长并在下方查看镜头', async ({ pa
   await expect(cards).toHaveCount(3); await expect(track).toContainText('00:12');
 });
 
+test('胶片轨道精确显示小数秒和跨分钟刻度', async ({ page }) => {
+  const state = visualDesignState();
+  const segments = state.stages[0].artifacts.short_drama_storyboard.episodes[0].segments;
+  segments[0].cuts[0].seconds = 3.25;
+  segments[0].cuts[1].seconds = 56.71;
+  await open(page, state);
+  const track = page.getByLabel('分镜胶片轨道');
+  await expect(track).toContainText('00:03.25');
+  await expect(track).toContainText('00:59.96');
+  await expect(track).toContainText('01:02.96');
+});
+
 test('吸附轨道在滚动长详情时保留横向位置', async ({ page }) => {
   await page.setViewportSize({width:800,height:600});
   const state = visualDesignState();
@@ -203,6 +215,8 @@ test('资源只出现在明确关联的镜头，同时保留未关联资源', as
   await expect(page.getByRole('region',{name:'项目资源'}).getByText('未关联资源')).toBeVisible();
   await page.locator('.vd-shot-card').first().click();
   const related=page.getByRole('region',{name:'当前镜头资源'});
+  await expect(related).toBeHidden();
+  await page.getByText('查看当前镜头资源').click();
   await expect(related.getByText('镜头一新资源')).toBeVisible();
   await expect(related.getByText('依据计划中记录的目标输出路径关联；不代表已核实生成来源或批准。')).toBeVisible();
   await expect(related.getByRole('region',{name:'镜头关联依据'}).getByText('plan-1',{exact:true})).toBeVisible();

@@ -16,9 +16,11 @@ interface Props {
 
 function time(seconds: number | null) {
   if (seconds === null) return '时间未定';
-  const minutes = Math.floor(seconds / 60);
-  const remainder = Math.round((seconds % 60) * 10) / 10;
-  return `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
+  const rounded = Math.round(seconds * 1e9) / 1e9;
+  const minutes = Math.floor(rounded / 60);
+  const remainder = (rounded - minutes * 60).toFixed(9).replace(/\.?0+$/, '');
+  const [whole, fraction] = remainder.split('.');
+  return `${String(minutes).padStart(2, '0')}:${whole.padStart(2, '0')}${fraction ? `.${fraction}` : ''}`;
 }
 
 function ShotVideo({ resource, projectId }: { resource: Resource | null; projectId: string }) {

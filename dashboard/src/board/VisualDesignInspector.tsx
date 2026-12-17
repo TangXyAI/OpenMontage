@@ -243,7 +243,7 @@ export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelec
     </> : <div className="vd-inspector-empty">
       <span className="vd-inspector-icon" aria-hidden="true"><Film size={18}/></span>
       <h2>选一个镜头</h2>
-      <p>从左侧镜头画布选择镜头，查看机位、资产与缺口。</p>
+      <p>从上方胶片轨道选择镜头，查看机位、资产与缺口。</p>
     </div>}
   </aside>;
 }
