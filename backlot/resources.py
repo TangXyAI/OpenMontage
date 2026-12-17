@@ -172,7 +172,10 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
                     record.pop('path', None)
                     record.pop('sha256', None)
                     record.update(title=value.get('title') if isinstance(value.get('title'), str) else record.get('title', record['id']), details=value)
-                    if isinstance(value.get('path'), str) and isinstance(value.get('sha256'), str):
+                    review_file = value.get('_review_file')
+                    if isinstance(review_file, dict) and isinstance(review_file.get('path'), str) and isinstance(review_file.get('sha256'), str):
+                        record.update(path=review_file['path'], sha256=review_file['sha256'], media_type=review_file.get('media_type', 'document'))
+                    elif isinstance(value.get('path'), str) and isinstance(value.get('sha256'), str):
                         record.update(path=value['path'], sha256=value['sha256'])
                         if value.get('approved') is True and value['sha256'] in approved_hashes:
                             record['status'] = value.get('status') if isinstance(value.get('status'), str) else '已批准'
@@ -198,8 +201,21 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
             binding = review_bindings.get((stage.get('name'), key))
             if binding and any(review_bindings.get(identity) == binding for identity in mapped_reviews):
                 continue
-            if not isinstance(value, dict) or not isinstance(value.get('title'), str):
+            if not isinstance(value, dict):
                 continue
+            review_file = value.get('_review_file')
+            if isinstance(review_file, dict):
+                file_path = review_file.get('path')
+                if isinstance(file_path, str):
+                    items.append(_project({'id': f"review:{stage.get('name')}:{key}", 'kind': 'review', 'title': Path(file_path).name, 'stage': stage.get('name'), 'media_type': review_file.get('media_type', 'document'), 'path': file_path, 'sha256': review_file.get('sha256'), 'status': '未知（未验证审批）', 'associations': {}}, root))
+                continue
+            title = value.get('title')
+            if not isinstance(title, str):
+                # Structured evidence may omit a title; its bound filename is
+                # an explicit display label rather than an inferred meaning.
+                if not isinstance(value.get('source_style_checkpoint'), dict) or not isinstance(value.get('baseline_path'), str):
+                    continue
+                title = Path(binding[0]).stem if binding else key
             # An image's hash in an already verified review JSON binds its bytes.
             path = value.get('path') if isinstance(value.get('sha256'), str) else None
             media = Path(path).suffix.lower() if isinstance(path, str) else ''
@@ -210,7 +226,7 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
                 verified_status = value.get('status') if isinstance(value.get('status'), str) else '待审阅'
             elif path and value.get('approved') is True and value.get('sha256') in approved_hashes:
                 verified_status = value.get('status') if isinstance(value.get('status'), str) else '已批准'
-            items.append(_project({'id': f"review:{stage.get('name')}:{key}", 'kind': 'review', 'title': value['title'], 'stage': stage.get('name'), 'media_type': {'.png':'image','.jpg':'image','.jpeg':'image','.webp':'image','.gif':'image','.mp4':'video','.webm':'video','.wav':'audio','.mp3':'audio','.ogg':'audio'}.get(media, 'document'), 'path': path, 'sha256': value.get('sha256') if path else None, 'status': verified_status, 'associations': {}, 'details': value}, root))
+            items.append(_project({'id': f"review:{stage.get('name')}:{key}", 'kind': 'review', 'title': title, 'stage': stage.get('name'), 'media_type': {'.png':'image','.jpg':'image','.jpeg':'image','.webp':'image','.gif':'image','.mp4':'video','.webm':'video','.wav':'audio','.mp3':'audio','.ogg':'audio'}.get(media, 'document'), 'path': path, 'sha256': value.get('sha256') if path else None, 'status': verified_status, 'associations': {}, 'details': value}, root))
     manifest = artifacts.get('asset_manifest') or {}
     for row in manifest.get('assets', []) if isinstance(manifest, dict) else []:
         if not isinstance(row, dict) or not isinstance(row.get('id'), str):

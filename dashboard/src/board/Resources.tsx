@@ -14,10 +14,13 @@ function Resource({item, project, planTitle}:{item:Data;project:string;planTitle
   const [expanded,setExpanded]=useState(false);
   const details=item.details && typeof item.details==='object' ? item.details : {};
   const sample=details.first_sample;
+  const sourceCheckpoint=details.source_style_checkpoint;
+  const hasBaselineEvidence=sourceCheckpoint && typeof sourceCheckpoint.path==='string' && typeof sourceCheckpoint.sha256==='string' && typeof details.baseline_path==='string' && typeof details.baseline_sha256==='string';
   const url=item.path && item.availability==='available' ? mediaURL(project,item.path) : null;
   return <article className="resource-card"><h3>{item.title||item.id}</h3><p>{item.status||'未知'}</p>
     {planTitle&&<p>关联方案：{planTitle}</p>}
     {details.scope&&<p>{details.scope}</p>}
+    {hasBaselineEvidence&&<section aria-label="身份基准兼容性证据"><h4>身份基准兼容性证据</h4><dl><dt>历史检查点</dt><dd><code>{sourceCheckpoint.path}</code></dd><dt>检查点摘要</dt><dd><code>{sourceCheckpoint.sha256}</code></dd><dt>身份基准图片</dt><dd><code>{details.baseline_path}</code></dd><dt>图片摘要</dt><dd><code>{details.baseline_sha256}</code></dd></dl>{details.user_approved_reuse===true&&<p>已记录同意复用</p>}<p>以上为证据记录中的绑定信息；生成前以完整校验结果为准。</p></section>}
     {Array.isArray(details.source_evidence)&&<ul>{details.source_evidence.map((evidence:Data,index:number)=><li key={index}>{evidence.source}：{evidence.text} — {evidence.meaning}</li>)}</ul>}
     {Array.isArray(details.design)&&details.design.map((entry:Data,index:number)=><p key={index}><b>{entry.name}</b> {entry.description} {entry.basis}</p>)}
     {details.scenario&&<p>{details.scenario}</p>}
@@ -31,7 +34,7 @@ function Resource({item, project, planTitle}:{item:Data;project:string;planTitle
     {url&&!failed&&item.media_type==='image'&&<img src={url} alt={item.title||'资源预览'} loading="lazy" onError={()=>setFailed(true)}/>}
     {url&&!failed&&item.media_type==='video'&&<video src={url} controls preload="metadata" onError={()=>setFailed(true)}/>}
     {url&&!failed&&item.media_type==='audio'&&<audio src={url} controls preload="none" onError={()=>setFailed(true)}/>}
-    {url&&!['image','video','audio'].includes(item.media_type)&&<a href={url} target="_blank" rel="noreferrer">打开资源</a>}
+    {url&&!['image','video','audio'].includes(item.media_type)&&(/\.html?$/i.test(item.path) ? <iframe title={`${item.title||'审阅资料'}预览`} sandbox="" src={url}/> : <a href={url} target="_blank" rel="noreferrer">打开资源</a>)}
     {(failed||item.availability==='unavailable')&&<p role="status">资源不可用：{item.unavailable_reason||'媒体加载失败'}</p>}
     {details.self_review&&<p>{details.self_review}</p>}{details.aspect_ratio_note&&<p>{details.aspect_ratio_note}</p>}
     {!!Object.keys(details).length&&<details onToggle={event=>setExpanded(event.currentTarget.open)}><summary>查看完整记录</summary>{expanded&&<pre>{JSON.stringify(details,null,2)}</pre>}</details>}

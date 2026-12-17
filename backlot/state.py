@@ -160,6 +160,11 @@ def _resolve_review_artifact(project_dir: Path, reference: Any) -> Optional[dict
         raw = candidate.read_bytes()
         if hashlib.sha256(raw).hexdigest() != digest:
             return None
+        suffix = candidate.suffix.lower()
+        if suffix in {'.md', '.txt', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.html', '.htm', '.pdf'}:
+            relative = candidate.relative_to(project_dir.resolve()).as_posix()
+            media_type = 'image' if suffix in MEDIA_IMAGE_EXT else 'document'
+            return {'_review_file': {'path': relative, 'sha256': digest, 'media_type': media_type}}
         result = json.loads(raw)
         return result if isinstance(result, dict) else None
     except (OSError, ValueError, UnicodeError):
