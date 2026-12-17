@@ -129,6 +129,22 @@ test('胶片齿孔跨整条轨道连续排列，镜头画格无间距', async ({
   await expect(page.getByLabel('镜头检视')).toContainText('f2');
 });
 
+test('胶片画格跟随项目输出比例并在矮窗口保持比例', async ({ page }) => {
+  await page.setViewportSize({width: 800, height: 500});
+  const state: any = visualDesignState();
+  state.artifacts.proposal_packet.metadata.short_drama = {output_profile:{aspect_ratio:'9:16'}};
+  await open(page, state);
+  const frame = page.locator('.vd-film-shot').first();
+  await expect(frame).toBeVisible();
+  let box = await frame.boundingBox();
+  expect(box!.width / box!.height).toBeCloseTo(9 / 16, 2);
+  await expect(page.getByLabel('分镜胶片轨道')).toContainText('9:16');
+  state.artifacts.proposal_packet.metadata.short_drama.output_profile.aspect_ratio = '16:9';
+  await open(page, state);
+  box = await frame.boundingBox();
+  expect(box!.width / box!.height).toBeCloseTo(16 / 9, 2);
+});
+
 test('吸附轨道在滚动长详情时保留横向位置', async ({ page }) => {
   await page.setViewportSize({width:800,height:600});
   const state = visualDesignState();

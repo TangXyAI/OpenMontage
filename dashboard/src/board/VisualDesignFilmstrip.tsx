@@ -1,5 +1,5 @@
 import { Film } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { mediaURL } from '../lib/api';
 import { buildFilmstrip, selectShotVideo } from './filmstrip-model.mjs';
 import type { VisualDesignShot } from './VisualDesignInspector';
@@ -11,6 +11,8 @@ interface Props {
   projectId: string;
   selectedShotId: string | null;
   matchingShotIds: Set<string> | null;
+  aspectRatio: number;
+  aspectLabel: string;
   onSelectShot: (id: string) => void;
 }
 
@@ -29,13 +31,14 @@ function ShotVideo({ resource, projectId }: { resource: Resource | null; project
   return <video src={mediaURL(projectId, resource.path)} preload="metadata" muted playsInline onError={() => setFailed(true)} aria-label="镜头视频预览" />;
 }
 
-export function VisualDesignFilmstrip({ shots, resources, projectId, selectedShotId, matchingShotIds, onSelectShot }: Props) {
+export function VisualDesignFilmstrip({ shots, resources, projectId, selectedShotId, matchingShotIds, aspectRatio, aspectLabel, onSelectShot }: Props) {
   const timeline = buildFilmstrip(shots);
-  return <section className="vd-filmstrip" aria-label="分镜胶片轨道">
-    <div className="vd-filmstrip-header"><b>分镜轨道</b><span>等宽镜头 · 时间为审阅建议</span></div>
+  const filmStyle = { '--vd-frame-width': `min(160px, ${28 * aspectRatio}vh)`, '--vd-frame-ratio': String(aspectRatio) } as CSSProperties;
+  return <section className="vd-filmstrip" aria-label="分镜胶片轨道" style={filmStyle}>
+    <div className="vd-filmstrip-header"><b>分镜轨道</b><span>等宽镜头 · {aspectLabel} · 时间为审阅建议</span></div>
     <div className="vd-filmstrip-scroll" tabIndex={0} aria-label="横向浏览镜头">
-      <div className="vd-filmstrip-inner" style={{width: `${shots.length * 160}px`}}>
-        <div className="vd-film-scenes" style={{gridTemplateColumns: `repeat(${shots.length}, 160px)`}}>
+      <div className="vd-filmstrip-inner">
+        <div className="vd-film-scenes" style={{gridTemplateColumns: `repeat(${shots.length}, var(--vd-frame-width))`}}>
           {timeline.scenes.map((scene: {sceneIndex:number|null;firstShotIndex:number;shotCount:number}) => <div key={scene.firstShotIndex} className="vd-film-scene" style={{gridColumn: `${scene.firstShotIndex + 1} / span ${scene.shotCount}`}}>{scene.sceneIndex === null ? '场次未标注' : `第 ${scene.sceneIndex} 场`}</div>)}
         </div>
         <div className="vd-film-times">{timeline.shots.map(({shot, startSeconds}: {shot:VisualDesignShot;startSeconds:number|null}) => <span key={shot.id} title={`镜头 ${shot.index} 开始：${time(startSeconds)}`}>{time(startSeconds)}</span>)}<span className="vd-film-end">{time(timeline.shots.at(-1)?.endSeconds ?? null)}</span></div>
