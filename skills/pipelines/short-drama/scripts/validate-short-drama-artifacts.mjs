@@ -138,8 +138,11 @@ async function validateBaselineStyleCompatibility({ projectRoot, checkpoint, pro
   const history = JSON.parse(await readFile(sourceFile, 'utf8'));
   const originalStyle = history?.artifacts?.short_drama_reference_assets?.metadata?.character_reference_style;
   assert(originalStyle && sha256(canonicalJson(originalStyle)) === baseline.visual_style_sha256, 'Baseline original style evidence differs');
-  const originalRecord = (history?.artifacts?.short_drama_reference_assets?.character_references || []).find(row => row.character_id === profile.id);
-  assert(originalRecord, 'Baseline style source does not include the character');
+  const originalRecords = (history?.artifacts?.short_drama_reference_assets?.character_references || []).filter(row => row.character_id === profile.id);
+  assert(originalRecords.length === 1, 'Baseline style source must include exactly one matching character');
+  const historicalBaseline = originalRecords[0].identity_baseline;
+  assert(historicalBaseline?.path === baseline.path && historicalBaseline?.sha256 === baseline.sha256,
+    'Current identity baseline path and digest must match the historical checkpoint');
 }
 
 async function validateSharedGenerationRequest({ projectRoot, profile, baseline, variant, item, plan, planRef, record, checkpoint }) {
