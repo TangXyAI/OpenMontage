@@ -1,4 +1,4 @@
-import { Film } from 'lucide-react';
+import { Clapperboard } from 'lucide-react';
 import { useState, type CSSProperties } from 'react';
 import { mediaURL } from '../lib/api';
 import { buildFilmstrip, selectShotVideo } from './filmstrip-model.mjs';
@@ -27,7 +27,7 @@ function time(seconds: number | null) {
 
 function ShotVideo({ resource, projectId }: { resource: Resource | null; projectId: string }) {
   const [failed, setFailed] = useState(false);
-  if (!resource || failed) return <span className="vd-film-placeholder" role="img" aria-label="暂无视频"><Film aria-hidden="true"/><small>暂无视频</small></span>;
+  if (!resource || failed) return <span className="vd-film-placeholder" role="img" aria-label="暂无视频"><Clapperboard aria-hidden="true"/></span>;
   return <video src={mediaURL(projectId, resource.path)} preload="metadata" muted playsInline onError={() => setFailed(true)} aria-label="镜头视频预览" />;
 }
 
