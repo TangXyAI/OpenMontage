@@ -43,6 +43,7 @@ export interface VisualDesignShot {
   id: string;
   episode: number;
   index: number;
+  sceneIndex: number | null;
   seconds: number | null;
   size: string | null;
   sizeDetail: string | null;
@@ -95,8 +96,14 @@ interface ShotInspectorProps {
   onOpenReport: (kind: VisualDesignReportKind, trigger: HTMLElement) => void;
   availableReports: ReadonlySet<VisualDesignReportKind>;
   report: VisualDesignReportKind | null;
-  headingRef?: RefObject<HTMLHeadingElement | null>;
-  demandReview?: { findings?: Array<Record<string, any>> } | null;
+  materials: ShotMaterial[];
+  onOpenMaterial: (item: ShotMaterial, trigger: HTMLElement) => void;
+}
+
+export interface ShotMaterial {
+  id: string; kind: 'staging' | 'camera' | 'shot_review'; title: string; status: string; recordStatus: string; scope: string;
+  reportId: string | null; scenarioId: string | null; episode: number; sceneIndex: number | null;
+  findings: Array<Record<string, any>>;
 }
 
 const fullReports: Array<[VisualDesignReportKind, string]> = [
@@ -133,7 +140,6 @@ function Meta({ shot }: { shot: VisualDesignShot }) {
   const size = [shot.size, shot.sizeDetail].filter(Boolean).join(' · ');
   return <p className="vd-inspector-meta">
     <span className="vd-inspector-id">{shot.id}</span>
-    <span>{shot.seconds != null ? `${shot.seconds}s` : '时长未定'}</span>
     {size ? <span>{size}</span> : null}
     {shot.camera ? <span>{shot.camera}</span> : null}
   </p>;
@@ -221,18 +227,20 @@ const assetKindLabel = (kind: NonNullable<SelectedAsset>['kind']) => {
   return '锚图';
 };
 
-export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, onOpenReport, availableReports, report, headingRef, demandReview }: ShotInspectorProps) {
+export function ShotInspectorHeader({shot, headingRef}: {shot: VisualDesignShot; headingRef?: RefObject<HTMLHeadingElement | null>}) {
+  return <header className="vd-inspector-head vd-sticky-shot-head">
+    <h2 ref={headingRef} tabIndex={-1}>镜头 {pad2(shot.index)}</h2>
+    <Meta shot={shot}/>
+  </header>;
+}
+
+export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, onOpenReport, availableReports, report, materials, onOpenMaterial }: ShotInspectorProps) {
   return <aside className="vd-inspector" aria-label="镜头检视" data-report={report ?? undefined} data-asset={selectedAsset ? `${selectedAsset.kind}:${selectedAsset.id}` : undefined}>
     {shot ? <>
-      <header className="vd-inspector-head">
-        <span className="vd-caption">SHOT</span>
-        <h2 ref={headingRef} tabIndex={-1}>镜头 {pad2(shot.index)}</h2>
-        <Meta shot={shot}/>
-      </header>
       {shot.view ? <ViewBlock view={shot.view} onSelectAsset={onSelectAsset}/> : null}
       <AssetsBlock shot={shot} characters={characters} scenes={scenes} onSelectAsset={onSelectAsset}/>
       <ScriptBlock shot={shot}/>
-      {demandReview && <section className="vd-block" aria-label="逐镜素材检查"><h3>逐镜素材与视角检查</h3><ShotDemandFindings findings={demandReview.findings || []}/></section>}
+      {materials.length > 0 && <section className="vd-block vd-shot-materials" aria-label="本镜资料"><h3>本镜资料</h3>{materials.map(item => <div className="vd-shot-material" key={item.id}><div><b>{item.title}</b><span>{item.status}</span>{item.recordStatus && <span>记录状态（未核验）：{item.recordStatus}</span>}{item.scope && <p>{item.scope}</p>}</div><button type="button" className="vd-report-button" onClick={event => onOpenMaterial(item, event.currentTarget)}>打开{item.title}</button>{item.kind === 'shot_review' && <section aria-label="逐镜素材检查"><ShotDemandFindings findings={item.findings}/></section>}</div>)}</section>}
       <GapsBlock gaps={shot.gaps}/>
       <section className="vd-block vd-report-actions" aria-label="完整报告">
         <h3>完整报告</h3>
@@ -242,7 +250,7 @@ export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelec
     </> : <div className="vd-inspector-empty">
       <span className="vd-inspector-icon" aria-hidden="true"><Film size={18}/></span>
       <h2>选一个镜头</h2>
-      <p>从左侧镜头画布选择镜头，查看机位、资产与缺口。</p>
+      <p>从上方胶片轨道选择镜头，查看机位、资产与缺口。</p>
     </div>}
   </aside>;
 }
