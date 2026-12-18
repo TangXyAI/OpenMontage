@@ -32,7 +32,7 @@ from backlot.resources import sync_generated_resources
 from backlot.shared_resources import build_resource_view
 from lib.shared_resource_catalog import SharedResourceCatalog
 from lib.shared_resource_bindings import bind_project_resource, read_links
-from lib.shared_resource_migration import migrate_project
+from lib.shared_resource_migration import migrate_project, project_objects
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 THUMB_CACHE_DIR = REPO_ROOT / ".backlot" / "thumbs"
@@ -247,6 +247,18 @@ def create_app() -> FastAPI:
         diagnostics = await asyncio.to_thread(migrate_project, project_dir, catalog, state)
         result = await asyncio.to_thread(build_resource_view, project_dir, state, catalog, at)
         result['diagnostics'].extend(diagnostics['diagnostics'])
+        if not at:
+            objects = project_objects(project_dir, state.get('artifacts'))
+            seen = set()
+            for diagnostic in diagnostics['diagnostics']:
+                ref = diagnostic.get('local_ref') or {}
+                key = json.dumps(ref, sort_keys=True)
+                if diagnostic.get('reason') != '资源登记冲突，待确认' or key in seen:
+                    continue
+                seen.add(key)
+                category = {'scene':'scenes', 'prop':'props', 'wardrobe':'wardrobe'}.get(ref.get('kind'))
+                if category:
+                    result[category].append({'id':'conflict:' + key, 'name':ref.get('id', '未命名资源'), 'data':{'records':[data for local, data in objects if local == ref]}, 'media':[], 'linked':False, 'stale':True, 'conflict':True})
         return result
 
     @app.post("/api/project/{project_id}/resource-library/bindings")

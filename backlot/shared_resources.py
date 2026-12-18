@@ -54,7 +54,7 @@ def build_resource_view(project_dir: Path, project_state: dict, catalog: SharedR
     historical_unverified = bool(at and (links is None or history_items is None))
     links = links or []
     by_local = {tuple(sorted(x['local_ref'].items())): x for x in links if isinstance(x.get('local_ref'), dict)}
-    output = {'characters': [], 'scenes': [], 'props': [], 'wardrobe': [], 'other': (project_state.get('resources') or {}).get('items', []), 'diagnostics': []}
+    output = {'characters': [], 'scenes': [], 'props': [], 'wardrobe': [], 'other': list((project_state.get('resources') or {}).get('items', [])), 'diagnostics': []}
     output['diagnostics'].extend({'reason':f'人物 {cid} 的参考记录冲突，待确认'} for cid in sorted(duplicates))
     for person in characters:
         if not isinstance(person, dict) or not person.get('id'):
@@ -76,10 +76,50 @@ def build_resource_view(project_dir: Path, project_state: dict, catalog: SharedR
                 role_map.update({r: portraits[r] for r in ROLES[:2] if r in portraits})
             local = {'kind':'wardrobe','character_id':cid,'id':oid}
             link = by_local.get(tuple(sorted(local.items())))
-            current = catalog.get_current(link['shared_id']) if link else None
-            result['outfits'].append({'id':oid, 'name':(current or {}).get('data',outfit).get('label',oid), 'shared_id':link.get('shared_id') if link else None, 'stale':bool(link and (not current or current['revision'] != link.get('approved_revision'))), 'ambiguous':len(variants)>1, 'views':[{'role':role,'path':_image(project_dir,role_map.get(role),cid)} for role in ROLES]})
+            try:
+                current = catalog.get_current(link['shared_id']) if link else None
+            except (OSError, ValueError, KeyError, TypeError):
+                current = None
+            result['outfits'].append({'id':oid, 'name':(current or {}).get('data',outfit).get('label',oid), 'shared_id':link.get('shared_id') if link else None, 'stale':bool(link and (not current or current['revision'] != link.get('approved_revision'))), 'ambiguous':len(variants)>1, 'states':[{'name':state if isinstance(state,str) else state.get('name') or state.get('state') or '状态资料', 'path':None if isinstance(state,str) else _image(project_dir,state.get('image'),cid)} for state in (outfit.get('states') if isinstance(outfit.get('states'),list) else []) if isinstance(state,(str,dict))], 'views':[{'role':role,'path':_image(project_dir,role_map.get(role),cid)} for role in ROLES]})
         output['characters'].append(result)
-    for item in (history_items or [] if at else catalog.list_current()):
+    # Unreferenced predecessors remain addressable by revision for history,
+    # but are archived from the live library rather than shown as duplicates.
+    referenced = set()
+    references_known = True
+    try:
+        for project in catalog.root.parent.iterdir():
+            if not project.is_dir() or project.is_symlink() or project.name.startswith(('.', '_')):
+                continue
+            project_links = links_at(project, at) if at else read_links(project)
+            if project_links is None:
+                if at:
+                    historical_unverified = True
+                continue
+            referenced.update(link.get('shared_id') for link in project_links)
+    except (OSError, ValueError):
+        references_known = False
+        historical_unverified = True
+        if not at:
+            output['diagnostics'].append('部分资源关联不可读取')
+    current_items = []
+    if not at:
+        try:
+            for resource_id, revision in catalog._index().items():
+                if references_known and resource_id not in referenced:
+                    continue
+                try:
+                    item = catalog.get_revision(resource_id, revision)
+                    if item is None:
+                        raise ValueError('missing revision')
+                    current_items.append(item)
+                except (OSError, ValueError, KeyError, TypeError):
+                    output['other'].append({'id':f'unavailable:{resource_id}', 'title':f'资源 {resource_id}', 'status':'资源不可用', 'availability':'unavailable', 'unavailable_reason':'资源记录无法核验'})
+                    output['diagnostics'].append({'reason':f'资源 {resource_id} 不可用'})
+        except (OSError, ValueError, AttributeError):
+            output['diagnostics'].append({'reason':'资源目录不可用'})
+    for item in (history_items or [] if at else current_items):
+        if references_known and item['id'] not in referenced:
+            continue
         if item['kind'] not in ('scene','prop','wardrobe'):
             continue
         matching = [x for x in links if x.get('shared_id') == item['id']]

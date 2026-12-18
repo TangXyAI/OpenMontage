@@ -369,7 +369,9 @@ class TestProjectResourceLibrary:
             queues=[server_mod.hub.subscribe(name) for name in ('a','b','c')]
             task=asyncio.create_task(server_mod._watch_projects())
             try:
-                await asyncio.sleep(.8)
+                await asyncio.sleep(1.2)
+                for queue in queues:
+                    while not queue.empty(): queue.get_nowait()
                 value=catalog.get_current(left['shared_id'])
                 catalog.put_current({**value,'data':{'id':'S01','name':'更新'}},value['revision'])
                 assert await asyncio.wait_for(queues[0].get(), 4) == 'a'
@@ -381,3 +383,11 @@ class TestProjectResourceLibrary:
                 with suppress(asyncio.CancelledError): await task
                 for q in queues: server_mod.hub.unsubscribe(q)
         asyncio.run(run())
+
+    def test_conflicting_registered_scene_remains_visible(self, client, projects_root):
+        project=_make_project(projects_root,'conflict')
+        _write_json(project/'artifacts'/'short_drama_art.json', {'scenes':[{'id':'S01','name':'甲'},{'id':'S01','name':'乙'}], 'props':[]})
+        result=client.get('/api/project/conflict/resource-library').json()
+        item=next(x for x in result['scenes'] if x.get('conflict'))
+        assert item['name']=='S01'
+        assert len(item['data']['records'])==2

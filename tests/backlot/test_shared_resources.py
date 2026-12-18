@@ -43,3 +43,29 @@ def test_character_images_never_escape_character_directory(tmp_path):
     refs={'character_references':[{'character_id':'C01','shared_portraits':{'portrait_front':{'path':'assets/images/characters/C02/p.png','sha256':digest}}}]}
     result=build_resource_view(p,{'artifacts':{'short_drama_characters':chars,'short_drama_reference_assets':refs}},SharedResourceCatalog(tmp_path))
     assert result['characters'][0]['portrait'] is None
+
+
+def test_replaced_unreferenced_resource_is_not_shown_as_current(tmp_path):
+    from lib.shared_resource_bindings import read_links, bind_project_resource
+    def make(name):
+        p=tmp_path/name; (p/'artifacts').mkdir(parents=True)
+        (p/'artifacts'/'short_drama_outline.json').write_text(json.dumps({'props':[{'id':'P01','name':'印章'}]}))
+        return p
+    a=make('a'); b=make('b'); catalog=SharedResourceCatalog(tmp_path)
+    migrate_project(a,catalog); migrate_project(b,catalog)
+    old=read_links(b)[0]; source=read_links(a)[0]
+    bind_project_resource(b,old['local_ref'],source['shared_id'],old['revision'],catalog)
+    view=build_resource_view(b,{'artifacts':{}},catalog)
+    assert [x['id'] for x in view['props']] == [source['shared_id']]
+    assert catalog.get_revision(old['shared_id'],old['revision']) is not None
+
+
+def test_unreadable_registered_resource_remains_visible(tmp_path):
+    p=tmp_path/'a'; (p/'artifacts').mkdir(parents=True)
+    (p/'artifacts'/'short_drama_outline.json').write_text(json.dumps({'props':[{'id':'P01','name':'印章'}]}))
+    catalog=SharedResourceCatalog(tmp_path); migrate_project(p,catalog)
+    item=catalog.list_current()[0]
+    (catalog.root/'objects'/item['id']/'revisions'/(item['revision']+'.json')).unlink()
+    view=build_resource_view(p,{'artifacts':{}},catalog)
+    assert any(x.get('status')=='资源不可用' for x in view['other'])
+    assert any('不可用' in x['reason'] for x in view['diagnostics'] if isinstance(x,dict))

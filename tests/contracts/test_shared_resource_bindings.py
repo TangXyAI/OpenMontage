@@ -66,3 +66,52 @@ def test_narrative_consumption_rejects_stale_wardrobe(tmp_path):
     with pytest.raises(ValueError, match='过期'):
         assets.assert_asset_current(asset)
     assets.assert_asset_current({'kind':'character','entity_id':'C02','metadata':{'wardrobe':{'character_id':'C02','outfit_id':'coat'}}})
+
+
+def test_art_props_and_duplicate_scene_diagnostics(tmp_path):
+    p=project(tmp_path,'a'); c=SharedResourceCatalog(tmp_path)
+    art={'scenes':[{'id':'S01','name':'甲'},{'id':'S01','name':'乙'}], 'props':[{'id':'P02','name':'印章','states':[{'name':'破损'}]}]}
+    (p/'artifacts'/'short_drama_art.json').write_text(json.dumps(art))
+    result=migrate_project(p,c)
+    assert any(x['reason']=='资源登记冲突，待确认' and x['local_ref']['id']=='S01' for x in result['diagnostics'])
+    prop=next(x for x in c.list_current() if x['kind']=='prop' and x['data']['id']=='P02')
+    assert prop['data']['states'][0]['name']=='破损'
+
+
+def test_reapproval_requires_explicit_matching_checkpoint(tmp_path):
+    from lib.shared_resource_migration import approve_project_bindings
+    a=project(tmp_path,'a'); b=project(tmp_path,'b'); c=SharedResourceCatalog(tmp_path)
+    migrate_project(a,c); migrate_project(b,c)
+    x=read_links(a)[0]; y=read_links(b)[0]
+    bind_project_resource(b,y['local_ref'],x['shared_id'],y['revision'],c)
+    outline=json.loads((b/'artifacts'/'short_drama_outline.json').read_text())
+    checkpoint={'human_approved':False, 'status':'completed', 'artifacts':{'short_drama_outline':outline}}
+    assert approve_project_bindings(b,c,checkpoint)==0
+    checkpoint['human_approved']=True
+    assert approve_project_bindings(b,c,checkpoint)>0
+    link=read_links(b)[0]
+    assert_current_shared_bindings(b,[link],c)
+
+
+def test_unverified_wardrobe_anchor_does_not_enter_public_media(tmp_path):
+    import hashlib
+    p=project(tmp_path,'a'); d=p/'assets'/'images'/'characters'/'C02'; d.mkdir(parents=True)
+    image=d/'portrait.png'; image.write_bytes(b'other-character')
+    refs={'character_references':[{'character_id':'C01','reference_layout':'shared_identity_ghost_v1','outfits':[{'outfit_id':'coat','variants':[{'anchor_path':'assets/images/characters/C02/portrait.png','anchor_sha256':hashlib.sha256(image.read_bytes()).hexdigest()}]}]}]}
+    (p/'artifacts'/'short_drama_reference_assets.json').write_text(json.dumps(refs))
+    c=SharedResourceCatalog(tmp_path); migrate_project(p,c)
+    link=next(x for x in read_links(p) if x['local_ref']=={'kind':'wardrobe','character_id':'C01','id':'coat'})
+    assert c.get_current(link['shared_id'])['media'] == []
+
+
+def test_materialize_shared_media_keeps_immutable_project_copy(tmp_path):
+    import hashlib
+    from lib.shared_resource_bindings import materialize_for_project
+    p=project(tmp_path,'a'); c=SharedResourceCatalog(tmp_path)
+    image=p/'source.png'; image.write_bytes(b'image-bytes'); digest=hashlib.sha256(image.read_bytes()).hexdigest()
+    c.store_media(p,'source.png',digest)
+    migrate_project(p,c); link=read_links(p)[0]; item=c.get_current(link['shared_id'])
+    item=c.put_current({**item,'media':[{'digest':digest}]},item['revision'])
+    material=materialize_for_project(p,c,item['id'],digest)
+    assert (p/material['path']).read_bytes()==b'image-bytes'
+    with pytest.raises(ValueError): materialize_for_project(p,c,item['id'],'0'*64)

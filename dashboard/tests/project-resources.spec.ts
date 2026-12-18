@@ -31,3 +31,27 @@ test('跨项目对象可明确关联，入口保留制作阶段', async ({page})
   await page.getByRole('link',{name:'返回项目'}).click();
   await expect(page).toHaveURL(/stage=assets/);
 });
+
+test('人物弹窗在资源变化后更新状态', async ({page}) => {
+  const roles=['portrait_front','portrait_side','full_body_front_headless','full_body_side_headless','full_body_back_headed'];
+  const library:any={characters:[{id:'C01',name:'苏',type:'主角',outfits:[{id:'o1',name:'旧衣服',stale:false,views:roles.map(role=>({role,path:null}))}]}],scenes:[],props:[],wardrobe:[],other:[],diagnostics:[]};
+  await page.route('**/api/project/demo/resource-library',route=>route.fulfill({json:library}));
+  await page.goto('/p/demo/resources');
+  await page.getByRole('button',{name:/苏/}).click();
+  await page.getByRole('button',{name:'旧衣服'}).click();
+  library.characters[0].outfits[0].name='新衣服'; library.characters[0].outfits[0].stale=true;
+  await expect(page.getByRole('dialog').getByRole('heading',{name:'新衣服'})).toBeVisible({timeout:12000});
+  await expect(page.getByRole('dialog').getByText('资源已更新，待重新核验')).toBeVisible();
+});
+
+test('道具状态资料在缺图时仍可查看', async ({page}) => {
+  const library={characters:[],scenes:[],props:[{id:'prop-1',name:'印章',data:{states:[{name:'破损'}]},media:[],linked:true}],wardrobe:[],other:[],diagnostics:[]};
+  await page.route('**/api/project/demo/resource-library',route=>route.fulfill({json:library}));
+  await page.goto('/p/demo/resources?static=1');
+  await page.getByRole('button',{name:/道具/}).click();
+  await page.getByRole('button',{name:'印章'}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByRole('heading',{name:'状态资料'})).toBeVisible();
+  await expect(dialog.locator('figcaption').getByText('破损',{exact:true})).toBeVisible();
+  await expect(dialog.getByText('暂无图片')).toBeVisible();
+});
