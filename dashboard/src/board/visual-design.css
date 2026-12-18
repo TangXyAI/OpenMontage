@@ -140,6 +140,7 @@
 
 /* Inspector blocks -------------------------------------------------------- */
 .vd-block{margin:15px 0 0;padding:14px 0 0;border-top:1px solid var(--line);min-width:0}
+.vd-inspector>.vd-block:first-child{margin-top:0;padding-top:0;border-top:0}
 .vd-block h3{margin:0 0 10px;color:var(--studio-quiet);font-size:10px;font-weight:700;letter-spacing:.12em}
 .vd-shot-material{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 14px;padding:10px 0;border-bottom:1px solid var(--line)}
 .vd-shot-material>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 10px;min-width:0;font-size:12px}
