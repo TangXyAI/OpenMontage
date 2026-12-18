@@ -8,10 +8,10 @@ export function resolveShotMaterials({shot, resources, stagingDraft, stageName})
   const add = (key, entry) => { if (!seen.has(key)) { seen.add(key); entries.push(entry); } };
   for (const item of items) {
     if (item.kind === 'shot_review') {
-      const matches = list(item.details?.shots).filter(row => row.shot_id === shot.id);
+      const matches = list(item.reportShots).filter(row => row.shot_id === shot.id);
       if (!matches.length) continue;
       if (invalid(item) || matches.length !== 1) { diagnostics.push(item.id); continue; }
-      add(`review:${item.id}`, {id:item.id, kind:'shot_review', title:item.title || '逐镜素材检查', status:item.status || '未知（未验证审批）', scope:item.details?.scope || '', reportId:item.id, scenarioId:null, episode:shot.episode, sceneIndex:shot.sceneIndex, findings:list(matches[0].findings)});
+      add(`review:${item.id}`, {id:item.id, kind:'shot_review', title:item.title || '逐镜素材检查', status:item.status || '未知（未验证审批）', scope:item.association_note || '', reportId:item.id, scenarioId:null, episode:shot.episode, sceneIndex:shot.sceneIndex, findings:list(matches[0].findings)});
       continue;
     }
     if (!['camera_plan_link','staging_link'].includes(item.kind) || item.associations?.shot_id !== shot.id) continue;
@@ -19,7 +19,7 @@ export function resolveShotMaterials({shot, resources, stagingDraft, stageName})
     const a = item.associations;
     if (item.kind === 'camera_plan_link') {
       const parents = items.filter(parent => parent.kind === 'camera_plan' && !invalid(parent) && parent.associations?.report_id != null && parent.associations.report_id === a.report_id);
-      if (parents.length !== 1 || !a.scenario_id || list(parents[0].details?.scenarios).filter(row => row.id === a.scenario_id).length !== 1) { diagnostics.push(item.id); continue; }
+      if (parents.length !== 1 || !a.scenario_id || list(parents[0].reportScenarios).filter(row => row.id === a.scenario_id).length !== 1) { diagnostics.push(item.id); continue; }
       const parent = parents[0];
       add(`camera:${parent.id}:${a.scenario_id}`, {id:item.id, kind:'camera', title:parent.title || '机位图', status:parent.status || '未知（未验证审批）', scope:item.association_note || '', reportId:parent.id, scenarioId:a.scenario_id, episode:shot.episode, sceneIndex:shot.sceneIndex, findings:[]});
     } else {

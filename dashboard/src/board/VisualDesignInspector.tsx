@@ -96,7 +96,14 @@ interface ShotInspectorProps {
   onOpenReport: (kind: VisualDesignReportKind, trigger: HTMLElement) => void;
   availableReports: ReadonlySet<VisualDesignReportKind>;
   report: VisualDesignReportKind | null;
-  demandReview?: { findings?: Array<Record<string, any>> } | null;
+  materials: ShotMaterial[];
+  onOpenMaterial: (item: ShotMaterial, trigger: HTMLElement) => void;
+}
+
+export interface ShotMaterial {
+  id: string; kind: 'staging' | 'camera' | 'shot_review'; title: string; status: string; scope: string;
+  reportId: string | null; scenarioId: string | null; episode: number; sceneIndex: number | null;
+  findings: Array<Record<string, any>>;
 }
 
 const fullReports: Array<[VisualDesignReportKind, string]> = [
@@ -227,13 +234,13 @@ export function ShotInspectorHeader({shot, headingRef}: {shot: VisualDesignShot;
   </header>;
 }
 
-export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, onOpenReport, availableReports, report, demandReview }: ShotInspectorProps) {
+export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, onOpenReport, availableReports, report, materials, onOpenMaterial }: ShotInspectorProps) {
   return <aside className="vd-inspector" aria-label="镜头检视" data-report={report ?? undefined} data-asset={selectedAsset ? `${selectedAsset.kind}:${selectedAsset.id}` : undefined}>
     {shot ? <>
       {shot.view ? <ViewBlock view={shot.view} onSelectAsset={onSelectAsset}/> : null}
       <AssetsBlock shot={shot} characters={characters} scenes={scenes} onSelectAsset={onSelectAsset}/>
       <ScriptBlock shot={shot}/>
-      {demandReview && <section className="vd-block" aria-label="逐镜素材检查"><h3>逐镜素材与视角检查</h3><ShotDemandFindings findings={demandReview.findings || []}/></section>}
+      {materials.length > 0 && <section className="vd-block vd-shot-materials" aria-label="本镜资料"><h3>本镜资料</h3>{materials.map(item => <div className="vd-shot-material" key={item.id}><div><b>{item.title}</b><span>{item.status}</span>{item.scope && <p>{item.scope}</p>}</div><button type="button" className="vd-report-button" onClick={event => onOpenMaterial(item, event.currentTarget)}>打开{item.title}</button>{item.kind === 'shot_review' && <section aria-label="逐镜素材检查"><ShotDemandFindings findings={item.findings}/></section>}</div>)}</section>}
       <GapsBlock gaps={shot.gaps}/>
       <section className="vd-block vd-report-actions" aria-label="完整报告">
         <h3>完整报告</h3>

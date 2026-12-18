@@ -326,6 +326,43 @@ test('多个项目报告按各自的数据关联显示资料', async ({ page }) 
   await expect(dialog.getByRole('heading',{name:'甲资料'})).toHaveCount(0);
 });
 
+test('多份逐镜报告分别从本镜资料打开', async ({page}) => {
+  const state:any=visualDesignState();
+  const report=(id:string)=>({id,kind:'shot_review',stage:'visual_design',availability:'metadata',title:`报告${id}`,details:{scope:`范围${id}`,shots:[{shot_id:'E01-01-C01',number:1,title:`镜头${id}`,findings:[{category:'场景',status:'待确认',detail:`结果${id}`}]}]},associations:{report_id:id}});
+  state.resources={items:[report('甲'),report('乙'),{id:'other',kind:'review',title:'仅乙资料',stage:'visual_design',details:{note:'乙关联'},associations:{report_id:'乙'}}]};
+  await open(page,state);
+  await page.locator('.vd-shot-card').first().click();
+  const inspector=page.getByLabel('镜头检视');
+  await expect(inspector).toContainText('结果甲'); await expect(inspector).toContainText('结果乙');
+  const trigger=inspector.getByRole('button',{name:'打开报告乙'});
+  await trigger.click();
+  const dialog=page.getByRole('dialog',{name:'报告乙'});
+  await expect(dialog).toContainText('仅乙资料');
+  await expect(dialog).not.toContainText('结果甲');
+  await dialog.getByRole('button',{name:'关闭完整报告'}).click();
+  await expect(trigger).toBeFocused();
+});
+
+test('本镜资料情境定位到正确机位和站位', async ({page}) => {
+  const state:any=visualDesignState();
+  state.stages[0].artifacts.short_drama_storyboard.episodes[0].segments[0].sceneIndex=3;
+  state.stages[0].review_artifacts={staging_draft:{locations:[{sceneId:'S01',items:[]}],scenes:[{ep:1,scene:2,sceneId:'S01',cast:[],places:[]},{ep:1,scene:3,sceneId:'S01',cast:[],places:[]}]}};
+  const shot='E01-01-C01';
+  state.resources={items:[
+    {id:'cam',kind:'camera_plan',stage:'visual_design',availability:'metadata',title:'茶座机位图',details:{scenarios:[{id:'tea',label:'站立',people:[],cameras:[]},{id:'fu',label:'傅走近',people:[],cameras:[]}]},associations:{report_id:'cam'}},
+    {id:'camera-link',kind:'camera_plan_link',stage:'visual_design',availability:'metadata',associations:{shot_id:shot,report_id:'cam',scenario_id:'fu'}},
+    {id:'staging-link',kind:'staging_link',stage:'visual_design',availability:'metadata',title:'站位草稿',review_ref:{stage:'visual_design',key:'staging_draft'},associations:{shot_id:shot,episode_id:1,scene_index:3}}
+  ]};
+  await open(page,state); await page.locator('.vd-shot-card').first().click();
+  await page.getByLabel('镜头检视').getByRole('button',{name:'打开茶座机位图'}).click();
+  let dialog=page.getByRole('dialog',{name:'茶座机位图'});
+  await expect(dialog.getByRole('button',{name:'傅走近'})).toHaveAttribute('aria-pressed','true');
+  await dialog.getByRole('button',{name:'关闭完整报告'}).click();
+  await page.getByLabel('镜头检视').getByRole('button',{name:'打开站位草稿'}).click();
+  dialog=page.getByRole('dialog',{name:'站位草稿'});
+  await expect(dialog.getByLabel('选择场次')).toHaveValue('1');
+});
+
 test('多个机位图根据各自数据打开并重置视图', async ({ page }) => {
   const state:any=visualDesignState();
   const camera=(id:string,title:string,scenario:string)=>({id,kind:'camera_plan',stage:'visual_design',title,details:{scenarios:[{id:scenario,label:scenario,people:[],cameras:[]}]},associations:{report_id:id}});

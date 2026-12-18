@@ -4,9 +4,9 @@ import './camera-plan.css';
 
 type Data = Record<string, any>;
 
-export function CameraPlan({ value, project }: { value: Data; project: string }) {
+export function CameraPlan({ value, project, initialScenarioId }: { value: Data; project: string; initialScenarioId?: string }) {
   const scenarios = Array.isArray(value.scenarios) ? value.scenarios : [];
-  const [scenarioId, setScenarioId] = useState(scenarios[0]?.id ?? '');
+  const [scenarioId, setScenarioId] = useState(scenarios.some((s: Data) => s.id === initialScenarioId) ? initialScenarioId : scenarios[0]?.id ?? '');
   const [selected, setSelected] = useState('all');
   const scenario = scenarios.find((s: Data) => s.id === scenarioId);
   if (!scenario) return <p>暂无机位图数据。</p>;
