@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { VisualDesignFilmstrip } from './VisualDesignFilmstrip';
 import { buildVisualDesignModel } from './visual-design-model.mjs';
+import { buildShotAssets } from './shot-assets-model.mjs';
 import { collectMaterialDiagnostics, resolveShotMaterials } from './visual-design-materials.mjs';
 import { AssetInspector } from './VisualDesignAssetInspector';
 import { VisualDesignReportDrawer, reportKinds, type VisualDesignReportKind } from './VisualDesignReportDrawer';
@@ -330,7 +331,7 @@ export function VisualDesignWorkspace({ s, stage, projectId, onMaterialDiagnosti
       {Array.isArray(storyboardDraft.view_requirements) && <details><summary>查看需补充的视角（{storyboardDraft.view_requirements.length} 项）</summary><ul>{storyboardDraft.view_requirements.map((view:Data)=><li key={view.name}><b>{view.name}</b> · {view.priority} · {view.status}<p>{view.description}</p></li>)}</ul></details>}
     </section>}
     <CoverageStrip coverage={coverage} demandCount={demandGapCount(stageArtifacts.visual_design_demand)} gapFilter={gapFilter} legacy={model.legacy} diagnostic={strategyDiagnostic} onFilter={toggleFilter}/>
-    <div className="vd-layout">
+    <div className={`vd-layout${selectedShot && !selectedAsset ? ' has-shot-inspector' : ''}`}>
       <div className="vd-timeline-sticky">
         {model.episodes.length > 1 && <div className="vd-episode-selector" role="group" aria-label="选择集数">{model.episodes.map(item => <button type="button" key={item.ep} className={`vd-episode-button${item.ep === episode?.ep ? ' is-active' : ''}`} aria-pressed={item.ep === episode?.ep} disabled={gapFilter !== null && !episodeHasShots(item)} onClick={() => selectEpisode(item.ep)}>第 {item.ep} 集</button>)}</div>}
         {gapFilter && <p className="vd-filter-note" role="status">当前筛选：{GAP_FILTER_LABELS[gapFilter]} · {filteredShots.length} 个镜头</p>}
@@ -355,7 +356,7 @@ export function VisualDesignWorkspace({ s, stage, projectId, onMaterialDiagnosti
             availableReports={availableReports}
             headingRef={inspectorHeadingRef}
           />
-        : <ShotInspector shot={selectedShot} characters={model.characters} scenes={model.scenes} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} onOpenReport={openReport} availableReports={availableReports} report={report} materials={materials} onOpenMaterial={openMaterial}/>}
+        : <ShotInspector shot={selectedShot} assets={buildShotAssets({shot:selectedShot,characters:model.characters,scenes:model.scenes,referenceAssets:stageArtifacts.short_drama_reference_assets ?? projectArtifacts.short_drama_reference_assets,resources:s.resources?.items || [],bindings:s.shared_resource_bindings || []})} projectId={projectId} headingRef={inspectorHeadingRef} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} onOpenReport={openReport} availableReports={availableReports} report={report} materials={materials} onOpenMaterial={openMaterial}/>}
       {selectedShot && (s.resources?.items || []).some((item:Data)=>item.associations?.shot_id === selectedShot.id && !['camera_plan_link','staging_link'].includes(item.kind)) && <details className="vd-related-resources" key={`shot:${selectedShot.id}`}><summary>查看当前镜头资源</summary><Resources items={(s.resources?.items || []).filter((item:Data)=>item.associations?.shot_id === selectedShot.id && !['camera_plan_link','staging_link'].includes(item.kind))} project={projectId} title="当前镜头资源"/></details>}
       {selectedAsset && (s.resources?.items || []).some((item:Data)=>item.associations?.[selectedAsset.kind === 'character' ? 'character_id' : selectedAsset.kind === 'scene' ? 'scene_id' : 'asset_id'] === selectedAsset.id) && <details className="vd-related-resources" key={`${selectedAsset.kind}:${selectedAsset.id}`}><summary>查看当前对象资源</summary><Resources items={(s.resources?.items || []).filter((item:Data)=>item.associations?.[selectedAsset.kind === 'character' ? 'character_id' : selectedAsset.kind === 'scene' ? 'scene_id' : 'asset_id'] === selectedAsset.id)} project={projectId} title="当前对象资源"/></details>}
     </div>

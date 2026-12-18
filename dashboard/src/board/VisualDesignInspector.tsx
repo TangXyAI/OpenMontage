@@ -2,6 +2,7 @@ import { Film } from 'lucide-react';
 import type { RefObject } from 'react';
 import type { VisualDesignReportKind } from './VisualDesignReportDrawer';
 import { ShotDemandFindings } from './ShotDemandReview';
+import { ShotAssetCards, type ShotAsset } from './ShotAssetCards';
 
 export type SelectedAsset = { kind: 'view' | 'character' | 'scene' | 'anchor'; id: string } | null;
 
@@ -89,13 +90,14 @@ export interface VisualDesignScene {
 
 interface ShotInspectorProps {
   shot: VisualDesignShot | null;
-  characters: VisualDesignCharacter[];
-  scenes: VisualDesignScene[];
   selectedAsset: SelectedAsset;
   onSelectAsset: (asset: SelectedAsset) => void;
   onOpenReport: (kind: VisualDesignReportKind, trigger: HTMLElement) => void;
   availableReports: ReadonlySet<VisualDesignReportKind>;
   report: VisualDesignReportKind | null;
+  assets: ShotAsset[];
+  projectId: string;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
   materials: ShotMaterial[];
   onOpenMaterial: (item: ShotMaterial, trigger: HTMLElement) => void;
 }
@@ -165,31 +167,6 @@ function ViewBlock({ view, onSelectAsset }: { view: VisualDesignView; onSelectAs
   </section>;
 }
 
-function AssetsBlock({ shot, characters, scenes, onSelectAsset }: {
-  shot: VisualDesignShot;
-  characters: VisualDesignCharacter[];
-  scenes: VisualDesignScene[];
-  onSelectAsset: (asset: SelectedAsset) => void;
-}) {
-  const scene = shot.sceneId ? scenes.find(item => item.id === shot.sceneId) ?? null : null;
-  const anchor = scene?.anchor ?? null;
-  const cast = shot.characterIds.map(id => characters.find(item => item.id === id) ?? {
-    id, name: id, role: null, outfits: [], packStatus: 'unknown', usedByShotIds: [], missing: true,
-  });
-  const boundOutfits = shot.outfits.filter(outfit => outfit.outfitId);
-  return <section className="vd-block">
-    <h3>本镜资产</h3>
-    <div className="vd-chips">
-      {anchor ? <button type="button" className="vd-chip" aria-label={`锚图 ${anchor.id}`} onClick={() => onSelectAsset({ kind: 'anchor', id: anchor.id })}><span className="vd-chip-kind">锚图</span>{anchor.id}</button> : null}
-      {scene ? <button type="button" className="vd-chip" aria-label={`场景 ${scene.name}`} onClick={() => onSelectAsset({ kind: 'scene', id: scene.id })}><span className="vd-chip-kind">场景</span>{scene.name}</button> : null}
-      {cast.map(character => <button type="button" key={character.id} className="vd-chip" aria-label={`人物 ${character.name}`} onClick={() => onSelectAsset({ kind: 'character', id: character.id })}><span className="vd-chip-kind">人物</span>{character.name}</button>)}
-      {boundOutfits.map(outfit => <button type="button" key={`${outfit.characterId}-${outfit.outfitId}`} className="vd-chip" aria-label={`服装 ${outfit.outfitId}`} onClick={() => outfit.characterId && onSelectAsset({ kind: 'character', id: outfit.characterId })}><span className="vd-chip-kind">服装</span>{outfit.outfitId}</button>)}
-      {!boundOutfits.length && shot.outfitContext ? <span className="vd-chip is-static"><span className="vd-chip-kind">服装意图</span>{shot.outfitContext}</span> : null}
-      {!anchor && !scene && !cast.length && !boundOutfits.length && !shot.outfitContext ? <p className="vd-block-empty">未填写</p> : null}
-    </div>
-  </section>;
-}
-
 function ScriptBlock({ shot }: { shot: VisualDesignShot }) {
   const fields: Array<[string, string | null]> = [
     ['画面', shot.frame],
@@ -234,11 +211,11 @@ export function ShotInspectorHeader({shot, headingRef}: {shot: VisualDesignShot;
   </header>;
 }
 
-export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelectAsset, onOpenReport, availableReports, report, materials, onOpenMaterial }: ShotInspectorProps) {
+export function ShotInspector({ shot, assets, projectId, headingRef, selectedAsset, onSelectAsset, onOpenReport, availableReports, report, materials, onOpenMaterial }: ShotInspectorProps) {
   return <aside className="vd-inspector" aria-label="镜头检视" data-report={report ?? undefined} data-asset={selectedAsset ? `${selectedAsset.kind}:${selectedAsset.id}` : undefined}>
     {shot ? <>
+      <ShotAssetCards assets={assets} projectId={projectId} shotId={shot.id} onSelectAsset={onSelectAsset} headingRef={headingRef}/>
       {shot.view ? <ViewBlock view={shot.view} onSelectAsset={onSelectAsset}/> : null}
-      <AssetsBlock shot={shot} characters={characters} scenes={scenes} onSelectAsset={onSelectAsset}/>
       <ScriptBlock shot={shot}/>
       {materials.length > 0 && <section className="vd-block vd-shot-materials" aria-label="本镜资料"><h3>本镜资料</h3>{materials.map(item => <div className="vd-shot-material" key={item.id}><div><b>{item.title}</b><span>{item.status}</span>{item.recordStatus && <span>记录状态（未核验）：{item.recordStatus}</span>}{item.scope && <p>{item.scope}</p>}</div><button type="button" className="vd-report-button" onClick={event => onOpenMaterial(item, event.currentTarget)}>打开{item.title}</button>{item.kind === 'shot_review' && <section aria-label="逐镜素材检查"><ShotDemandFindings findings={item.findings}/></section>}</div>)}</section>}
       <GapsBlock gaps={shot.gaps}/>

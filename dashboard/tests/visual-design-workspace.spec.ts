@@ -430,7 +430,7 @@ test('selecting a shot shows its view, assets, and gaps', async ({ page }) => {
   await open(page);
   await page.locator('.vd-shot-card').nth(1).click();
   const inspector = page.locator('.vd-inspector');
-  await expect(inspector.getByText('S01-V2')).toBeVisible();
+  await expect(inspector.getByRole('button',{name:'机位 S01-V2'})).toBeVisible();
   await expect(inspector.getByText('reverse_180')).toBeVisible();
   await expect(inspector.getByText('沈知微')).toBeVisible();
   await page.locator('.vd-shot-card').nth(0).click();
@@ -804,4 +804,45 @@ test('visual design exposes a partial staging draft and resolves each physical l
   await dialog.getByRole('button',{name:'关闭完整报告'}).click();
   await page.locator('.vd-shot-card').nth(1).click();
   await expect(page.getByRole('button',{name:'打开完整场面调度'})).toBeDisabled();
+});
+
+test('镜头资产缩略图打开原图并恢复焦点', async ({page}) => {
+  const state:any=visualDesignState();
+  state.resources={items:[{id:'scene-image',path:'a.png',sha256:'a'.repeat(64),media_type:'image',availability:'available',status:'未知（未验证审批）',associations:{}}],issues:[]};
+  await open(page,state); await page.locator('.vd-shot-card').nth(2).click();
+  const inspector=page.getByLabel('镜头检视');
+  const image=inspector.getByRole('button',{name:'放大S01-V1图片'}).first();
+  await expect(image).toBeVisible(); await expect(inspector.getByText('已记录批准（未核验）').first()).toBeVisible();
+  await image.click(); const dialog=page.getByRole('dialog',{name:'S01-V1 · 原图'});
+  await expect(dialog.getByRole('img',{name:'S01-V1原图'})).toHaveAttribute('src',`/media/fixture/a.png?sha256=${'a'.repeat(64)}`);
+  await page.keyboard.press('Escape'); await expect(dialog).toBeHidden(); await expect(image).toBeFocused();
+});
+
+test('镜头详情紧贴标题且长文本不越界', async ({page}) => {
+  await page.setViewportSize({width:375,height:800}); const state:any=visualDesignState();
+  const cut=state.stages[0].artifacts.short_drama_storyboard.episodes[0].segments[0].cuts[0]; cut.frame='超长内容'.repeat(300); cut.h3Prompt='LongPath'.repeat(400);
+  await open(page,state); await page.locator('.vd-shot-card').first().click();
+  const head=page.locator('.vd-sticky-shot-head'); const panel=page.getByLabel('镜头检视');
+  const a=await head.boundingBox(), b=await panel.boundingBox(); expect(Math.abs(b!.y-a!.y-a!.height)).toBeLessThanOrEqual(1);
+  await panel.getByText('H3 提示词').click(); await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(1);
+});
+
+test('镜头原图加载失败时显示提示并可关闭', async ({page}) => {
+  const state:any=visualDesignState(); state.resources={items:[{id:'scene-image',path:'a.png',sha256:'a'.repeat(64),media_type:'image',availability:'available',status:'未知（未验证审批）',associations:{}}],issues:[]};
+  await open(page,state);
+  await page.route('**/media/fixture/a.png?*', route=>route.fulfill({status:404}));
+  await page.locator('.vd-shot-card').nth(2).click();
+  const trigger=page.getByLabel('镜头检视').getByRole('button',{name:'放大S01-V1图片'}).first(); await trigger.click();
+  const dialog=page.getByRole('dialog',{name:'S01-V1 · 原图'}); await expect(dialog.getByRole('alert')).toContainText('原图不可用');
+  await dialog.getByRole('button',{name:'关闭原图'}).click(); await expect(page.locator('.vd-sticky-shot-head h2')).toBeFocused();
+});
+
+test('打开原图后素材失效时关闭旧预览', async ({page}) => {
+  const state:any=visualDesignState(); state.resources={items:[{id:'scene-image',path:'a.png',sha256:'a'.repeat(64),media_type:'image',availability:'available',status:'未知（未验证审批）',associations:{}}],issues:[]};
+  await page.route('**/api/project/fixture/state',route=>route.fulfill({json:state}));
+  await page.route(/\/(?:media|thumb)\/fixture\//,route=>route.fulfill({contentType:'image/png',body:fixturePng}));
+  await page.goto('/p/fixture'); await page.locator('.vd-shot-card').nth(2).click();
+  await page.getByRole('button',{name:'放大S01-V1图片'}).first().click(); const dialog=page.getByRole('dialog',{name:'S01-V1 · 原图'}); await expect(dialog).toBeVisible();
+  state.resources.items[0].availability='unavailable';
+  await expect(dialog).toBeHidden({timeout:12000});
 });
