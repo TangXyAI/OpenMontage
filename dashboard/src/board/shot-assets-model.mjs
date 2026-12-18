@@ -56,7 +56,7 @@ export function buildShotAssets({shot,characters=[],scenes=[],referenceAssets={}
     const characterDirectory=str(item.path)?.startsWith('assets/images/characters/');
     const permitted=!characterDirectory ? !characterId : Boolean(characterId && list(shot.characterIds).includes(characterId) && characterPath(item.path,characterId));
     const available=item.media_type==='image' && item.availability==='available' && str(item.path) && str(item.sha256) && permitted;
-    const status=stale('prop',item.associations?.prop_id)?'已过期':item.association_origin?.type==='planned_output'?'计划关联（未核验）':item.availability==='unavailable'?'素材不可用':item.status||'待核验';
+    const status=!permitted?'人物关联待核验':stale('prop',item.associations?.prop_id)?'已过期':item.association_origin?.type==='planned_output'?'计划关联（未核验）':item.availability==='unavailable'?'素材不可用':item.status||'待核验';
     result.push({id:`material:${item.id}`,kind:item.kind==='prop'?'prop':'material',name:item.title||item.id,statusLabel:status,imagePath:available?item.path:null,imageSha256:available?item.sha256:null,imageState:available?null:item.availability==='unavailable'?'图片不可用':item.path?'图片待核验':'暂无图片',characterId,detailTarget:null});
   }
   return result;

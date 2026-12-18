@@ -7,7 +7,7 @@ import './shot-assets.css';
 
 export interface ShotAsset {id:string;kind:string;name:string;statusLabel:string;imagePath:string|null;imageSha256?:string|null;imageState?:string|null;characterId:string|null;detailTarget:SelectedAsset}
 const kinds:Record<string,string>={scene:'场景',anchor:'锚图',view:'机位',character:'人物',outfit:'服装',intent:'服装意图',prop:'道具',material:'素材'};
-function tone(label:string){if(['未绑定','未登记','素材不可用','已过期','已拒绝','批准记录不一致'].includes(label))return 'issue';if(['待核验','待批准','已生成，待核验','计划中','已记录批准（未核验）','计划关联（未核验）','版本待确认','服装意图（未绑定）'].includes(label))return 'pending';if(label==='已批准')return 'approved';return 'unknown';}
+function tone(label:string){if(['未绑定','未登记','素材不可用','已过期','已拒绝','批准记录不一致'].includes(label))return 'issue';if(['待核验','待批准','已生成，待核验','计划中','已记录批准（未核验）','计划关联（未核验）','人物关联待核验','版本待确认','服装意图（未绑定）'].includes(label))return 'pending';if(label==='已批准')return 'approved';return 'unknown';}
 function imageURL(project:string, asset:ShotAsset, thumb:boolean){
   const url=mediaURL(project,asset.imagePath!,thumb);
   const params=new URLSearchParams(); if(asset.characterId)params.set('character_id',asset.characterId); if(asset.imageSha256)params.set('sha256',asset.imageSha256); return `${url}?${params.toString()}`;
