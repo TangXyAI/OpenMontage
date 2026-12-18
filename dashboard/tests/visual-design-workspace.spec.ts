@@ -163,7 +163,7 @@ test('场次条显示当前集的结构化名称，固定栏避免重复时长',
   await expect(page.locator('.vd-film-scene').first()).toHaveText('第 1 场');
 });
 
-test('吸附轨道在滚动长详情时保留横向位置', async ({ page }) => {
+test('胶片轨道和镜头信息随页面滚动', async ({ page }) => {
   await page.setViewportSize({width:800,height:600});
   const state = visualDesignState();
   const cuts = state.stages[0].artifacts.short_drama_storyboard.episodes[0].segments[0].cuts;
@@ -176,19 +176,17 @@ test('吸附轨道在滚动长详情时保留横向位置', async ({ page }) => 
   await scroll.evaluate(el => { el.scrollLeft = 400; });
   const left = await scroll.evaluate(el => el.scrollLeft);
   expect(left).toBeGreaterThan(0);
-  await page.evaluate(() => window.scrollBy(0, 650));
   const before = await page.locator('.vd-timeline-sticky').boundingBox();
-  expect(before!.y).toBeGreaterThanOrEqual(-1);
-  expect(before!.y).toBeLessThan(20);
-  const heading = await page.locator('.vd-inspector-head').boundingBox();
-  const film = await page.getByLabel('分镜胶片轨道').boundingBox();
-  expect(heading!.y).toBeGreaterThanOrEqual(film!.y + film!.height);
-  expect(heading!.y + heading!.height).toBeLessThanOrEqual(600);
-  const y = await page.evaluate(() => window.scrollY);
-  await page.locator('.vd-shot-card').nth(3).click();
+  const headingBefore = await page.locator('.vd-inspector-head').boundingBox();
+  const oldY = await page.evaluate(() => window.scrollY);
+  await page.evaluate(() => window.scrollBy(0, 650));
+  const after = await page.locator('.vd-timeline-sticky').boundingBox();
+  const headingAfter = await page.locator('.vd-inspector-head').boundingBox();
+  const moved = (await page.evaluate(() => window.scrollY)) - oldY;
+  expect(moved).toBeGreaterThan(100);
+  expect(before!.y - after!.y).toBeCloseTo(moved, 0);
+  expect(headingBefore!.y - headingAfter!.y).toBeCloseTo(moved, 0);
   expect(await scroll.evaluate(el => el.scrollLeft)).toBe(left);
-  expect(Math.abs((await page.evaluate(() => window.scrollY)) - y)).toBeLessThan(3);
-  await expect(page.locator('.vd-inspector-head h2')).toHaveText('镜头 04');
 });
 
 test('当前视觉设计流程不把旧人物检查点显示为额外阶段', async ({ page }) => {

@@ -31,7 +31,7 @@
 
 /* Filmstrip review */
 .vd-layout{display:block!important;min-width:0;overflow-anchor:none}
-.vd-timeline-sticky{position:sticky;top:0;z-index:8;min-width:0;padding:8px 0 12px;background:var(--bg)}
+.vd-timeline-sticky{min-width:0;padding:8px 0 12px;background:var(--bg)}
 .vd-filmstrip{padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;min-width:0}
 .vd-filmstrip-header{display:flex;align-items:center;gap:12px;margin-bottom:10px;font-size:12px}
 .vd-filmstrip-header span{color:var(--muted);font-size:11px}
