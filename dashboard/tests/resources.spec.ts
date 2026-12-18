@@ -7,6 +7,7 @@ test('new registered resources appear without changing components', async ({page
     stages:[{name:'assets',status:'in_progress',artifacts:{},produces:[]}],artifacts:{},storyboard:null,media:{renders:[],snapshots:[]},events:[],
     resources:{version:1,items:[],issues:[]}};
   await page.route('**/api/project/resources/state',route=>route.fulfill({json:state}));
+  await page.route('**/api/project/resources/resource-library',route=>route.fulfill({json:{characters:[],scenes:[],props:[],wardrobe:[],other:state.resources.items,diagnostics:[]}}));
   await page.route('**/media/resources/**',route=>route.fulfill({status:404}));
   await page.goto('/p/resources?static=1');
   state.resources.items.push({id:'new-1',title:'新增留声机声音',stage:'assets',kind:'asset',media_type:'audio',path:'audio/new.wav',availability:'available',status:'待审阅',associations:{}});
@@ -18,7 +19,9 @@ test('new registered resources appear without changing components', async ({page
   state.resources.items.push({id:'conflict',title:'关联冲突素材',stage:'assets',kind:'asset',media_type:'document',availability:'metadata',associations:{},association_note:'镜头关联记录有冲突，未自动关联。',association_origin:{type:'conflict',sources:['plan-a','plan-b']}});
   state.resources.items.push({id:'image-plan',title:'首帧图片计划',stage:'assets',kind:'review',media_type:'document',availability:'metadata',associations:{},field_labels:{novel_field:'现场备注'},field_order:['novel_field'],details:{status:'计划草稿',first_sample:{count:1,provider:'内置',model:'未披露',aspect_ratio:'16:9',inputs:[{role:'车内环境',path:'images/room.png'},{role:'人物身份',path:'images/person.png'}]},novel_field:{threshold:0,verified:false,note:'未来新增字段'},new_list:['新值一','新值二',...Array.from({length:8},(_,i)=>`其他值${i}`)],new_long_text:'长文本'.repeat(200)}});
   await page.reload();
-  const area=page.getByRole('region',{name:'项目资源'});
+  await page.getByRole('link',{name:'项目资源'}).click();
+  await page.getByRole('button',{name:/其他/}).click();
+  const area=page.getByRole('region',{name:'其他资料'});
   await expect(area.getByText('新增留声机声音')).toBeVisible();
   await expect(area.getByRole('article').filter({hasText:'新增留声机声音'}).getByText('待审阅')).toBeVisible();
   await expect(area.getByText('资源不可用：文件摘要不匹配')).toBeVisible();
@@ -60,8 +63,10 @@ test('新资源和未知结构无需刷新或修改组件即可出现', async ({
     stages:[{name:'assets',status:'in_progress',artifacts:{},produces:[]}],artifacts:{},storyboard:null,media:{renders:[],snapshots:[]},events:[],
     resources:{version:1,items:[{id:'existing',title:'已有记录',stage:'assets',kind:'review',media_type:'document',availability:'metadata',associations:{},details:{}}],issues:[]}};
   await page.route('**/api/project/resources/state',route=>route.fulfill({json:state}));
+  await page.route('**/api/project/resources/resource-library',route=>route.fulfill({json:{characters:[],scenes:[],props:[],wardrobe:[],other:state.resources.items,diagnostics:[]}}));
   let navigations=0;page.on('framenavigated',frame=>{if(frame===page.mainFrame())navigations++;});
-  await page.goto('/p/resources');
+  await page.goto('/p/resources/resources');
+  await page.getByRole('button',{name:/其他/}).click();
   await expect(page.getByRole('heading',{name:'已有记录'})).toBeVisible();
   const initialNavigations=navigations;
   state.resources.items.push({id:'new-unseen',title:'未预设的新资源',stage:'assets',kind:'review',media_type:'document',availability:'metadata',associations:{},field_labels:{unseen_section:'新资料'},details:{unseen_section:{alpha:'新内容',number:0,complete:false},unseen_array:['第一项','第二项']}});

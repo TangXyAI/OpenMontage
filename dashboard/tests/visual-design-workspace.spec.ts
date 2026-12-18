@@ -301,7 +301,8 @@ test('资源只出现在明确关联的镜头，同时保留未关联资源', as
     {id:'none',title:'未关联资源',stage:'visual_design',kind:'asset',media_type:'document',availability:'metadata',associations:{}}
   ]};
   await open(page,state);
-  await expect(page.getByRole('region',{name:'项目资源'}).getByText('未关联资源')).toBeVisible();
+  await expect(page.getByRole('region',{name:'项目资源'})).toHaveCount(0);
+  await page.route('**/api/project/*/resource-library',route=>route.fulfill({json:{characters:[],scenes:[],props:[],wardrobe:[],other:state.resources.items,diagnostics:[]}}));
   await page.locator('.vd-shot-card').first().click();
   const related=page.getByRole('region',{name:'当前镜头资源'});
   await expect(related).toBeHidden();
@@ -311,6 +312,9 @@ test('资源只出现在明确关联的镜头，同时保留未关联资源', as
   await expect(related.getByRole('region',{name:'镜头关联依据'}).getByText('plan-1',{exact:true})).toBeVisible();
   await expect(related.getByText('镜头二新资源')).toHaveCount(0);
   await expect(related.getByText('未关联资源')).toHaveCount(0);
+  await page.getByRole('link',{name:'项目资源'}).click();
+  await page.getByRole('button',{name:/其他/}).click();
+  await expect(page.getByRole('region',{name:'其他资料'}).getByText('未关联资源')).toBeVisible();
 });
 
 test('多个项目报告按各自的数据关联显示资料', async ({ page }) => {
@@ -387,7 +391,7 @@ test('回放与空资料不生成错误关联', async ({page}) => {
   state.resources={items:[{id:'cam',kind:'camera_plan',stage:'visual_design',title:'无镜头关联',details:{scenarios:[{id:'x'}]},associations:{report_id:'x'}}]};
   await open(page,state); await page.locator('.vd-shot-card').first().click();
   await expect(page.getByLabel('镜头检视')).not.toContainText('无镜头关联');
-  await expect(page.getByRole('region',{name:'项目资源'})).toContainText('无镜头关联');
+  await expect(page.getByRole('region',{name:'项目资源'})).toHaveCount(0);
   await page.getByRole('button',{name:'制作记录'}).click();
   const notes=page.getByRole('dialog',{name:'制作记录'});
   await expect(notes).toContainText('资料关联诊断');

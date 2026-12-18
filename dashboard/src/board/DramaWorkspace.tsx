@@ -10,7 +10,6 @@ import { ExpandableValue, ShortDramaReport } from './ShortDramaReports';
 import { VisualDesignWorkspace } from './VisualDesignWorkspace';
 import { Scene } from './Scene';
 import { ProposalWorkspace } from './ProposalWorkspace';
-import { Resources } from './Resources';
 import './drama-workspace.css';
 
 type Data = Record<string,any>;
@@ -92,7 +91,7 @@ export function DramaWorkspace({s,stage,awaiting,entries,projectId,backUrl,error
   return <Dialog.Root><div className="drama-workspace">
     <a className="studio-skip" href="#studio-main">跳至主要内容</a>
     <div className="studio-body">
-      <header className="studio-topbar"><div className="studio-project-identity"><Link className="studio-back" to={backUrl} aria-label="返回项目库"><ArrowLeft size={17}/></Link><div className="studio-project-name"><strong>{s.title}</strong><span>OPENMONTAGE / {s.series||'独立项目'} · 短剧</span></div><div className="studio-header-progress"><span>制作进度</span><b>{complete} / {s.stages.length}</b><div className="studio-progress"><i style={{width:`${s.stages.length?complete/s.stages.length*100:0}%`}}/></div></div></div><div className="studio-top-actions"><span className={`studio-live ${awaiting?'is-waiting':''}`}><i/>{awaiting?'等待审阅':s.live?'制作中':'项目静置'}</span><Dialog.Trigger asChild><Button variant="outline" className="studio-notes-trigger"><PanelRightOpen size={15}/> 制作记录</Button></Dialog.Trigger><ThemeToggle/></div></header>
+      <header className="studio-topbar"><div className="studio-project-identity"><Link className="studio-back" to={backUrl} aria-label="返回项目库"><ArrowLeft size={17}/></Link><div className="studio-project-name"><strong>{s.title}</strong><span>OPENMONTAGE / {s.series||'独立项目'} · 短剧</span></div><div className="studio-header-progress"><span>制作进度</span><b>{complete} / {s.stages.length}</b><div className="studio-progress"><i style={{width:`${s.stages.length?complete/s.stages.length*100:0}%`}}/></div></div></div><div className="studio-top-actions"><Link className="button button-outline" to={`/p/${encodeURIComponent(projectId)}/resources?${new URLSearchParams({...Object.fromEntries(new URLSearchParams(location.search)),stage:stage?.name||'',...(replay?{at:new Date(replay.t).toISOString()}:{})}).toString()}`}>项目资源</Link><span className={`studio-live ${awaiting?'is-waiting':''}`}><i/>{awaiting?'等待审阅':s.live?'制作中':'项目静置'}</span><Dialog.Trigger asChild><Button variant="outline" className="studio-notes-trigger"><PanelRightOpen size={15}/> 制作记录</Button></Dialog.Trigger><ThemeToggle/></div></header>
       <StudioNavigation s={s} stage={stage} setSelected={setSelected}/>
       <div className="studio-content">
         <main className="studio-content-main" id="studio-main">
@@ -105,7 +104,6 @@ export function DramaWorkspace({s,stage,awaiting,entries,projectId,backUrl,error
             quality={stage?.review_artifacts?.quality_checks} approved={stage?.human_approved===true} sourceFiles={stage?.source_files}/>;return name==='short_drama_shot_outline'&&entries.some(([item])=>item==='short_drama_script')?<details key={name} className="script-support"><summary>查看完整叙事切分</summary>{report}</details>:<Fragment key={name==='quality_checks'?`${stage?.name}:${name}`:name}>{report}</Fragment>;})}</>:<div className="studio-empty"><span><Film size={20}/></span><h3>{stage?.status==='pending'?'这一阶段还未开始':'暂无阶段内容'}</h3><p>阶段产物准备好后，会在这里显示。</p></div>}</div>
           {!['art','drama_script','storyboard','drama_edit','drama_compose'].includes(stage?.name)&&stage?.review_artifacts?.quality_checks&&<section className="studio-review-details"><ExpandableValue title="查看质量检查" name="质量检查" value={stage.review_artifacts.quality_checks} project={projectId}/></section>}
           <StageMedia s={s} stage={stage} projectId={projectId} previews={previews} setPreviews={setPreviews} renderIndex={renderIndex} setRenderIndex={setRenderIndex}/>
-          <Resources items={(s.resources?.items||[]).filter((item:Data)=>!item.stage||item.stage===stage?.name||!s.stages.some((entry:Data)=>entry.name===item.stage))} issues={s.resources?.issues||[]} project={projectId}/>
           <StageReview review={stage?.review}/>
           <div className="studio-page-end"><span>OPENMONTAGE / 制作记录</span><span>{String(stageIndex+1).padStart(2,'0')} — {String(s.stages.length).padStart(2,'0')}</span></div>
         </main>
