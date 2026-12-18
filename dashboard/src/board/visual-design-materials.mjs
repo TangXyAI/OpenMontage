@@ -10,7 +10,7 @@ export function resolveShotMaterials({shot, resources, stagingDraft, stageName})
     if (item.kind === 'shot_review') {
       const matches = list(item.reportShots).filter(row => row.shot_id === shot.id);
       if (!matches.length) continue;
-      if (invalid(item) || matches.length !== 1) { diagnostics.push(item.id); continue; }
+      if (invalid(item) || matches.length !== 1 || (item.associations?.shot_id != null && item.associations.shot_id !== shot.id) || (item.associations?.episode_id != null && item.associations.episode_id !== shot.episode)) { diagnostics.push(item.id); continue; }
       add(`review:${item.id}`, {id:item.id, kind:'shot_review', title:item.title || '逐镜素材检查', status:item.status || '未知（未验证审批）', recordStatus:typeof item.recordStatus === 'string' ? item.recordStatus : '', scope:item.association_note || '', reportId:item.id, scenarioId:null, episode:shot.episode, sceneIndex:shot.sceneIndex, findings:list(matches[0].findings)});
       continue;
     }
@@ -29,4 +29,20 @@ export function resolveShotMaterials({shot, resources, stagingDraft, stageName})
     }
   }
   return {entries, diagnostics};
+}
+
+export function collectMaterialDiagnostics({shots, resources, stagingDraft, stageName}) {
+  const items = list(resources).filter(item => item.stage === stageName);
+  const allShots = list(shots);
+  const matches = allShots.map(shot => resolveShotMaterials({shot,resources:items,stagingDraft,stageName}));
+  const entries = matches.flatMap(result => result.entries);
+  const bad = new Set(matches.flatMap(result => result.diagnostics));
+  const shotIds = new Set(allShots.map(shot => shot.id));
+  for (const item of items) {
+    if (['camera_plan_link','staging_link'].includes(item.kind) && (invalid(item) || !shotIds.has(item.associations?.shot_id))) bad.add(item.id);
+    if (item.kind === 'camera_plan' && !entries.some(entry => entry.kind === 'camera' && entry.reportId === item.id)) bad.add(item.id);
+    if (item.kind === 'shot_review' && !entries.some(entry => entry.kind === 'shot_review' && entry.reportId === item.id)) bad.add(item.id);
+  }
+  if (list(stagingDraft?.scenes).length && !entries.some(entry => entry.kind === 'staging')) bad.add('staging_draft');
+  return [...bad].map(id => ({id,title:items.find(item => item.id === id)?.title || (id === 'staging_draft' ? '站位草稿' : id),reason:'缺少有效镜头关联，或关联冲突、来源不可用'}));
 }

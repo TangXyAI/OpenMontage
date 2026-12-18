@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { VisualDesignFilmstrip } from './VisualDesignFilmstrip';
 import { buildVisualDesignModel } from './visual-design-model.mjs';
-import { resolveShotMaterials } from './visual-design-materials.mjs';
+import { collectMaterialDiagnostics, resolveShotMaterials } from './visual-design-materials.mjs';
 import { AssetInspector } from './VisualDesignAssetInspector';
 import { VisualDesignReportDrawer, reportKinds, type VisualDesignReportKind } from './VisualDesignReportDrawer';
 import { ShortDramaReport } from './ShortDramaReports';
@@ -61,6 +61,7 @@ interface VisualDesignWorkspaceProps {
   s: Data;
   stage: Data;
   projectId: string;
+  onMaterialDiagnostics?: (items: Array<{id:string;title:string;reason:string}>) => void;
 }
 
 type GapFilter = 'unbound' | 'unapproved_view' | 'unapproved_character' | 'orphan_view';
@@ -172,7 +173,7 @@ function CanvasEmpty({ filter, orphans }: { filter: GapFilter | null; orphans: V
   return <div className="vd-canvas-empty">{filter ? '没有符合筛选的镜头。' : '暂无可展示的镜头。'}</div>;
 }
 
-export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorkspaceProps) {
+export function VisualDesignWorkspace({ s, stage, projectId, onMaterialDiagnostics }: VisualDesignWorkspaceProps) {
   const [selectedShotId, setSelectedShotId] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<SelectedAsset>(null);
   const [gapFilter, setGapFilter] = useState<GapFilter | null>(null);
@@ -244,7 +245,10 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
     }
   }
   const selectedShot = filteredShots.find(shot => shot.id === selectedShotId) ?? null;
-  const materialRecords = (s.resources?.items || []).map((item:Data) => ({id:item.id, kind:item.kind, stage:item.stage, title:item.title, status:item.status, availability:item.availability, associations:item.associations, association_origin:item.association_origin, association_note:item.association_note, review_ref:item.review_ref, recordStatus:item.details?.status, reportShots:item.details?.shots, reportScenarios:item.details?.scenarios}));
+  const resourceItems = s.resources?.items;
+  const materialRecords = useMemo(() => (Array.isArray(resourceItems) ? resourceItems : []).filter((item:Data) => item && typeof item === 'object').map((item:Data) => ({id:item.id, kind:item.kind, stage:item.stage, title:item.title, status:item.status, availability:item.availability, associations:item.associations, association_origin:item.association_origin, association_note:item.association_note, review_ref:item.review_ref, recordStatus:item.details?.status, reportShots:item.details?.shots, reportScenarios:item.details?.scenarios})), [resourceItems]);
+  const materialDiagnostics = useMemo(() => collectMaterialDiagnostics({shots:model.shots, resources:materialRecords, stagingDraft, stageName:stage?.name}), [model.shots,materialRecords,stagingDraft,stage?.name]);
+  useEffect(() => { onMaterialDiagnostics?.(materialDiagnostics); }, [onMaterialDiagnostics, materialDiagnostics]);
   const materials = resolveShotMaterials({shot:selectedShot, resources:materialRecords, stagingDraft, stageName:stage?.name}).entries as ShotMaterial[];
   const coverage = model.coverage;
   const strategyDiagnostic = model.diagnostics.find(item => item.code === 'unknown_character_reference_strategy')?.message ?? null;

@@ -35,3 +35,10 @@ test('报告来源或集号冲突不关联镜头', () => {
   assert.equal(result.entries.length,0);
   assert.equal(result.diagnostics.length,2);
 });
+
+test('逐镜报告自身关联与内容冲突时不展示', () => {
+  const report={id:'review',kind:'shot_review',stage:'visual_design',associations:{shot_id:'另一镜',episode_id:2},reportShots:[{shot_id:shot.id,findings:[]}]};
+  const result=resolveShotMaterials({shot,resources:[report],stagingDraft,stageName:'visual_design'});
+  assert.deepEqual(result.entries,[]);
+  assert.deepEqual(result.diagnostics,['review']);
+});

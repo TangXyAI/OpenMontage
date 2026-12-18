@@ -390,6 +390,11 @@ test('回放与空资料不生成错误关联', async ({page}) => {
   await open(page,state); await page.locator('.vd-shot-card').first().click();
   await expect(page.getByLabel('镜头检视')).not.toContainText('无镜头关联');
   await expect(page.getByRole('region',{name:'项目资源'})).toContainText('无镜头关联');
+  await page.getByRole('button',{name:'制作记录'}).click();
+  const notes=page.getByRole('dialog',{name:'制作记录'});
+  await expect(notes).toContainText('资料关联诊断');
+  await expect(notes).toContainText('无镜头关联');
+  await expect(notes).toContainText('缺少有效镜头关联');
 });
 
 test('多个机位图根据各自数据打开并重置视图', async ({ page }) => {
