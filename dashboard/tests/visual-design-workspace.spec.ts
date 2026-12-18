@@ -227,8 +227,10 @@ test('茶座机位草稿可切换剧情时刻与机位', async ({ page }) => {
     ]
   }};
   state.resources={items:[{id:'camera',kind:'camera_plan',stage:'visual_design',title:'机位示意',details:state.stages[0].review_artifacts.camera_plan_draft,associations:{report_id:'camera'}},{id:'plan',kind:'review',stage:'visual_design',title:'茶座样图方案',details:state.stages[0].review_artifacts.hall_tea_view_plan,associations:{report_id:'camera'}}]};
+  state.resources.items.push({id:'camera-link',kind:'camera_plan_link',stage:'visual_design',associations:{shot_id:'E01-01-C01',report_id:'camera',scenario_id:'tea'}});
   await open(page, state);
-  await page.getByRole('button',{name:'打开机位图'}).click();
+  await page.locator('.vd-shot-card').first().click();
+  await page.getByRole('button',{name:'打开机位示意'}).click();
   const dialog=page.getByRole('dialog',{name:'机位示意'});
   await expect(dialog.getByRole('heading',{name:'茶座样图方案'})).toBeVisible();
   await expect(dialog.getByText(/西北机位/)).toBeVisible();
@@ -259,7 +261,8 @@ test('逐镜检查可从总览进入对应镜头并查看检查结果', async ({
   state.resources.items.push({id:'shot-review',title:'镜头 01—06 素材与视角检查',kind:'shot_review',stage:'visual_design',details:state.stages[0].review_artifacts.episode_01_arrival_shot_review,associations:{report_id:'episode_01_arrival_shot_review'}});
   state.resources.items.push({id:'diagram',title:'公文包与中央锁扣的设计示意',kind:'asset',stage:'visual_design',media_type:'image',path:'assets/diagram.svg',availability:'available',associations:{report_id:'episode_01_arrival_shot_review'}});
   await open(page,state);
-  await page.getByRole('button',{name:'打开逐镜检查'}).click();
+  await page.locator('.vd-shot-card').first().click();
+  await page.getByRole('button',{name:'打开镜头 01—06 素材与视角检查'}).click();
   const dialog=page.getByRole('dialog',{name:'镜头 01—06 素材与视角检查'});
   await expect(dialog.getByRole('heading',{name:'苏槿念赴宴造型',exact:true})).toBeVisible();
   await expect(dialog.getByRole('heading',{name:'镜头 01 · 车内服装与道具方案',exact:true})).toBeVisible();
@@ -319,7 +322,8 @@ test('多个项目报告按各自的数据关联显示资料', async ({ page }) 
     {id:'a',kind:'review',stage:'visual_design',title:'甲资料',details:{new_field:'甲内容'},associations:{report_id:'new-report-a'}},
     {id:'b',kind:'review',stage:'visual_design',title:'乙资料',details:{new_field:'乙内容'},associations:{report_id:'new-report-b'}}]};
   await open(page,state);
-  await page.getByRole('region',{name:'新的检查乙'}).getByRole('button',{name:'打开逐镜检查'}).click();
+  await page.locator('.vd-shot-card').first().click();
+  await page.getByRole('button',{name:'打开新的检查乙'}).click();
   const dialog=page.getByRole('dialog',{name:'新的检查乙'});
   await expect(dialog.getByRole('heading',{name:'乙资料'})).toBeVisible();
   await expect(dialog.getByText('乙内容',{exact:true})).toBeVisible();
@@ -363,21 +367,49 @@ test('本镜资料情境定位到正确机位和站位', async ({page}) => {
   await expect(dialog.getByLabel('选择场次')).toHaveValue('1');
 });
 
+test('精简概览保留草稿时长与全部筛选', async ({page}) => {
+  const state:any=visualDesignState();
+  delete state.stages[0].artifacts.short_drama_storyboard;
+  state.stages[0].review_artifacts={storyboard_draft:{draft_label:'第 1 集分镜工作稿',timing_summary:'保留完整对白，较目标多 84 秒',episode_timing_review:{episode:1,status:'初估待审阅',estimated_story_seconds:264,original_target_seconds:180,method:'逐镜初估',scenes:[{scene:1,title:'抵达',seconds:25,basis:'初稿'}]},view_requirements:[{name:'茶座',status:'待设计'}],episodes:[{ep:1,segments:[{id:'E01-01',sceneIndex:1,cuts:[{seconds:4,frame:'画面'}]}]}]}};
+  state.resources={items:[{id:'cam',kind:'camera_plan',stage:'visual_design',title:'旧机位卡',details:{scenarios:[{id:'a'}]},associations:{report_id:'a'}}]};
+  await open(page,state);
+  await expect(page.getByLabel('分镜草稿说明')).toContainText('分镜工作稿');
+  await expect(page.getByLabel('分镜草稿说明')).toContainText('4:24');
+  await expect(page.getByLabel('分镜草稿说明')).toContainText('1:24');
+  await expect(page.getByLabel('局部站位草稿')).toHaveCount(0);
+  await expect(page.getByRole('region',{name:'旧机位卡'})).toHaveCount(0);
+  await page.getByText('查看整体时长估算').click(); await expect(page.getByText('逐镜初估')).toBeVisible();
+  await page.getByText('查看需补充的视角（1 项）').click(); await expect(page.getByText('茶座', {exact:false}).first()).toBeVisible();
+  await expect(page.getByRole('button',{name:'筛选：视图待批准'})).toBeHidden();
+  await page.getByText('其他筛选').click(); await expect(page.getByRole('button',{name:'筛选：视图待批准'})).toBeVisible();
+});
+
+test('回放与空资料不生成错误关联', async ({page}) => {
+  const state:any=visualDesignState();
+  state.resources={items:[{id:'cam',kind:'camera_plan',stage:'visual_design',title:'无镜头关联',details:{scenarios:[{id:'x'}]},associations:{report_id:'x'}}]};
+  await open(page,state); await page.locator('.vd-shot-card').first().click();
+  await expect(page.getByLabel('镜头检视')).not.toContainText('无镜头关联');
+  await expect(page.getByRole('region',{name:'项目资源'})).toContainText('无镜头关联');
+});
+
 test('多个机位图根据各自数据打开并重置视图', async ({ page }) => {
   const state:any=visualDesignState();
   const camera=(id:string,title:string,scenario:string)=>({id,kind:'camera_plan',stage:'visual_design',title,details:{scenarios:[{id:scenario,label:scenario,people:[],cameras:[]}]},associations:{report_id:id}});
   state.resources={version:1,issues:[],items:[camera('camera-a','机位甲','时刻甲'),camera('camera-b','机位乙','时刻乙')]};
+  state.resources.items.push({id:'link-a',kind:'camera_plan_link',stage:'visual_design',associations:{shot_id:'E01-01-C01',report_id:'camera-a',scenario_id:'时刻甲'}},{id:'link-b',kind:'camera_plan_link',stage:'visual_design',associations:{shot_id:'E01-01-C01',report_id:'camera-b',scenario_id:'时刻乙'}});
   await open(page,state);
-  await page.getByRole('region',{name:'机位甲'}).getByRole('button',{name:'打开机位图'}).click();
+  await page.locator('.vd-shot-card').first().click();
+  await page.getByRole('button',{name:'打开机位甲'}).click();
   await expect(page.getByRole('dialog',{name:'机位甲'}).getByRole('button',{name:'时刻甲'})).toBeVisible();
   await page.getByRole('button',{name:'关闭完整报告'}).click();
-  await page.getByRole('region',{name:'机位乙'}).getByRole('button',{name:'打开机位图'}).click();
+  await page.getByRole('button',{name:'打开机位乙'}).click();
   await expect(page.getByRole('dialog',{name:'机位乙'}).getByRole('button',{name:'时刻乙'})).toBeVisible();
 });
 
 test('visual_design page shows coverage and shot canvas, not stacked reports', async ({ page }) => {
   await open(page);
   await expect(page.getByRole('button', { name: '筛选：未绑定机位' })).toBeVisible();
+  await page.getByText('其他筛选').click();
   await expect(page.getByRole('button', { name: '筛选：未批准人物包' })).toBeVisible();
   await expect(page.locator('.vd-coverage-summary')).toContainText('2 视图');
   await expect(page.locator('.vd-shot-card')).toHaveCount(3);
@@ -751,7 +783,10 @@ test('visual design exposes a partial staging draft and resolves each physical l
     {sceneId:'S01',locationId:'study',name:'书房',referenceImagePath:'study.png',items:[item('书案')]},
     {sceneId:'S01',locationId:'hall',name:'花厅',referenceImagePath:'hall.png',items:[item('茶几')]},
   ],scenes:[{ep:1,scene:2,sceneId:'S01',locationId:'hall',cast:[{id:'C01',name:'苏槿念'}],places:[{id:'C01',name:'苏槿念',present:true,item:'茶几',side:'east',along:.5,posture:'stand',facing:'west'}],extras:0,extrasWhere:null},{ep:1,scene:3,sceneId:'S01',locationId:'study',cast:[],places:[],extras:0,extrasWhere:null}]}};
+  state.stages[0].artifacts.short_drama_storyboard.episodes[0].segments[0].sceneIndex=2;
+  state.resources={items:[{id:'staging-link',kind:'staging_link',stage:'visual_design',title:'站位草稿',review_ref:{stage:'visual_design',key:'staging_draft'},associations:{shot_id:'E01-01-C01',episode_id:1,scene_index:2}}]};
   await open(page,state);
+  await page.locator('.vd-shot-card').first().click();
   await page.getByRole('button',{name:'打开站位草稿'}).click();
   const dialog=page.getByRole('dialog',{name:'站位草稿'});
   await expect(dialog).toContainText('局部草稿');

@@ -17,6 +17,13 @@
 .vd-coverage-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .vd-coverage-button.is-active{background:color-mix(in srgb,var(--accent) 14%,var(--surface2));border-color:color-mix(in srgb,var(--accent) 55%,var(--line));color:var(--text)}
 .vd-coverage-button.is-active b{color:var(--accent)}
+.vd-zero-filters{font-size:11px;color:var(--muted)}
+.vd-zero-filters summary{display:flex;align-items:center;min-height:32px;padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--surface2);cursor:pointer}
+.vd-zero-filters>div{display:flex;flex-wrap:wrap;gap:7px;margin-top:7px}
+.vd-staging-draft-details{margin:0 0 12px;color:var(--muted);font-size:11px;line-height:1.5}
+.vd-draft-summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-bottom:6px}
+.vd-draft-summary span:first-child{color:var(--text);font-weight:600}
+.vd-draft-summary span:last-child{color:var(--accent)}
 .vd-legacy{margin:0;padding:2px 9px;border:1px dashed color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:999px;color:var(--accent);font-size:10.5px;white-space:nowrap}
 .vd-diagnostic{flex-basis:100%;margin:0;color:var(--warning);font-size:10.5px;line-height:1.5}
 .vd-demand{margin:0 0 0 auto;padding-left:14px;border-left:1px solid var(--line);color:var(--muted);font-size:11px;white-space:nowrap}

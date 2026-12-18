@@ -26,3 +26,12 @@ test('多报告保留来源且错误关联不展示', () => {
   assert.deepEqual(result.entries.filter(x=>x.kind==='shot_review').map(x=>[x.reportId,x.findings[0].detail]),[['a','a'],['b','b']]);
   assert.ok(result.diagnostics.length>=4);
 });
+
+test('报告来源或集号冲突不关联镜头', () => {
+  const parent={...camera,review_ref:{stage:'visual_design',key:'correct'}};
+  const wrongSource={...link,review_ref:{stage:'visual_design',key:'other'}};
+  const wrongEpisode={...link,id:'episode',associations:{...link.associations,episode_id:2}};
+  const result=resolveShotMaterials({shot,resources:[parent,wrongSource,wrongEpisode],stagingDraft,stageName:'visual_design'});
+  assert.equal(result.entries.length,0);
+  assert.equal(result.diagnostics.length,2);
+});

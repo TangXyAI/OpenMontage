@@ -101,7 +101,7 @@ interface ShotInspectorProps {
 }
 
 export interface ShotMaterial {
-  id: string; kind: 'staging' | 'camera' | 'shot_review'; title: string; status: string; scope: string;
+  id: string; kind: 'staging' | 'camera' | 'shot_review'; title: string; status: string; recordStatus: string; scope: string;
   reportId: string | null; scenarioId: string | null; episode: number; sceneIndex: number | null;
   findings: Array<Record<string, any>>;
 }
@@ -240,7 +240,7 @@ export function ShotInspector({ shot, characters, scenes, selectedAsset, onSelec
       {shot.view ? <ViewBlock view={shot.view} onSelectAsset={onSelectAsset}/> : null}
       <AssetsBlock shot={shot} characters={characters} scenes={scenes} onSelectAsset={onSelectAsset}/>
       <ScriptBlock shot={shot}/>
-      {materials.length > 0 && <section className="vd-block vd-shot-materials" aria-label="本镜资料"><h3>本镜资料</h3>{materials.map(item => <div className="vd-shot-material" key={item.id}><div><b>{item.title}</b><span>{item.status}</span>{item.scope && <p>{item.scope}</p>}</div><button type="button" className="vd-report-button" onClick={event => onOpenMaterial(item, event.currentTarget)}>打开{item.title}</button>{item.kind === 'shot_review' && <section aria-label="逐镜素材检查"><ShotDemandFindings findings={item.findings}/></section>}</div>)}</section>}
+      {materials.length > 0 && <section className="vd-block vd-shot-materials" aria-label="本镜资料"><h3>本镜资料</h3>{materials.map(item => <div className="vd-shot-material" key={item.id}><div><b>{item.title}</b><span>{item.status}</span>{item.recordStatus && <span>记录状态（未核验）：{item.recordStatus}</span>}{item.scope && <p>{item.scope}</p>}</div><button type="button" className="vd-report-button" onClick={event => onOpenMaterial(item, event.currentTarget)}>打开{item.title}</button>{item.kind === 'shot_review' && <section aria-label="逐镜素材检查"><ShotDemandFindings findings={item.findings}/></section>}</div>)}</section>}
       <GapsBlock gaps={shot.gaps}/>
       <section className="vd-block vd-report-actions" aria-label="完整报告">
         <h3>完整报告</h3>

@@ -131,18 +131,30 @@ function CoverageStrip({ coverage, demandCount, gapFilter, legacy, diagnostic, o
   diagnostic: string | null;
   onFilter: (filter: GapFilter) => void;
 }) {
+  const filters: Array<{key:GapFilter; count:number; label:string}> = [
+    {key:'unbound',count:coverage.unbound,label:'未绑定机位'},
+    {key:'unapproved_view',count:coverage.unapprovedViews,label:'视图待批准'},
+    {key:'unapproved_character',count:coverage.unapprovedCharacters,label:'未批准人物包'},
+    {key:'orphan_view',count:coverage.orphanViews,label:'孤立视图'},
+  ];
+  const button = (item:typeof filters[number]) => <button type="button" key={item.key} className={`vd-coverage-button${gapFilter === item.key ? ' is-active' : ''}`} aria-label={`筛选：${item.label}`} aria-pressed={gapFilter === item.key} onClick={() => onFilter(item.key)}><b>{item.count}</b><span>{item.label}</span></button>;
+  const zeroFilters = filters.filter(item => item.count === 0);
   return <section className="vd-coverage" aria-label="覆盖带">
     <p className="vd-coverage-summary">镜头 <b>{coverage.shots}</b> · <b>{coverage.segments}</b> 段落 · <b>{coverage.views}</b> 视图</p>
     {legacy ? <p className="vd-legacy">旧分镜：使用锚图</p> : null}
     <div className="vd-coverage-buttons" role="group" aria-label="覆盖筛选">
-      <button type="button" className={`vd-coverage-button${gapFilter === 'unbound' ? ' is-active' : ''}`} aria-label="筛选：未绑定机位" aria-pressed={gapFilter === 'unbound'} onClick={() => onFilter('unbound')}><b>{coverage.unbound}</b><span>未绑定机位</span></button>
-      <button type="button" className={`vd-coverage-button${gapFilter === 'unapproved_view' ? ' is-active' : ''}`} aria-label="筛选：视图待批准" aria-pressed={gapFilter === 'unapproved_view'} onClick={() => onFilter('unapproved_view')}><b>{coverage.unapprovedViews}</b><span>视图待批准</span></button>
-      <button type="button" className={`vd-coverage-button${gapFilter === 'unapproved_character' ? ' is-active' : ''}`} aria-label="筛选：未批准人物包" aria-pressed={gapFilter === 'unapproved_character'} onClick={() => onFilter('unapproved_character')}><b>{coverage.unapprovedCharacters}</b><span>未批准人物包</span></button>
-      <button type="button" className={`vd-coverage-button${gapFilter === 'orphan_view' ? ' is-active' : ''}`} aria-label="筛选：孤立视图" aria-pressed={gapFilter === 'orphan_view'} onClick={() => onFilter('orphan_view')}><b>{coverage.orphanViews}</b><span>孤立视图</span></button>
+      {filters.filter(item => item.count !== 0).map(button)}
+      {zeroFilters.length > 0 && <details className="vd-zero-filters"><summary>其他筛选</summary><div>{zeroFilters.map(button)}</div></details>}
     </div>
     {diagnostic ? <p className="vd-diagnostic">{diagnostic}</p> : null}
     {demandCount !== null && <p className="vd-demand">缺口清单 {demandCount} 项</p>}
   </section>;
+}
+
+function duration(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  const remainder = Math.round((seconds - minutes * 60) * 1000) / 1000;
+  return `${minutes}:${String(remainder).padStart(2, '0')}`;
 }
 
 function CanvasEmpty({ filter, orphans }: { filter: GapFilter | null; orphans: VisualDesignView[] }) {
@@ -226,13 +238,13 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
     if (item && Number.isInteger(item.sceneIndex) && item.sceneIndex > 0 && typeof item.title === 'string' && item.title.trim()) sceneTitles[item.sceneIndex] = item.title.trim();
   }
   const timingReview = useStoryboardDraft ? storyboardDraft?.episode_timing_review : null;
-  if (timingReview?.episode === episode?.ep && Array.isArray(timingReview.scenes)) {
+  if (timingReview && timingReview.episode === episode?.ep && Array.isArray(timingReview.scenes)) {
     for (const item of timingReview.scenes) {
       if (item && Number.isInteger(item.scene) && item.scene > 0 && typeof item.title === 'string' && item.title.trim()) sceneTitles[item.scene] = item.title.trim();
     }
   }
   const selectedShot = filteredShots.find(shot => shot.id === selectedShotId) ?? null;
-  const materialRecords = (s.resources?.items || []).map((item:Data) => ({id:item.id, kind:item.kind, stage:item.stage, title:item.title, status:item.status, availability:item.availability, associations:item.associations, association_origin:item.association_origin, association_note:item.association_note, review_ref:item.review_ref, reportShots:item.details?.shots, reportScenarios:item.details?.scenarios}));
+  const materialRecords = (s.resources?.items || []).map((item:Data) => ({id:item.id, kind:item.kind, stage:item.stage, title:item.title, status:item.status, availability:item.availability, associations:item.associations, association_origin:item.association_origin, association_note:item.association_note, review_ref:item.review_ref, recordStatus:item.details?.status, reportShots:item.details?.shots, reportScenarios:item.details?.scenarios}));
   const materials = resolveShotMaterials({shot:selectedShot, resources:materialRecords, stagingDraft, stageName:stage?.name}).entries as ShotMaterial[];
   const coverage = model.coverage;
   const strategyDiagnostic = model.diagnostics.find(item => item.code === 'unknown_character_reference_strategy')?.message ?? null;
@@ -294,6 +306,12 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
   const closeReport = () => setReport(null);
   const restoreReportFocus = () => reportTrigger.current?.focus();
   const reportValue = report === 'staging_draft' ? (hasStagingDraft ? stagingDraft : null) : report === 'camera_plan_draft' ? (hasCameraPlanDraft ? cameraPlanDraft : null) : report === 'shot_demand_review' ? (hasShotDemandReview ? shotDemandReview : null) : report ? stageArtifacts[report] ?? projectArtifacts[report] : null;
+  const episodeTiming = storyboardDraft?.episode_timing_review;
+  const estimate = episodeTiming?.estimated_story_seconds;
+  const target = episodeTiming?.original_target_seconds;
+  const hasEstimate = typeof estimate === 'number' && Number.isFinite(estimate) && estimate >= 0;
+  const hasTarget = typeof target === 'number' && Number.isFinite(target) && target > 0;
+  const difference = hasEstimate && hasTarget ? estimate - target : null;
 
   return <div className="vd-workspace">
     <p className="vd-sr-only" role="status" aria-live="polite">
@@ -301,16 +319,10 @@ export function VisualDesignWorkspace({ s, stage, projectId }: VisualDesignWorks
         ? `已选择镜头 ${pad2(selectedShot.index)}${selectedShot.view ? `，机位 ${selectedShot.view.id}` : ''}`
         : '未选择镜头'}
     </p>
-    {hasStagingDraft && <section className="vd-staging-draft" aria-label="局部站位草稿">
-      <div><b>站位草稿</b><span>局部草稿 · {stagingDraft.scenes.length} 场 · 待审阅</span></div>
-      <button type="button" onClick={event=>openReport('staging_draft',event.currentTarget)}>打开站位草稿</button>
-    </section>}
-    {cameraReports.map((item:Data)=><section key={item.id} className="vd-staging-draft" aria-label={item.title}><div><b>{item.title}</b><span>{item.details?.status || '工作检查 · 待审阅'}</span></div><button type="button" onClick={event=>{setCameraReportId(item.id);openReport('camera_plan_draft',event.currentTarget);}}>打开机位图</button></section>)}
-    {shotReports.map((item:Data)=><section key={item.id} className="vd-staging-draft" aria-label={item.title}><div><b>{item.title}</b><span>{item.details?.status || '工作检查 · 待审阅'}</span></div><button type="button" onClick={event=>{setShotReportId(item.id);openReport('shot_demand_review',event.currentTarget);}}>打开逐镜检查</button></section>)}
     {useStoryboardDraft && <section className="vd-staging-draft-details" aria-label="分镜草稿说明">
-      <p className="vd-staging-draft-note" role="status">{typeof storyboardDraft.draft_label === 'string' ? storyboardDraft.draft_label : '分镜工作稿'} · 镜头时长为审阅建议，尚待配音核对；机位、站位和视频生成分段待确认，尚非已校验的正式分镜。</p>
-      {typeof storyboardDraft.timing_summary === 'string' && <p className="vd-staging-draft-note">{storyboardDraft.timing_summary}</p>}
-      {Array.isArray(storyboardDraft.episode_timing_review?.scenes) && <details><summary>查看整体时长估算</summary><p>{storyboardDraft.episode_timing_review.method}</p><ul>{storyboardDraft.episode_timing_review.scenes.map((item:Data)=><li key={item.scene}><b>第 {item.scene} 场 · {item.title} · {item.seconds} 秒</b>（{item.basis}）{Array.isArray(item.beats) && <ul>{item.beats.map((beat:Data)=><li key={beat.range.join('-')}>节拍 {beat.range.join('–')} · {beat.seconds} 秒：{beat.note}</li>)}</ul>}</li>)}</ul><p>{storyboardDraft.episode_timing_review.scope}</p><p>{storyboardDraft.episode_timing_review.recommendation}</p></details>}
+      <div className="vd-draft-summary" role="status"><span>{typeof storyboardDraft.draft_label === 'string' ? storyboardDraft.draft_label : '分镜工作稿'}</span><span>尚未正式校验 · 时长、机位与站位待核对</span>{hasEstimate && <span>预计 {duration(estimate)}{difference !== null && difference !== 0 ? ` · ${difference > 0 ? '超目标' : '低于目标'} ${duration(Math.abs(difference))}` : ''}</span>}</div>
+      {!hasEstimate && typeof storyboardDraft.timing_summary === 'string' && <p className="vd-staging-draft-note">{storyboardDraft.timing_summary}</p>}
+      {Array.isArray(episodeTiming?.scenes) && <details><summary>查看整体时长估算</summary><p>镜头时长为审阅建议，尚待配音核对；机位、站位和视频生成分段待确认，尚非已校验的正式分镜。</p>{typeof storyboardDraft.timing_summary === 'string' && <p>{storyboardDraft.timing_summary}</p>}<p>{episodeTiming.method}</p><ul>{episodeTiming.scenes.map((item:Data)=><li key={item.scene}><b>第 {item.scene} 场 · {item.title} · {item.seconds} 秒</b>（{item.basis}）{Array.isArray(item.beats) && <ul>{item.beats.map((beat:Data)=><li key={beat.range.join('-')}>节拍 {beat.range.join('–')} · {beat.seconds} 秒：{beat.note}</li>)}</ul>}</li>)}</ul><p>{episodeTiming.scope}</p><p>{episodeTiming.recommendation}</p></details>}
       {Array.isArray(storyboardDraft.view_requirements) && <details><summary>查看需补充的视角（{storyboardDraft.view_requirements.length} 项）</summary><ul>{storyboardDraft.view_requirements.map((view:Data)=><li key={view.name}><b>{view.name}</b> · {view.priority} · {view.status}<p>{view.description}</p></li>)}</ul></details>}
     </section>}
     <CoverageStrip coverage={coverage} demandCount={demandGapCount(stageArtifacts.visual_design_demand)} gapFilter={gapFilter} legacy={model.legacy} diagnostic={strategyDiagnostic} onFilter={toggleFilter}/>
