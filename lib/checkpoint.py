@@ -645,6 +645,29 @@ def write_checkpoint(
     import os
     os.replace(tmp_path, path)
 
+    # The checkpoint remains authoritative even if synchronization fails. The
+    # diagnostic is persisted separately and the watcher can retry later.
+    relevant = {'short_drama_outline', 'short_drama_art', 'short_drama_characters', 'short_drama_reference_assets'}
+    if relevant.intersection(artifacts):
+        try:
+            from backlot.state import load_board_state
+            from lib.shared_resource_catalog import SharedResourceCatalog
+            from lib.shared_resource_migration import migrate_project, approve_project_bindings
+            project_dir = pipeline_dir / project_id
+            catalog = SharedResourceCatalog(pipeline_dir)
+            result = migrate_project(project_dir, catalog, load_board_state(project_dir))
+            approve_project_bindings(project_dir, catalog, checkpoint)
+            from lib.shared_resource_catalog import _atomic
+            _atomic(project_dir / 'shared-resource-sync-diagnostics.json', json.dumps(result, ensure_ascii=False, indent=2).encode('utf-8'))
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            import logging
+            logging.getLogger(__name__).warning('Resource synchronization failed after checkpoint: %s', type(exc).__name__)
+            try:
+                from lib.shared_resource_catalog import _atomic
+                _atomic(pipeline_dir / project_id / 'shared-resource-sync-diagnostics.json', json.dumps({'diagnostics':[{'reason':'资源同步失败，可重试'}]}, ensure_ascii=False).encode('utf-8'))
+            except OSError:
+                logging.getLogger(__name__).warning('Unable to save resource synchronization diagnostic')
+
     return path
 
 

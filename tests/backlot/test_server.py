@@ -311,3 +311,83 @@ class TestFindingsFixes:
         fake_video.write_bytes(b"\x00" * 4096)
         res = client.get("/thumb/vid/renders/final.mp4")
         assert res.status_code == 404  # never the raw video bytes (F-03)
+
+class TestProjectResourceLibrary:
+    def test_project_resource_binding_and_refresh(self, client, projects_root):
+        a = _make_project(projects_root, 'a')
+        b = _make_project(projects_root, 'b')
+        for p in (a, b):
+            _write_json(p / 'artifacts' / 'short_drama_outline.json', {'scenes':[{'id':'S01','name':'庭院'}], 'props':[]})
+        av = client.get('/api/project/a/resource-library').json()
+        bv = client.get('/api/project/b/resource-library').json()
+        source = next(x for x in av['scenes'] if x['linked'])
+        dest = next(x for x in bv['scenes'] if x['linked'])
+        assert source['id'] != dest['id']
+        response = client.post('/api/project/b/resource-library/bindings', json={'local_ref':{'kind':'scene','id':'S01'},'shared_id':source['id'],'expected_revision':dest['revision']})
+        assert response.status_code == 200
+        from lib.shared_resource_catalog import SharedResourceCatalog
+        catalog = SharedResourceCatalog(projects_root)
+        current = catalog.get_current(source['id'])
+        catalog.put_current({**current, 'data':{'id':'S01','name':'新庭院'}}, current['revision'])
+        updated = client.get('/api/project/b/resource-library').json()
+        bound = next(x for x in updated['scenes'] if x['id'] == source['id'])
+        assert bound['linked'] and bound['stale'] and bound['name'] == '新庭院'
+
+    def test_invalid_binding_rejected(self, client, projects_root):
+        _make_project(projects_root, 'a')
+        response = client.post('/api/project/a/resource-library/bindings', json={'local_ref':{'kind':'prop','id':'P01'},'shared_id':'../bad','expected_revision':None})
+        assert response.status_code in (400, 409)
+
+    def test_shared_media_only_serves_declared_verified_content(self, client, projects_root):
+        import hashlib
+        project = _make_project(projects_root, 'media-source')
+        file = project / 'assets' / 'images' / 'scene.png'
+        _write_png(file)
+        digest = hashlib.sha256(file.read_bytes()).hexdigest()
+        _write_json(project / 'artifacts' / 'short_drama_outline.json', {'scenes':[{'id':'S01','name':'房间'}]})
+        _write_json(project / 'artifacts' / 'short_drama_reference_assets.json', {'scene_images':[{'scene_id':'S01','path':'assets/images/scene.png','sha256':digest, 'view_id':'S01-V1'}]})
+        view=client.get('/api/project/media-source/resource-library').json()
+        item=next(x for x in view['scenes'] if x['linked'])
+        assert item['media'][0]['digest'] == digest
+        assert client.get(f"/media/_shared/{item['id']}/{digest}").content == file.read_bytes()
+        assert client.get(f"/media/_shared/{item['id']}/{'a'*64}").status_code == 404
+
+    def test_shared_watcher_notifies_only_bound_projects(self, projects_root):
+        import asyncio
+        from contextlib import suppress
+        from lib.shared_resource_catalog import SharedResourceCatalog
+        from lib.shared_resource_migration import migrate_project
+        from lib.shared_resource_bindings import bind_project_resource, read_links
+        a=_make_project(projects_root,'a'); b=_make_project(projects_root,'b'); c=_make_project(projects_root,'c')
+        for p in (a,b,c):
+            _write_json(p/'artifacts'/'short_drama_outline.json', {'scenes':[{'id':'S01','name':'房间'}]})
+        catalog=SharedResourceCatalog(projects_root)
+        for p in (a,b,c): migrate_project(p,catalog)
+        left=read_links(a)[0]; right=read_links(b)[0]
+        bind_project_resource(b,right['local_ref'],left['shared_id'],right['revision'],catalog)
+        async def run():
+            queues=[server_mod.hub.subscribe(name) for name in ('a','b','c')]
+            task=asyncio.create_task(server_mod._watch_projects())
+            try:
+                await asyncio.sleep(1.2)
+                for queue in queues:
+                    while not queue.empty(): queue.get_nowait()
+                value=catalog.get_current(left['shared_id'])
+                catalog.put_current({**value,'data':{'id':'S01','name':'更新'}},value['revision'])
+                assert await asyncio.wait_for(queues[0].get(), 4) == 'a'
+                assert await asyncio.wait_for(queues[1].get(), 4) == 'b'
+                await asyncio.sleep(.8)
+                assert queues[2].empty()
+            finally:
+                task.cancel()
+                with suppress(asyncio.CancelledError): await task
+                for q in queues: server_mod.hub.unsubscribe(q)
+        asyncio.run(run())
+
+    def test_conflicting_registered_scene_remains_visible(self, client, projects_root):
+        project=_make_project(projects_root,'conflict')
+        _write_json(project/'artifacts'/'short_drama_art.json', {'scenes':[{'id':'S01','name':'甲'},{'id':'S01','name':'乙'}], 'props':[]})
+        result=client.get('/api/project/conflict/resource-library').json()
+        item=next(x for x in result['scenes'] if x.get('conflict'))
+        assert item['name']=='S01'
+        assert len(item['data']['records'])==2

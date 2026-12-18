@@ -6,6 +6,7 @@ import { Film, ArrowUpRight, LayoutGrid, Radio } from 'lucide-react';
 import { Button } from './components/ui/button';
 import { getJSON, mediaURL, subscribe, type Project } from './lib/api';
 import { Board } from './board/Board';
+import { ProjectResources } from './board/ProjectResources';
 import { Loader } from './components/Loader';
 import { ThemeToggle } from './components/ThemeToggle';
 import './style.css';
@@ -36,4 +37,4 @@ function Library() {
   </div>;
 }
 function BoardRoute(){const {projectId}=useParams();return <Board key={projectId}/>;}
-createRoot(document.getElementById('root')!).render(<React.StrictMode><QueryClientProvider client={client}><BrowserRouter><Routes><Route path="/" element={<Library/>}/><Route path="/p/:projectId" element={<BoardRoute/>}/></Routes></BrowserRouter></QueryClientProvider></React.StrictMode>);
+createRoot(document.getElementById('root')!).render(<React.StrictMode><QueryClientProvider client={client}><BrowserRouter><Routes><Route path="/" element={<Library/>}/><Route path="/p/:projectId" element={<BoardRoute/>}/><Route path="/p/:projectId/resources" element={<ProjectResources/>}/></Routes></BrowserRouter></QueryClientProvider></React.StrictMode>);

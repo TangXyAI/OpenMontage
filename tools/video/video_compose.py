@@ -526,6 +526,14 @@ class VideoCompose(BaseTool):
                     or edit_selection.get(shot_id) != take_id):
                 return ToolResult(success=False, error=f"Narrative selection changed for {shot_id}; renew asset approval and edit")
 
+            for asset_id in catalog_shot.get("asset_ids", []):
+                asset = catalog.data.get("assets", {}).get(asset_id)
+                if isinstance(asset, Mapping):
+                    try:
+                        catalog.assert_asset_current(asset)
+                    except ValueError as exc:
+                        return ToolResult(success=False, error=str(exc))
+
             if catalog_shot.get("continuity_contract_version") != "1.0":
                 continue
             if proposal_mode != "strict" or not proposal_is_approved:
