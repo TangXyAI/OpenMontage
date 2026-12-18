@@ -6,7 +6,9 @@ import hashlib
 import json
 import os
 import tempfile
+import stat
 from pathlib import Path
+from datetime import datetime, timezone
 from uuid import UUID
 
 
@@ -48,6 +50,29 @@ def _atomic(path: Path, data: bytes) -> None:
             os.unlink(name)
 
 
+def _append_history(path: Path, value: dict) -> None:
+    value = {'at': datetime.now(timezone.utc).isoformat(), **value}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('ab') as out:
+        out.write(json.dumps(value, ensure_ascii=False, sort_keys=True).encode() + b'\n')
+        out.flush()
+        os.fsync(out.fileno())
+
+
+def _history(path: Path) -> list[dict] | None:
+    try:
+        return [json.loads(line) for line in path.read_text('utf-8').splitlines()]
+    except (OSError, ValueError):
+        return None
+
+
+def _time(value: str) -> datetime:
+    date = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if date.tzinfo is None:
+        raise ValueError('timezone required')
+    return date.astimezone(timezone.utc)
+
+
 class SharedResourceCatalog:
     def __init__(self, projects_root: Path):
         self.root = Path(projects_root) / '_shared_resources'
@@ -83,6 +108,7 @@ class SharedResourceCatalog:
                 _atomic(path, data)
             index[resource_id] = revision
             _atomic(self.root / 'catalog.json', json.dumps(index, sort_keys=True).encode())
+            _append_history(self.root / 'history.jsonl', {'id':resource_id, 'revision':revision})
         return {**payload, 'revision': revision}
 
     def get_revision(self, shared_id: str, digest: str) -> dict | None:
@@ -105,6 +131,26 @@ class SharedResourceCatalog:
     def list_current(self) -> list[dict]:
         return [item for key in self._index() if (item := self.get_current(key)) is not None]
 
+    def list_at(self, at: str) -> list[dict] | None:
+        try:
+            moment = _time(at)
+            events = _history(self.root / 'history.jsonl')
+            if events is None:
+                return None
+            latest = {}
+            past = {}
+            for event in events:
+                resource_id, revision = _id(event['id']), _digest(event['revision'])
+                latest[resource_id] = revision
+                if _time(event['at']) <= moment:
+                    past[resource_id] = revision
+            if latest != self._index():
+                return None
+            values = [self.get_revision(key, revision) for key, revision in past.items()]
+            return None if any(value is None for value in values) else values
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
     def store_media(self, source_root: Path, relative: str, expected_digest: str) -> str:
         try:
             _digest(expected_digest)
@@ -112,17 +158,26 @@ class SharedResourceCatalog:
             path = Path(relative)
             if path.is_absolute() or '..' in path.parts or not path.parts:
                 raise InvalidMedia('invalid media path')
-            candidate = base
-            for part in path.parts:
-                candidate = candidate / part
-                if candidate.is_symlink():
-                    raise InvalidMedia('symlink media rejected')
-            if not candidate.resolve(strict=True).is_relative_to(base):
-                raise InvalidMedia('media outside project')
-            data = candidate.read_bytes()
+            # Resolve each component through directory descriptors; a concurrent
+            # symlink replacement cannot redirect the file after validation.
+            directory = os.open(base, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                for part in path.parts[:-1]:
+                    next_directory = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+                    os.close(directory)
+                    directory = next_directory
+                file_descriptor = os.open(path.parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+                with os.fdopen(file_descriptor, 'rb') as source:
+                    if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                        raise InvalidMedia('media must be a regular file')
+                    data = source.read()
+            finally:
+                os.close(directory)
             if hashlib.sha256(data).hexdigest() != expected_digest:
                 raise InvalidMedia('media digest mismatch')
             target = self.root / 'media' / expected_digest
+            if target.is_symlink():
+                raise InvalidMedia('catalog media symlink rejected')
             if target.exists() and target.read_bytes() != data:
                 raise InvalidMedia('corrupt catalog media')
             if not target.exists():

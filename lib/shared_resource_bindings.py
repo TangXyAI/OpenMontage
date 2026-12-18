@@ -6,7 +6,7 @@ import json
 from contextlib import contextmanager
 from pathlib import Path
 
-from lib.shared_resource_catalog import SharedResourceCatalog, _atomic
+from lib.shared_resource_catalog import SharedResourceCatalog, _atomic, _append_history, _history, _time
 
 
 def read_links(project_dir: Path) -> list[dict]:
@@ -30,6 +30,18 @@ def edit_links(project_dir: Path):
         yield links
         if before != json.dumps(links, ensure_ascii=False, sort_keys=True):
             _atomic(root / 'shared-resource-links.json', json.dumps(links, ensure_ascii=False, indent=2).encode())
+            _append_history(root / 'shared-resource-links.history.jsonl', {'links':links})
+
+
+def links_at(project_dir: Path, at: str) -> list[dict] | None:
+    try:
+        events = _history(Path(project_dir) / 'shared-resource-links.history.jsonl')
+        if not events or events[-1]['links'] != read_links(project_dir):
+            return None
+        matching = [event['links'] for event in events if _time(event['at']) <= _time(at)]
+        return matching[-1] if matching else []
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def bind_project_resource(project_dir: Path, local_ref: dict, shared_id: str, expected_revision: str | None, catalog: SharedResourceCatalog) -> dict:
@@ -43,6 +55,8 @@ def bind_project_resource(project_dir: Path, local_ref: dict, shared_id: str, ex
         link = matches[0]
         if link.get('revision') != expected_revision:
             raise ValueError('项目资源关联已变更')
+        if link['shared_id'] != shared_id:
+            link['approved_revision'] = None
         link['shared_id'] = shared_id
         link['revision'] = target['revision']
         return dict(link)
@@ -51,5 +65,5 @@ def bind_project_resource(project_dir: Path, local_ref: dict, shared_id: str, ex
 def assert_current_shared_bindings(project_dir: Path, bindings: list[dict], catalog: SharedResourceCatalog) -> None:
     for binding in bindings:
         current = catalog.get_current(binding['shared_id'])
-        if not current or current['revision'] != binding.get('revision'):
+        if not current or current['revision'] != binding.get('approved_revision'):
             raise ValueError(f"资源绑定已过期: {binding['shared_id']}")

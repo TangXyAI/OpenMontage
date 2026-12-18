@@ -42,3 +42,27 @@ def test_changed_resource_makes_binding_stale(tmp_path):
     old = c.get_current(link['shared_id']); c.put_current({**old, 'name':'新庭院'}, old['revision'])
     with pytest.raises(ValueError, match='过期'):
         assert_current_shared_bindings(p, [link], c)
+
+
+def test_project_source_change_stales_prior_approval(tmp_path):
+    p = project(tmp_path, 'a'); c = SharedResourceCatalog(tmp_path)
+    migrate_project(p, c)
+    path = p / 'artifacts' / 'short_drama_outline.json'
+    value = json.loads(path.read_text()); value['scenes'][0]['name'] = '花园'; path.write_text(json.dumps(value))
+    migrate_project(p, c)
+    link = read_links(p)[0]
+    assert c.get_current(link['shared_id'])['data']['name'] == '花园'
+    with pytest.raises(ValueError, match='过期'):
+        assert_current_shared_bindings(p, [link], c)
+
+
+def test_narrative_consumption_rejects_stale_wardrobe(tmp_path):
+    from lib.narrative_assets import NarrativeAssets
+    p=project(tmp_path,'a'); c=SharedResourceCatalog(tmp_path); migrate_project(p,c)
+    link=next(x for x in read_links(p) if x['local_ref']=={'kind':'wardrobe','character_id':'C01','id':'coat'})
+    item=c.get_current(link['shared_id']); c.put_current({**item,'data':{'label':'新衣'}},item['revision'])
+    assets=NarrativeAssets(p)
+    asset={'kind':'character','entity_id':'C01','metadata':{'wardrobe':{'character_id':'C01','outfit_id':'coat'}}}
+    with pytest.raises(ValueError, match='过期'):
+        assets.assert_asset_current(asset)
+    assets.assert_asset_current({'kind':'character','entity_id':'C02','metadata':{'wardrobe':{'character_id':'C02','outfit_id':'coat'}}})

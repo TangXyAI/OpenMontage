@@ -18,3 +18,28 @@ def test_projection_keeps_missing_characters_and_five_roles(tmp_path):
     assert [v['role'] for v in outfit['views']] == ['portrait_front','portrait_side','full_body_front_headless','full_body_side_headless','full_body_back_headed']
     assert all(v['path'] is None for v in outfit['views'])
     assert view['other'] == [{'id':'unknown'}]
+
+
+def test_replay_uses_recorded_revision_or_unverified(tmp_path):
+    from datetime import datetime, timezone
+    p=tmp_path/'a'; (p/'artifacts').mkdir(parents=True)
+    (p/'artifacts'/'short_drama_outline.json').write_text(json.dumps({'scenes':[{'id':'S01','name':'旧景'}]}))
+    catalog=SharedResourceCatalog(tmp_path); migrate_project(p,catalog)
+    at=datetime.now(timezone.utc).isoformat()
+    current=catalog.list_current()[0]
+    catalog.put_current({**current,'data':{'id':'S01','name':'新景'}},current['revision'])
+    past=build_resource_view(p,{'artifacts':{}},catalog,at)
+    assert [x['name'] for x in past['scenes']] == ['旧景']
+    assert build_resource_view(p,{'artifacts':{}},catalog)['scenes'][0]['name'] == '新景'
+
+
+def test_character_images_never_escape_character_directory(tmp_path):
+    import hashlib
+    p=tmp_path/'a'; (p/'artifacts').mkdir(parents=True)
+    for cid in ('C01','C02'):
+        d=p/'assets'/'images'/'characters'/cid; d.mkdir(parents=True); (d/'p.png').write_bytes(cid.encode())
+    digest=hashlib.sha256(b'C02').hexdigest()
+    chars={'characters':[{'id':'C01','name':'甲','outfits':[]}]}
+    refs={'character_references':[{'character_id':'C01','shared_portraits':{'portrait_front':{'path':'assets/images/characters/C02/p.png','sha256':digest}}}]}
+    result=build_resource_view(p,{'artifacts':{'short_drama_characters':chars,'short_drama_reference_assets':refs}},SharedResourceCatalog(tmp_path))
+    assert result['characters'][0]['portrait'] is None

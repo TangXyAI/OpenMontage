@@ -29,6 +29,10 @@ from backlot.state import (
     summarize_project,
 )
 from backlot.resources import sync_generated_resources
+from backlot.shared_resources import build_resource_view
+from lib.shared_resource_catalog import SharedResourceCatalog
+from lib.shared_resource_bindings import bind_project_resource, read_links
+from lib.shared_resource_migration import migrate_project
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 THUMB_CACHE_DIR = REPO_ROOT / ".backlot" / "thumbs"
@@ -148,12 +152,31 @@ async def _watch_projects() -> None:
         return  # watcher unavailable → board still works via manual refresh
     if not PROJECTS_DIR.is_dir():
         return
+    catalog = SharedResourceCatalog(PROJECTS_DIR)
+    try:
+        old_index = catalog._index()
+    except (OSError, ValueError):
+        old_index = {}
     async for changes in awatch(PROJECTS_DIR, recursive=True, step=400):
         touched: set[str] = set()
+        shared_changed = False
         for _change, path_str in changes:
             pid = _project_of_change(path_str)
-            if pid:
+            if pid == '_shared_resources':
+                shared_changed = True
+            elif pid:
                 touched.add(pid)
+        if shared_changed:
+            try:
+                new_index = catalog._index()
+                changed_ids = {key for key in old_index.keys() | new_index.keys() if old_index.get(key) != new_index.get(key)}
+                old_index = new_index
+                for project in PROJECTS_DIR.iterdir():
+                    if project.is_dir() and not project.is_symlink() and not project.name.startswith(('.', '_')):
+                        if any(link.get('shared_id') in changed_ids for link in read_links(project)):
+                            touched.add(project.name)
+            except (OSError, ValueError):
+                pass
         for pid in touched:
             _invalidate_summary(pid)
             hub.publish(pid)
@@ -170,6 +193,8 @@ async def _sync_resource_indexes() -> None:
             for project in projects:
                 try:
                     changed = await asyncio.to_thread(sync_generated_resources, project)
+                    state = await asyncio.to_thread(load_board_state, project)
+                    await asyncio.to_thread(migrate_project, project, SharedResourceCatalog(PROJECTS_DIR), state)
                 except (OSError, ValueError):
                     continue
                 if changed:
@@ -213,6 +238,30 @@ def create_app() -> FastAPI:
     async def project_state(project_id: str) -> dict:
         project_dir = _safe_project_dir(project_id)
         return await asyncio.to_thread(load_board_state, project_dir)
+
+    @app.get("/api/project/{project_id}/resource-library")
+    async def project_resources(project_id: str, at: Optional[str] = None) -> dict:
+        project_dir = _safe_project_dir(project_id)
+        catalog = SharedResourceCatalog(PROJECTS_DIR)
+        state = await asyncio.to_thread(load_board_state, project_dir)
+        diagnostics = await asyncio.to_thread(migrate_project, project_dir, catalog, state)
+        result = await asyncio.to_thread(build_resource_view, project_dir, state, catalog, at)
+        result['diagnostics'].extend(diagnostics['diagnostics'])
+        return result
+
+    @app.post("/api/project/{project_id}/resource-library/bindings")
+    async def project_resource_binding(project_id: str, request: Request, body: dict) -> dict:
+        from urllib.parse import urlsplit
+        origin = request.headers.get('origin')
+        if origin and (urlsplit(origin).scheme not in ('http', 'https') or urlsplit(origin).hostname not in ('localhost', '127.0.0.1')):
+            raise HTTPException(status_code=403, detail='invalid origin')
+        project_dir = _safe_project_dir(project_id)
+        try:
+            result = await asyncio.to_thread(bind_project_resource, project_dir, body.get('local_ref'), body.get('shared_id'), body.get('expected_revision'), SharedResourceCatalog(PROJECTS_DIR))
+        except (ValueError, TypeError, KeyError):
+            raise HTTPException(status_code=409, detail='资源关联无效或已变更')
+        hub.publish(project_id)
+        return result
 
     @app.get("/api/project/{project_id}/events")
     async def project_events(project_id: str, request: Request) -> StreamingResponse:
@@ -296,6 +345,29 @@ def create_app() -> FastAPI:
         return FileResponse(cached, media_type="image/jpeg")
 
     # ---- Media (range requests handled by FileResponse) ---------------
+
+    @app.get("/media/_shared/{shared_id}/{digest}")
+    async def shared_media(shared_id: str, digest: str, revision: Optional[str] = None) -> FileResponse:
+        import hashlib
+        from lib.shared_resource_catalog import _digest
+        catalog = SharedResourceCatalog(PROJECTS_DIR)
+        try:
+            item = catalog.get_revision(shared_id, revision) if revision else catalog.get_current(shared_id)
+            _digest(digest)
+            if not item or not any(m.get('digest') == digest for m in item.get('media', []) if isinstance(m, dict)):
+                raise ValueError('media not associated')
+            target = catalog.root / 'media' / digest
+            if target.is_symlink() or not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+                raise ValueError('media unavailable')
+        except (OSError, ValueError, TypeError):
+            raise HTTPException(status_code=404, detail='media unavailable')
+        try:
+            from PIL import Image
+            with Image.open(target) as image:
+                media_type = Image.MIME.get(image.format, 'application/octet-stream')
+        except (OSError, ValueError):
+            media_type = 'application/octet-stream'
+        return FileResponse(target, media_type=media_type)
 
     @app.get("/media/{project_id}/{file_path:path}")
     async def media(project_id: str, file_path: str, character_id: Optional[str] = None) -> FileResponse:
