@@ -806,6 +806,22 @@ test('visual design exposes a partial staging draft and resolves each physical l
   await expect(page.getByRole('button',{name:'打开完整场面调度'})).toBeDisabled();
 });
 
+test('覆盖筛选按钮不受折叠内容拉伸', async ({page}) => {
+  await open(page);
+  const group=page.getByRole('group',{name:'覆盖筛选'});
+  const button=group.getByRole('button',{name:'筛选：未绑定机位'});
+  const more=group.getByText('其他筛选');
+  const buttonBox=await button.boundingBox();
+  const moreBox=await more.boundingBox();
+  expect(buttonBox).not.toBeNull(); expect(moreBox).not.toBeNull();
+  expect(Math.abs(buttonBox!.height-moreBox!.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(buttonBox!.y-moreBox!.y)).toBeLessThanOrEqual(1);
+  expect((await group.boundingBox())!.height).toBeLessThanOrEqual(40);
+  await more.click();
+  await expect(group.getByRole('button',{name:'筛选：视图待批准'})).toBeVisible();
+  expect((await button.boundingBox())!.height).toBeLessThanOrEqual(40);
+});
+
 test('镜头资产缩略图打开原图并恢复焦点', async ({page}) => {
   const state:any=visualDesignState();
   state.resources={items:[{id:'scene-image',path:'a.png',sha256:'a'.repeat(64),media_type:'image',availability:'available',status:'未知（未验证审批）',associations:{}}],issues:[]};

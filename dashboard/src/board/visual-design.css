@@ -10,16 +10,16 @@
 .vd-coverage{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;padding:15px 18px;margin:0 0 18px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
 .vd-coverage-summary{margin:0;color:var(--muted);font-size:12px;white-space:nowrap}
 .vd-coverage-summary b{color:var(--text);font:600 15px/1 ui-monospace,SFMono-Regular,monospace;font-variant-numeric:tabular-nums}
-.vd-coverage-buttons{display:flex;flex-wrap:wrap;gap:7px}
-.vd-coverage-button{appearance:none;display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--surface2);color:var(--muted);font-size:11px;cursor:pointer;transition:background .16s,border-color .16s,color .16s}
+.vd-coverage-buttons{display:flex;flex-wrap:wrap;align-items:flex-start;gap:7px;min-width:0}
+.vd-coverage-button{appearance:none;display:inline-flex;align-items:center;align-self:flex-start;white-space:nowrap;gap:7px;min-height:32px;padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--surface2);color:var(--muted);font-size:11px;cursor:pointer;transition:background .16s,border-color .16s,color .16s}
 .vd-coverage-button b{color:var(--text);font:600 12px/1 ui-monospace,SFMono-Regular,monospace;font-variant-numeric:tabular-nums}
 .vd-coverage-button:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));color:var(--text)}
 .vd-coverage-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .vd-coverage-button.is-active{background:color-mix(in srgb,var(--accent) 14%,var(--surface2));border-color:color-mix(in srgb,var(--accent) 55%,var(--line));color:var(--text)}
 .vd-coverage-button.is-active b{color:var(--accent)}
-.vd-zero-filters{font-size:11px;color:var(--muted)}
+.vd-zero-filters{flex:none;margin:0;font-size:11px;color:var(--muted)}
 .vd-zero-filters summary{display:flex;align-items:center;min-height:32px;padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--surface2);cursor:pointer}
-.vd-zero-filters>div{display:flex;flex-wrap:wrap;gap:7px;margin-top:7px}
+.vd-zero-filters>div{display:flex;flex-wrap:wrap;gap:7px;margin-top:7px}.vd-zero-filters:not([open])>div{display:none}
 .vd-staging-draft-details{margin:0 0 12px;color:var(--muted);font-size:11px;line-height:1.5}
 .vd-draft-summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-bottom:6px}
 .vd-draft-summary span:first-child{color:var(--text);font-weight:600}
