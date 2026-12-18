@@ -83,15 +83,17 @@ def _safe_file(root: Path, path: Any) -> Path | None:
 def _project(record: dict, root: Path) -> dict:
     item = dict(record)
     item.setdefault('status', '未知')
+    item.setdefault('approval_verified', False)
     item.setdefault('associations', {})
     path = item.get('path')
     if not path:
         item['availability'] = 'metadata'
+        item['approval_verified'] = False
         return item
     file = _safe_file(root, path)
     if file is None:
         item.pop('path', None)
-        item.update(availability='unavailable', unavailable_reason='路径不可用', status='未知（资源不可验证）')
+        item.update(availability='unavailable', unavailable_reason='路径不可用', status='未知（资源不可验证）', approval_verified=False)
         return item
     try:
         digest = item.get('sha256')
@@ -103,7 +105,7 @@ def _project(record: dict, root: Path) -> dict:
             if _hash_version(str(file), *_file_version(file)) != digest:
                 raise ValueError('文件摘要不匹配')
     except (OSError, ValueError) as exc:
-        item.update(availability='unavailable', unavailable_reason=str(exc), status='未知（资源不可验证）')
+        item.update(availability='unavailable', unavailable_reason=str(exc), status='未知（资源不可验证）', approval_verified=False)
         return item
     item['availability'] = 'available'
     return item
@@ -167,6 +169,7 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
                     issues.append('资源索引含无效字段：' + record['id'])
                     continue
                 record['status'] = '未知（未验证审批）'
+                record['approval_verified'] = False
                 source = record.get('review_ref')
                 if isinstance(source, dict):
                     if not isinstance(source.get('stage'), str) or not isinstance(source.get('key'), str):
@@ -180,6 +183,18 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
                         items.append(record)
                         continue
                     mapped_reviews.add(identity)
+                    # Direct structured identity from the verified review, not
+                    # a guess based on a file name or narrative description.
+                    explicit_character = value.get('character_id')
+                    if isinstance(explicit_character, str) and explicit_character:
+                        associations = dict(record.get('associations') or {})
+                        existing = associations.get('character_id')
+                        if existing is None:
+                            associations['character_id'] = explicit_character
+                        elif existing != explicit_character:
+                            associations.pop('character_id', None)
+                            issues.append('资源人物关联冲突：' + record['id'])
+                        record['associations'] = associations
                     record.pop('path', None)
                     record.pop('sha256', None)
                     details = {'value': value.get('_review_value')} if isinstance(value, ReviewValue) else value
@@ -191,6 +206,7 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
                         record.update(path=value['path'], sha256=value['sha256'])
                         if value.get('approved') is True and value['sha256'] in approved_hashes:
                             record['status'] = value.get('status') if isinstance(value.get('status'), str) else '已批准'
+                            record['approval_verified'] = True
                         elif value.get('approved') is False:
                             record['status'] = value.get('status') if isinstance(value.get('status'), str) else '待审阅'
                     elif record.get('media_type') in ('image', 'audio', 'video'):
@@ -238,7 +254,7 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
                 verified_status = value.get('status') if isinstance(value.get('status'), str) else '待审阅'
             elif path and value.get('approved') is True and value.get('sha256') in approved_hashes:
                 verified_status = value.get('status') if isinstance(value.get('status'), str) else '已批准'
-            items.append(_project({'id': f"review:{stage.get('name')}:{key}", 'kind': 'review', 'title': title, 'stage': stage.get('name'), 'media_type': {'.png':'image','.jpg':'image','.jpeg':'image','.webp':'image','.gif':'image','.mp4':'video','.webm':'video','.wav':'audio','.mp3':'audio','.ogg':'audio'}.get(media, 'document'), 'path': path, 'sha256': value.get('sha256') if path else None, 'status': verified_status, 'associations': {}, 'details': value}, root))
+            items.append(_project({'id': f"review:{stage.get('name')}:{key}", 'kind': 'review', 'title': title, 'stage': stage.get('name'), 'media_type': {'.png':'image','.jpg':'image','.jpeg':'image','.webp':'image','.gif':'image','.mp4':'video','.webm':'video','.wav':'audio','.mp3':'audio','.ogg':'audio'}.get(media, 'document'), 'path': path, 'sha256': value.get('sha256') if path else None, 'status': verified_status, 'approval_verified': bool(path and value.get('approved') is True and value.get('sha256') in approved_hashes), 'associations': {}, 'details': value}, root))
     manifest = artifacts.get('asset_manifest') or {}
     for row in manifest.get('assets', []) if isinstance(manifest, dict) else []:
         if not isinstance(row, dict) or not isinstance(row.get('id'), str):
@@ -260,7 +276,7 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
             data = json.loads(raw, parse_constant=invalid_constant)
             item['details'] = data if isinstance(data, dict) else {'value': data}
         except (OSError, ValueError, UnicodeError) as exc:
-            item.update(availability='unavailable', unavailable_reason=str(exc), status='未知（资源不可验证）')
+            item.update(availability='unavailable', unavailable_reason=str(exc), status='未知（资源不可验证）', approval_verified=False)
     derive_shot_links(root, items, artifacts)
     # Explicit records have the authoritative title, relationships, and review
     # bindings; do not show the automatic discovery of the same file twice.

@@ -78,9 +78,11 @@ def test_rejected_digest_does_not_inherit_approval(tmp_path):
     }}
     upsert_resource(tmp_path, {'id': 'sample', 'media_type': 'image', 'review_ref': {'stage': 'visual_design', 'key': 'sample'}})
     assert read_resources(tmp_path, [stage], {})['items'][0]['status'] == '未知（未验证审批）'
+    assert read_resources(tmp_path, [stage], {})['items'][0]['approval_verified'] is False
     stage['review_artifacts']['approval']['approved_at'] = '2026-12-17T10:00:00Z'
     stage['review_artifacts']['rejection']['rejected_at'] = '2026-12-17T09:00:00Z'
     assert read_resources(tmp_path, [stage], {})['items'][0]['status'] == '已批准'
+    assert read_resources(tmp_path, [stage], {})['items'][0]['approval_verified'] is True
 
 
 def test_new_generated_media_is_registered_without_producer_changes(tmp_path):
@@ -147,3 +149,24 @@ def test_auto_registration_does_not_follow_external_symlinks_or_clobber_bad_inde
         assert not any(item.get('path') == 'assets/images/escape.png' for item in read_resources(tmp_path, [], {})['items'])
     finally:
         outside.unlink()
+
+
+def test_verified_review_exposes_explicit_character_association_without_guessing(tmp_path):
+    image=tmp_path/'assets/images/characters/C01/anchor.png'; image.parent.mkdir(parents=True); image.write_bytes(b'image')
+    digest=hashlib.sha256(b'image').hexdigest()
+    stage={'name':'visual_design','review_artifacts':{'sample':{'title':'参考图','path':'assets/images/characters/C01/anchor.png','sha256':digest,'character_id':'C01'}}}
+    upsert_resource(tmp_path,{'id':'sample','media_type':'image','review_ref':{'stage':'visual_design','key':'sample'},'associations':{'shot_id':'shot-1'}})
+    record=next(x for x in read_resources(tmp_path,[stage],{})['items'] if x['id']=='sample')
+    assert record['associations']['character_id']=='C01'
+    assert record['associations']['shot_id']=='shot-1'
+
+
+def test_conflicting_character_identity_is_not_promoted(tmp_path):
+    image=tmp_path/'assets/images/characters/C01/anchor.png'; image.parent.mkdir(parents=True); image.write_bytes(b'image')
+    digest=hashlib.sha256(b'image').hexdigest()
+    stage={'name':'visual_design','review_artifacts':{'sample':{'title':'参考图','path':'assets/images/characters/C01/anchor.png','sha256':digest,'character_id':'C01'}}}
+    upsert_resource(tmp_path,{'id':'sample','media_type':'image','review_ref':{'stage':'visual_design','key':'sample'},'associations':{'shot_id':'shot-1','character_id':'C02'}})
+    state=read_resources(tmp_path,[stage],{})
+    record=next(x for x in state['items'] if x['id']=='sample')
+    assert 'character_id' not in record['associations']
+    assert any('关联冲突' in issue for issue in state['issues'])

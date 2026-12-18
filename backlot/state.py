@@ -720,6 +720,29 @@ def _last_activity(project_dir: Path) -> float:
 # Public API
 # ---------------------------------------------------------------------------
 
+def _shared_binding_states(project_dir: Path) -> list[dict]:
+    """Read only explicit links; never infer approval from source text."""
+    from lib.shared_resource_bindings import read_links
+    from lib.shared_resource_catalog import SharedResourceCatalog
+    try:
+        links = read_links(project_dir)
+        catalog = SharedResourceCatalog(project_dir.parent)
+        result = []
+        for link in links:
+            ref = link.get('local_ref')
+            if not isinstance(ref, dict):
+                continue
+            try:
+                current = catalog.get_current(link.get('shared_id'))
+                stale = not current or current.get('revision') != link.get('approved_revision')
+            except (OSError, ValueError, TypeError, KeyError):
+                stale = True
+            result.append({'local_ref': ref, 'stale': stale})
+        return result
+    except (OSError, ValueError, TypeError):
+        return []
+
+
 def load_board_state(project_dir: Path) -> dict[str, Any]:
     """Full BoardState for one project. Never raises."""
     project_dir = Path(project_dir)
@@ -801,6 +824,7 @@ def load_board_state(project_dir: Path) -> dict[str, Any]:
         "storyboard": storyboard,
         "media": media,
         "resources": read_resources(project_dir, stages, artifacts),
+        "shared_resource_bindings": _shared_binding_states(project_dir),
         "events": events,
         "cost": cost,
         "last_activity": last_activity,

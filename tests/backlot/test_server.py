@@ -391,3 +391,35 @@ class TestProjectResourceLibrary:
         item=next(x for x in result['scenes'] if x.get('conflict'))
         assert item['name']=='S01'
         assert len(item['data']['records'])==2
+
+    def test_character_thumbnail_respects_character_boundary(self, client, projects_root):
+        project = _make_project(projects_root, 'thumbscope')
+        first = project/'assets/images/characters/C01/a.png'; second = project/'assets/images/characters/C02/b.png'
+        _write_png(first); _write_png(second)
+        assert client.get('/thumb/thumbscope/assets/images/characters/C01/a.png', params={'character_id':'C01'}).status_code == 200
+        assert client.get('/thumb/thumbscope/assets/images/characters/C02/b.png', params={'character_id':'C01'}).status_code == 403
+        assert client.get('/thumb/thumbscope/assets/images/characters/C01/missing.png', params={'character_id':'C01'}).status_code == 404
+        alias = first.parent/'alias.png'; alias.symlink_to(second)
+        assert client.get('/thumb/thumbscope/assets/images/characters/C01/alias.png', params={'character_id':'C01'}).status_code == 403
+
+    def test_board_state_marks_updated_shared_wardrobe_stale(self, client, projects_root):
+        from lib.shared_resource_catalog import SharedResourceCatalog
+        from lib.shared_resource_migration import migrate_project
+        from lib.shared_resource_bindings import read_links
+        p=_make_project(projects_root,'bindingstate')
+        _write_json(p/'artifacts'/'short_drama_characters.json', {'characters':[{'id':'C01','name':'甲','outfits':[{'outfit_id':'coat','label':'外套'}]}]})
+        c=SharedResourceCatalog(projects_root); migrate_project(p,c); link=read_links(p)[0]
+        item=c.get_current(link['shared_id']); c.put_current({**item,'data':{'outfit_id':'coat','label':'新外套'}},item['revision'])
+        state=client.get('/api/project/bindingstate/state').json()
+        assert state['shared_resource_bindings'][0]['stale'] is True
+
+    def test_media_and_thumbnail_reject_changed_bytes_after_state_read(self, client, projects_root):
+        import hashlib
+        p=_make_project(projects_root,'changed-image'); image=p/'assets/images/characters/C01/a.png'; _write_png(image)
+        digest=hashlib.sha256(image.read_bytes()).hexdigest()
+        url='assets/images/characters/C01/a.png'; params={'character_id':'C01','sha256':digest}
+        assert client.get(f'/media/changed-image/{url}',params=params).status_code == 200
+        assert client.get(f'/thumb/changed-image/{url}',params=params).status_code == 200
+        _write_png(image,(10,150,80))
+        assert client.get(f'/media/changed-image/{url}',params=params).status_code == 409
+        assert client.get(f'/thumb/changed-image/{url}',params=params).status_code == 409

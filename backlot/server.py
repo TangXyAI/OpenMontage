@@ -17,7 +17,7 @@ from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from backlot.state import (
@@ -337,16 +337,22 @@ def create_app() -> FastAPI:
     # ---- Thumbnails (downscaled, cached on disk) ------------------------
 
     @app.get("/thumb/{project_id}/{file_path:path}")
-    async def thumb(project_id: str, file_path: str, w: int = 640) -> FileResponse:
-        project_dir = _safe_project_dir(project_id)
-        target = (project_dir / file_path).resolve()
-        try:
-            target.relative_to(project_dir.resolve())
-        except ValueError:
-            raise HTTPException(status_code=403, detail="path escapes project")
-        if not target.is_file():
-            raise HTTPException(status_code=404, detail="media not found")
+    async def thumb(project_id: str, file_path: str, w: int = 640, character_id: Optional[str] = None, sha256: Optional[str] = None) -> Response:
+        target = _safe_media_path(project_id, file_path, character_id)
         width = min(THUMB_WIDTHS, key=lambda x: abs(x - w))
+        if sha256 is not None:
+            import io
+            from PIL import Image
+            data = await asyncio.to_thread(_verified_media_bytes, target, sha256)
+            try:
+                with Image.open(io.BytesIO(data)) as image:
+                    image = image.convert('RGB')
+                    image.thumbnail((width, width * 3))
+                    out = io.BytesIO()
+                    image.save(out, 'JPEG', quality=82)
+            except (OSError, ValueError):
+                raise HTTPException(status_code=404, detail='image unavailable')
+            return Response(out.getvalue(), media_type='image/jpeg')
         cached = await asyncio.to_thread(_thumbnail_for, target, width)
         if cached is None:
             # Never fall back to raw video bytes for an <img> consumer (F-03);
@@ -382,26 +388,12 @@ def create_app() -> FastAPI:
         return FileResponse(target, media_type=media_type)
 
     @app.get("/media/{project_id}/{file_path:path}")
-    async def media(project_id: str, file_path: str, character_id: Optional[str] = None) -> FileResponse:
-        project_dir = _safe_project_dir(project_id).resolve()
-        boundary = project_dir
-        if character_id is not None:
-            file_path = file_path.replace("\\", "/")
-            parts = file_path.split("/")
-            prefix = ["assets", "images", "characters", character_id]
-            if (not re.fullmatch(r"C[0-9]{2}", character_id) or parts[:4] != prefix
-                    or len(parts) <= 4 or "." in parts or ".." in parts or ":" in file_path):
-                raise HTTPException(status_code=403, detail="invalid character media path")
-            # Keep the expected directory literal even when a directory is a symlink.
-            boundary = project_dir.joinpath(*prefix)
-        try:
-            target = (project_dir / file_path).resolve()
-            target.relative_to(boundary)
-        except (OSError, RuntimeError, ValueError):
-            detail = "path escapes project" if character_id is None else "path escapes character directory"
-            raise HTTPException(status_code=403, detail=detail)
-        if not target.is_file():
-            raise HTTPException(status_code=404, detail="media not found")
+    async def media(project_id: str, file_path: str, character_id: Optional[str] = None, sha256: Optional[str] = None) -> Response:
+        target = _safe_media_path(project_id, file_path, character_id)
+        if sha256 is not None:
+            import mimetypes
+            data = await asyncio.to_thread(_verified_media_bytes, target, sha256)
+            return Response(data, media_type=mimetypes.guess_type(target.name)[0] or 'application/octet-stream')
         return FileResponse(target)
 
     # ---- UI ------------------------------------------------------------
@@ -439,6 +431,42 @@ def create_app() -> FastAPI:
     )
     return app
 
+
+
+def _verified_media_bytes(target: Path, digest: str) -> bytes:
+    import hashlib
+    if not re.fullmatch(r'[0-9a-f]{64}', digest):
+        raise HTTPException(status_code=400, detail='invalid media digest')
+    try:
+        data = target.read_bytes()
+    except OSError:
+        raise HTTPException(status_code=404, detail='media not found')
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise HTTPException(status_code=409, detail='media digest mismatch')
+    return data
+
+
+def _safe_media_path(project_id: str, file_path: str, character_id: Optional[str] = None) -> Path:
+    project_dir = _safe_project_dir(project_id).resolve()
+    boundary = project_dir
+    if character_id is not None:
+        file_path = file_path.replace("\\", "/")
+        parts = file_path.split("/")
+        prefix = ["assets", "images", "characters", character_id]
+        if (not re.fullmatch(r"C[0-9]{2}", character_id) or parts[:4] != prefix
+                or len(parts) <= 4 or "." in parts or ".." in parts or ":" in file_path):
+            raise HTTPException(status_code=403, detail="invalid character media path")
+        # Keep the expected directory literal even when a directory is a symlink.
+        boundary = project_dir.joinpath(*prefix)
+    try:
+        target = (project_dir / file_path).resolve()
+        target.relative_to(boundary)
+    except (OSError, RuntimeError, ValueError):
+        detail = "path escapes project" if character_id is None else "path escapes character directory"
+        raise HTTPException(status_code=403, detail=detail)
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="media not found")
+    return target
 
 def _safe_project_dir(project_id: str) -> Path:
     # ':' rejects Windows drive-relative ids like "C:" (PROJECTS_DIR / "C:"
