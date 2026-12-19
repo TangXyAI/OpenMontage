@@ -263,3 +263,43 @@ def test_pi_h3_mode_is_bound_to_review():
     from lib.h3_prompt_review import generation_context_sha256
     inputs = {'num_frames': 73, 'num_inference_steps': 4}
     assert generation_context_sha256(inputs) != generation_context_sha256({**inputs, 'tela_mode': 'pi_h3_1_5_dwd'})
+
+
+def test_facefix_passes_mask_canvas_and_preserves_audio(setup_tela, monkeypatch):
+    root, models = setup_tela
+    adapter = models / 'loras' / 'pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors'
+    adapter.parent.mkdir()
+    adapter.touch()
+    canvas, mask, portrait = (root / 'source video.mp4', root / 'face mask.png', root / 'portrait.png')
+    for path in (canvas, mask, portrait): path.touch()
+    output = root / 'fixed.mp4'
+    calls = []
+    def run(args, **kwargs):
+        calls.append(args)
+        output.write_bytes(b'video')
+        return SimpleNamespace(returncode=0, stdout='', stderr='')
+    monkeypatch.setattr('tools.video.tela_video.subprocess.run', run)
+    monkeypatch.setattr('tools.video.tela_video._video_info', lambda path: {'width': 1920, 'height': 1088, 'frames': 175, 'fps': 24.0})
+    monkeypatch.setattr('tools.video.tela_video.h3_tool_review_errors', lambda *args: [])
+    result = TelaVideo().execute({'operation': 'video_edit', 'tela_mode': 'pi_h3_1_5_dwd', 'facefix': True,
+        'canvas_path': str(canvas), 'facefix_mask_path': str(mask), 'reference_image_path': str(portrait),
+        'facefix_denoise': 0.65, 'num_frames': 175, 'prompt': 'test', 'output_path': str(output)})
+    assert result.success, result.error
+    cmd = calls[0]
+    assert cmd[cmd.index('--canvas') + 1] == str(canvas)
+    assert cmd[cmd.index('--mask') + 1] == str(mask) + ':feather=12'
+    assert cmd[cmd.index('--audio') + 1] == str(canvas)
+    assert '--facefix' in cmd and '--dwd-adapter' in cmd
+    assert '--size' not in cmd
+
+
+def test_facefix_review_binds_canvas_mask_and_strength(tmp_path):
+    from lib.h3_prompt_review import generation_context_sha256
+    canvas, mask = tmp_path / 'canvas.mp4', tmp_path / 'mask.png'
+    canvas.write_bytes(b'video')
+    mask.write_bytes(b'mask')
+    inputs = {'canvas_path': str(canvas), 'facefix_mask_path': str(mask), 'facefix_denoise': .65, 'num_frames': 175}
+    before = reference_context_sha256(inputs)
+    mask.write_bytes(b'different')
+    assert before != reference_context_sha256(inputs)
+    assert generation_context_sha256(inputs) != generation_context_sha256({**inputs, 'facefix_denoise': .8})
