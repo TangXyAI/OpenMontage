@@ -5,6 +5,8 @@ description: Use before calling comfyui_enhance — the local ComfyUI post-enhan
 
 # Video Enhancement (ComfyUI) — Layer 3
 
+**User preference:** SeedVR2 is excluded from default use after an unsatisfactory, slow test. Do not run or recommend any SeedVR2 variant as a fallback unless the user explicitly requests SeedVR2 for the current task. Keep its technical documentation and tool available for that case. This preference does not approve a replacement route.
+
 Use this skill **before** calling `comfyui_enhance`. It is the mandatory pre-call reference: node IDs, bindable inputs, output contract, failure modes, and measured evidence. For *when* and *whether* to enhance in a pipeline, read the Layer 2 skill `skills/creative/video-enhancement.md`.
 
 This tool is local and zero-cost in API spend; the only cost is wall-clock time on the local GPU. It has **no fallback**: there is no Real-ESRGAN, GFPGAN, or FFmpeg-filter substitute. If a route cannot run, report the structured blocker rather than substituting something else.

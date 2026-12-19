@@ -371,7 +371,7 @@ For the selected concept, design the stage-by-stage plan with specific providers
 - **Video generation** — if motion-required, this is non-negotiable.
 - **Music** — must be resolved. No cinematic piece should have silence as a surprise.
 
-**Post-enhancement is not locked here.** Local post-enhancement (`face_refine` / `seedvr2_upscale` via `comfyui_enhance`) is offered at the assets stage for the user to choose; it is local and zero-cost in money, costing only time, and it is not decided or locked at proposal.
+**Post-enhancement is not locked here.** Local post-enhancement is considered at the assets stage for the user to choose; it is local and zero-cost in API fees, costing time. SeedVR2 is excluded by user preference unless specifically requested for the current task.
 
 ### Step 7: Cost Estimate
 

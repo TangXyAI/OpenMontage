@@ -77,7 +77,7 @@ ROUTES: tuple[EnhancementRoute, ...] = (
     ),
     EnhancementRoute(
         route_id="seedvr2_upscale",
-        label="SeedVR2 upscale",
+        label="SeedVR2 upscale (explicit user request only)",
         tool=ENHANCEMENT_TOOL,
         operation="video_upscale",
         estimate_source="measured_scale",
@@ -228,6 +228,7 @@ def build_menu(
                 "reason": "; ".join(reasons),
                 "warnings": warnings,
                 "shared_warnings": [],
+                "requires_explicit_request": route.route_id == "seedvr2_upscale",
                 "estimated_seconds": estimated_seconds,
                 "estimate_source": route.estimate_source,
                 "recommended": route.route_id == "relayvsr_upscale" and available,
