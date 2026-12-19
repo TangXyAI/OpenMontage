@@ -1,0 +1,103 @@
+{
+  "version": "1.0",
+  "project_id": "qiangwei-dieying",
+  "decisions": [
+    {
+      "decision_id": "d-001",
+      "stage": "assets",
+      "category": "enhancement_selection",
+      "subject": "Post-enhancement route",
+      "options_considered": [
+        {
+          "option_id": "none",
+          "label": "No enhancement",
+          "score": 1.0,
+          "reason": ""
+        },
+        {
+          "option_id": "face_refine",
+          "label": "Face refine",
+          "score": 1.0,
+          "reason": ""
+        },
+        {
+          "option_id": "seedvr2_upscale",
+          "label": "SeedVR2 upscale",
+          "score": 1.0,
+          "reason": ""
+        },
+        {
+          "option_id": "relayvsr_upscale",
+          "label": "RelayVSR 2x upscale (default)",
+          "score": 1.0,
+          "reason": ""
+        }
+      ],
+      "selected": "face_refine",
+      "reason": "User explicitly requested low-strength H3 FaceRefine first, then SeedVR2 on the same original test video; use denoise 0.25 and preserve original audio.",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-002",
+      "stage": "assets",
+      "category": "enhancement_selection",
+      "subject": "Post-enhancement route",
+      "options_considered": [
+        {
+          "option_id": "none",
+          "label": "No enhancement",
+          "score": 1.0,
+          "reason": ""
+        },
+        {
+          "option_id": "face_refine",
+          "label": "Face refine",
+          "score": 1.0,
+          "reason": ""
+        },
+        {
+          "option_id": "seedvr2_upscale",
+          "label": "SeedVR2 upscale",
+          "score": 1.0,
+          "reason": ""
+        },
+        {
+          "option_id": "relayvsr_upscale",
+          "label": "RelayVSR 2x upscale (default)",
+          "score": 1.0,
+          "reason": ""
+        }
+      ],
+      "selected": "seedvr2_upscale",
+      "reason": "User explicitly approved a comparison: after FaceRefine, run SeedVR2 on the unchanged full source, preserving source audio; 1536 short edge prevents downscaling.",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-003",
+      "stage": "assets",
+      "category": "enhancement_selection",
+      "subject": "Post-enhancement route",
+      "options_considered": [
+        {
+          "option_id": "none",
+          "label": "本次对照结束，不继续增强",
+          "score": 1,
+          "reason": "用户排除 SeedVR2 的默认使用。"
+        },
+        {
+          "option_id": "seedvr2_upscale",
+          "label": "SeedVR2",
+          "score": 0,
+          "reason": "此前已完成的对照保留。",
+          "rejected_because": "用户要求之后仅在明确指定时使用。"
+        }
+      ],
+      "selected": "none",
+      "reason": "用户在已完成的 SeedVR2 对照后排除默认使用；本次对照结束，不为其他生产选择增强路线。",
+      "user_visible": true,
+      "user_approved": true
+    }
+  ]
+}

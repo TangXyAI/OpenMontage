@@ -137,6 +137,9 @@ def reference_context_sha256(inputs: Mapping[str, Any]) -> str:
                         ("audio", "reference_audio_paths"), ("refmod", "refmod_paths")):
         for value in inputs.get(field) or []:
             add_media(kind, value, field)
+    for kind, field in (("canvas", "canvas_path"), ("mask", "facefix_mask_path")):
+        if inputs.get(field):
+            add_media(kind, inputs[field], field)
     for field in ("refmod_labels", "reference_video_has_audio", "tela_mixed_references"):
         if field in inputs:
             context.append({"kind": field, "value": inputs[field]})
@@ -370,7 +373,7 @@ def generation_context_sha256(inputs: Mapping[str, Any]) -> str:
     fields = (
         "num_frames", "frame_rate", "fps", "width", "height",
         "aspect_ratio", "ratio", "resolution", "shot_policy", "model_family",
-        "workflow_model", "checkpoint_name", "loader", "steps", "num_inference_steps", "audio_mode", "tela_mode",
+        "workflow_model", "checkpoint_name", "loader", "steps", "num_inference_steps", "audio_mode", "tela_mode", "facefix", "facefix_denoise",
     )
     context = {key: inputs[key] for key in fields if key in inputs}
     context["shot_policy"] = str(inputs.get("shot_policy", "multi_shot"))

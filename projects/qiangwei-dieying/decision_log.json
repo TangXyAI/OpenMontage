@@ -1,0 +1,832 @@
+{
+  "version": "1.0",
+  "project_id": "qiangwei-dieying",
+  "decisions": [
+    {
+      "decision_id": "d-001",
+      "stage": "idea",
+      "category": "pipeline_selection",
+      "subject": "制作流程",
+      "options_considered": [
+        {
+          "option_id": "short-drama",
+          "label": "短剧流程",
+          "score": 1,
+          "reason": "原作改编为多集叙事短剧。"
+        }
+      ],
+      "selected": "short-drama",
+      "reason": "用户要求使用 OpenMontage 制作短剧。",
+      "user_visible": true,
+      "user_approved": false
+    },
+    {
+      "decision_id": "d-002",
+      "stage": "idea",
+      "category": "concept_selection",
+      "subject": "改编方向",
+      "options_considered": [
+        {
+          "option_id": "A",
+          "label": "谍战双强",
+          "score": 1,
+          "reason": "双主角视角支撑潜伏与追查的交错。"
+        },
+        {
+          "option_id": "B",
+          "label": "女主潜伏",
+          "score": 0.7,
+          "reason": "聚焦女主视角。"
+        },
+        {
+          "option_id": "C",
+          "label": "追查悬疑",
+          "score": 0.7,
+          "reason": "聚焦男主追查。"
+        },
+        {
+          "option_id": "D",
+          "label": "情感暗线",
+          "score": 0.7,
+          "reason": "更突出情感线。"
+        }
+      ],
+      "selected": "A",
+      "reason": "用户选择 A，并要求不分季。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-003",
+      "stage": "idea",
+      "category": "concept_selection",
+      "subject": "全剧集数",
+      "options_considered": [
+        {
+          "option_id": "36",
+          "label": "36集，每集约3分钟",
+          "score": 1,
+          "reason": "覆盖原作主线与后续故事的初步规划，保留双主角线。"
+        }
+      ],
+      "selected": "36",
+      "reason": "用户确认按36集规划。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-004",
+      "stage": "adaptation",
+      "category": "concept_selection",
+      "subject": "改编骨架",
+      "options_considered": [
+        {
+          "option_id": "approved-skeleton",
+          "label": "36集双主角改编骨架",
+          "score": 1,
+          "reason": "用户确认已提出的删减、功能归并与故事节点。"
+        }
+      ],
+      "selected": "approved-skeleton",
+      "reason": "用户明确同意按该骨架编写36集分集梗概。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-005",
+      "stage": "adaptation",
+      "category": "concept_selection",
+      "subject": "分集梗概与连续性修订",
+      "options_considered": [
+        {
+          "option_id": "continuity_revision",
+          "label": "确认36集并对已识别衔接问题作保守修订",
+          "score": 1,
+          "reason": "用户确认大纲并指示先处理能解决的剧情连续性。"
+        }
+      ],
+      "selected": "continuity_revision",
+      "reason": "保留既定双主角与集数，用誊抄件统一账页、不虚构原件取得，明确私章持有、地图及章节编排。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-006",
+      "stage": "characters",
+      "category": "concept_selection",
+      "subject": "苏槿念年龄",
+      "options_considered": [
+        {
+          "option_id": "age-25",
+          "label": "苏槿念初登场25岁",
+          "score": 1,
+          "reason": "用户明确指定年龄，跨年情节随时间推移。"
+        }
+      ],
+      "selected": "age-25",
+      "reason": "用户明确要求苏槿念设为25岁。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-007",
+      "stage": "characters",
+      "category": "concept_selection",
+      "subject": "主角首张参考图",
+      "options_considered": [
+        {
+          "option_id": "built-in-preview",
+          "label": "使用 imagegen 内置工具为两位主角生成全身参考",
+          "score": 1,
+          "reason": "用户明确指定 imagegen 并要求开始生成主角。"
+        }
+      ],
+      "selected": "built-in-preview",
+      "reason": "生成两张供审阅的角色参考；人物定稿、具体图片和风格仍待审阅。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-008",
+      "stage": "characters",
+      "category": "concept_selection",
+      "subject": "身材与多服装流程试用对象",
+      "options_considered": [
+        {
+          "option_id": "C01",
+          "label": "苏槿念：三套服装的文字草稿",
+          "score": 1,
+          "reason": "已有人物年龄设定及可追溯服装原文，适合初步试用。"
+        }
+      ],
+      "selected": "C01",
+      "reason": "按用户试用新版流程的请求，先准备一个角色供审阅。",
+      "user_visible": true,
+      "user_approved": false
+    },
+    {
+      "decision_id": "d-009",
+      "stage": "characters",
+      "category": "concept_selection",
+      "subject": "苏槿念身材比例",
+      "options_considered": [
+        {
+          "option_id": "nine_head",
+          "label": "九头身超模身材",
+          "score": 1,
+          "reason": "用户明确指定。"
+        }
+      ],
+      "selected": "nine_head",
+      "reason": "用户明确要求超模身材、九头身。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-010",
+      "stage": "characters",
+      "category": "concept_selection",
+      "subject": "苏槿念身材曲线",
+      "options_considered": [
+        {
+          "option_id": "full_bust",
+          "label": "丰满胸围、鲜明曲线与强烈吸引力",
+          "score": 1,
+          "reason": "用户明确指定。"
+        }
+      ],
+      "selected": "full_bust",
+      "reason": "用户要求胸围更丰满并突出吸引力，沿用九头身比例。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-011",
+      "stage": "characters",
+      "category": "concept_selection",
+      "subject": "苏槿念身材参考数值",
+      "options_considered": [
+        {
+          "option_id": "measurements-v1",
+          "label": "178厘米、60公斤，三围98／62／94厘米",
+          "score": 1,
+          "reason": "依据用户指定的九头身、丰满曲线和超模造型提出制作参考。"
+        }
+      ],
+      "selected": "measurements-v1",
+      "reason": "用户授权根据已有身材方向拟定数值；具体数值属设计推断，待审阅。",
+      "user_visible": true,
+      "user_approved": false
+    },
+    {
+      "decision_id": "d-012",
+      "stage": "characters",
+      "category": "concept_selection",
+      "subject": "苏槿念身材和三套服装",
+      "options_considered": [
+        {
+          "option_id": "C01-body-v4-three-outfits-v1",
+          "label": "已确认的身材和墨绿、灰蓝、月白三套服装",
+          "score": 1,
+          "reason": "用户明确确认当前身材与三套服装，并要求生成苏槿念参考图。"
+        }
+      ],
+      "selected": "C01-body-v4-three-outfits-v1",
+      "reason": "用户明确确认设定与服装；图像本身与生成计划尚未审批。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-013",
+      "stage": "characters",
+      "category": "provider_selection",
+      "subject": "苏槿念参考图试制工具",
+      "options_considered": [
+        {
+          "option_id": "builtin",
+          "label": "内置图像生成工具",
+          "score": 1,
+          "reason": "用户明确指定，支持身份参考图编辑。"
+        }
+      ],
+      "selected": "builtin",
+      "reason": "按用户要求生成身份基准和三套试制正面图；工具未披露具体模型和费用。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-014",
+      "stage": "characters",
+      "category": "concept_selection",
+      "subject": "苏槿念身份基准及三套正面试制图审阅",
+      "options_considered": [
+        {
+          "option_id": "C01-pilot-v2",
+          "label": "身份基准及三套正面图",
+          "score": 1,
+          "reason": "用户明确认可这几张图片并要求继续制作衍生视图。"
+        }
+      ],
+      "selected": "C01-pilot-v2",
+      "reason": "用户认可现有四张图片，并要求为各服装生成五个视图；图组完整性和生产流程尚待验证。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-015",
+      "stage": "characters",
+      "category": "concept_selection",
+      "subject": "苏槿念三套服装图组审阅",
+      "options_considered": [
+        {
+          "option_id": "C01-three-packs-v2",
+          "label": "三套服装各五个衍生视图",
+          "score": 1,
+          "reason": "用户明确批准刚展示的三套图组。"
+        }
+      ],
+      "selected": "C01-three-packs-v2",
+      "reason": "用户对刚生成的苏槿念三套参考图组给出明确批准；生产方案和来源流程仍待单独核验。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-016",
+      "stage": "characters",
+      "category": "concept_selection",
+      "subject": "下一个人物",
+      "options_considered": [
+        {
+          "option_id": "C02",
+          "label": "傅寒声",
+          "score": 1,
+          "reason": "与苏槿念并列主角，承接已完成的角色参考图工作。"
+        }
+      ],
+      "selected": "C02",
+      "reason": "按用户开始下一个人物的要求，准备傅寒声身材和服装文字草稿。",
+      "user_visible": true,
+      "user_approved": false
+    },
+    {
+      "decision_id": "d-017",
+      "stage": "characters",
+      "category": "concept_selection",
+      "subject": "傅寒声身材与三套服装",
+      "options_considered": [
+        {
+          "option_id": "C02-v1-three-outfits",
+          "label": "傅寒声身材和三套服装草稿",
+          "score": 1,
+          "reason": "用户明确确认该设定。"
+        }
+      ],
+      "selected": "C02-v1-three-outfits",
+      "reason": "用户确认傅寒声身材和三套服装，按已使用的内置工具制作试制图。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-018",
+      "stage": "characters",
+      "category": "provider_selection",
+      "subject": "傅寒声参考图试制工具",
+      "options_considered": [
+        {
+          "option_id": "builtin",
+          "label": "内置图像生成工具",
+          "score": 1,
+          "reason": "沿用用户已指定并用于苏槿念的工具。"
+        }
+      ],
+      "selected": "builtin",
+      "reason": "根据用户确认的C02设定制作身份和三套服装正面试图；模型和费用未由工具披露。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-019",
+      "stage": "characters",
+      "category": "concept_selection",
+      "subject": "角色发型与图像编辑层数",
+      "options_considered": [
+        {
+          "option_id": "original-image-max-two",
+          "label": "每张以原图单次编辑，最多两层，不叠加人脸",
+          "score": 1,
+          "reason": "用户明确指定编辑方式和层数限制。"
+        }
+      ],
+      "selected": "original-image-max-two",
+      "reason": "傅寒声按剧情拟定自然侧分短发；身份基准图为原图编辑1层，三套服装基于原始换装图再编辑共2层。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-020",
+      "stage": "proposal",
+      "category": "concept_selection",
+      "subject": "制作方案视觉方向",
+      "options_considered": [
+        {
+          "option_id": "restrained-spy-realism",
+          "label": "克制谍战写实",
+          "score": 1,
+          "reason": "人物视线、物件和自然表演承载双主角的试探。"
+        },
+        {
+          "option_id": "urban-noir",
+          "label": "都市黑色悬疑",
+          "score": 0.8,
+          "reason": "雨夜街景与高反差光影突出追踪和潜伏。"
+        },
+        {
+          "option_id": "character-ensemble",
+          "label": "人物关系群像",
+          "score": 0.8,
+          "reason": "以生活空间和人物对话突出关系与情感。"
+        }
+      ],
+      "selected": "restrained-spy-realism",
+      "reason": "用户从三个制作方向中明确选择第 1 项。完整制作方案和参考风格仍待单独审批。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-021",
+      "stage": "proposal",
+      "category": "style_selection",
+      "subject": "Character reference visual style",
+      "options_considered": [
+        {
+          "option_id": "period-realistic-character",
+          "label": "民国真人写实人物参考",
+          "score": 1,
+          "reason": "清晰核对身份与服装，贴合已选择的克制谍战写实方向。"
+        }
+      ],
+      "selected": "period-realistic-character",
+      "reason": "用户明确确认所提出的人物参考风格。",
+      "style_details": {
+        "description": "民国真人写实、自然肤质、清晰脸部和中性背景，以便核对身份与服装。"
+      },
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-022",
+      "stage": "proposal",
+      "category": "style_selection",
+      "subject": "Scene reference visual style",
+      "options_considered": [
+        {
+          "option_id": "shanghai-period-realism",
+          "label": "1930年代上海写实场景参考",
+          "score": 1,
+          "reason": "以写实材质与暖冷光线营造克制的谍战气氛。"
+        }
+      ],
+      "selected": "shanghai-period-realism",
+      "reason": "用户明确确认所提出的场景参考风格。",
+      "style_details": {
+        "description": "1930 年代上海写实质感；室内暖光、窗边冷光、夜景青灰，突出木、布、纸和金属材质；场景参考图中不放人物。"
+      },
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-023",
+      "stage": "proposal",
+      "category": "concept_selection",
+      "subject": "成品输出规格与帧率处理",
+      "options_considered": [
+        {
+          "option_id": "1080p30-motion-interpolation",
+          "label": "1080p 30fps；不足 30fps 时使用插帧",
+          "score": 1,
+          "reason": "用户指定平台交付要求，并明确允许 24fps 样片。"
+        },
+        {
+          "option_id": "1080p30-no-interpolation",
+          "label": "1080p 30fps，禁止插帧",
+          "score": 0,
+          "reason": "此前草案记录的方向。",
+          "rejected_because": "用户明确修订为不足 30fps 时必须插帧补齐。"
+        },
+        {
+          "option_id": "1080p24-master",
+          "label": "1080p 24fps 成片",
+          "score": 0,
+          "reason": "保留候选工作流的源帧率。",
+          "rejected_because": "用户说明平台要求成品 1080p 30fps。"
+        }
+      ],
+      "selected": "1080p30-motion-interpolation",
+      "reason": "用户明确要求成品 1080p 30fps，不足 30fps 通过插帧补齐，样片可以 24fps；具体插帧算法和工具仍待核验与制作方案确认。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-024",
+      "stage": "proposal",
+      "category": "concept_selection",
+      "subject": "插帧与放大路线评估范围",
+      "options_considered": [
+        {
+          "option_id": "multi-route-evaluation",
+          "label": "多种插帧和放大路线全部纳入调研及待评测清单",
+          "score": 1,
+          "reason": "用户要求不要只选择一种，调研并保留所有找到的方案。"
+        },
+        {
+          "option_id": "single-route",
+          "label": "只保留 FFmpeg 插帧与缩放",
+          "score": 0,
+          "reason": "原先的初步基线。",
+          "rejected_because": "用户明确要求保留多种方案并调研，不只选一种。"
+        }
+      ],
+      "selected": "multi-route-evaluation",
+      "reason": "用户明确要求多路线调研；具体安装、付费、生成样片和正式批量仍需按各阶段规则核验及审批。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-025",
+      "stage": "proposal",
+      "category": "concept_selection",
+      "subject": "插帧与放大路线评估范围",
+      "options_considered": [
+        {
+          "option_id": "all-routes-sample-comparison",
+          "label": "全部调研路线纳入样片对比计划",
+          "score": 1,
+          "reason": "用户明确要求全部路线纳入样片对比，并先检查所需模型、插件与费用。"
+        },
+        {
+          "option_id": "multi-route-evaluation",
+          "label": "多种路线纳入调研及待评测清单",
+          "score": 0.8,
+          "reason": "此前批准的多路线调研范围。",
+          "rejected_because": "用户进一步明确全部路线均需列入样片对比计划，先核查安装和费用。"
+        }
+      ],
+      "selected": "all-routes-sample-comparison",
+      "reason": "用户确认全部调研路线纳入样片比较计划；本决定不替代具体安装、付费、素材生成、样片和批量的审批。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-026",
+      "stage": "proposal",
+      "category": "concept_selection",
+      "subject": "插帧与放大路线评估范围",
+      "options_considered": [
+        {
+          "option_id": "free-only-comparison",
+          "label": "只用免费方案进行样片对照",
+          "score": 1,
+          "reason": "用户明确要求只要免费方案。"
+        },
+        {
+          "option_id": "all-routes-sample-comparison",
+          "label": "全部调研路线纳入样片对比计划，包括可能付费的商业方案",
+          "score": 0,
+          "reason": "此前确认的全部路线对照范围。",
+          "rejected_because": "用户进一步明确只要免费方案，付费路线保留历史研究，不进入本次执行预算。"
+        }
+      ],
+      "selected": "free-only-comparison",
+      "reason": "用户要求只采用免费方案；尚未核实免费条件或许可的候选保持待核，不自动安装、付费或生成。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-027",
+      "stage": "proposal",
+      "category": "concept_selection",
+      "subject": "模型使用范围",
+      "options_considered": [
+        {
+          "option_id": "existing-models-only",
+          "label": "仅使用已有模型",
+          "score": 1,
+          "reason": "用户明确要求只使用存在的模型。"
+        },
+        {
+          "option_id": "download-missing-models",
+          "label": "下载缺失模型",
+          "score": 0,
+          "reason": "此前的模型准备计划。",
+          "rejected_because": "用户要求只使用已有模型。"
+        }
+      ],
+      "selected": "existing-models-only",
+      "reason": "只使用现有模型，未找到或需要下载的模型不纳入本次执行；已有模型仍需验证授权、工作流与运行。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-028",
+      "stage": "proposal",
+      "category": "concept_selection",
+      "subject": "插帧与放大路线评估范围",
+      "options_considered": [
+        {
+          "option_id": "existing-free-models-only",
+          "label": "免费且只使用已有模型的路线",
+          "score": 1,
+          "reason": "用户明确只使用已有模型，保留免费限制。"
+        },
+        {
+          "option_id": "free-only-comparison",
+          "label": "免费路线，包括可能需要新增权重的候选",
+          "score": 0,
+          "reason": "此前选定的免费路线范围。",
+          "rejected_because": "用户要求只使用存在的模型。"
+        }
+      ],
+      "selected": "existing-free-models-only",
+      "reason": "缺失权重不下载，已有权重也要核验许可与可运行性；无模型的 FFmpeg 算法仍可考虑。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-029",
+      "stage": "proposal",
+      "category": "concept_selection",
+      "subject": "模型使用范围",
+      "options_considered": [
+        {
+          "option_id": "existing-plus-three-approved",
+          "label": "已有模型及用户指定安装的三个模型",
+          "score": 1,
+          "reason": "用户明确要求安装 RIFE、FILM 和 Real-ESRGAN。"
+        },
+        {
+          "option_id": "existing-models-only",
+          "label": "仅使用原有模型，不安装缺失模型",
+          "score": 0,
+          "reason": "此前指定范围。",
+          "rejected_because": "用户明确指定三项安装例外。"
+        }
+      ],
+      "selected": "existing-plus-three-approved",
+      "reason": "用户指定的 RIFE、FILM、Real-ESRGAN 已安装；其他缺失模型不下载。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-030",
+      "stage": "proposal",
+      "category": "concept_selection",
+      "subject": "插帧与放大路线评估范围",
+      "options_considered": [
+        {
+          "option_id": "existing-plus-approved-rife-film-esrgan",
+          "label": "已有路线及 RIFE、FILM、Real-ESRGAN",
+          "score": 1,
+          "reason": "用户明确要求安装三种模型并保留。"
+        },
+        {
+          "option_id": "existing-free-models-only",
+          "label": "仅原有模型与免费算法",
+          "score": 0,
+          "reason": "此前的候选范围。",
+          "rejected_because": "用户明确要求保留三种模型并安装。"
+        }
+      ],
+      "selected": "existing-plus-approved-rife-film-esrgan",
+      "reason": "RIFE、FILM 和 Real-ESRGAN 加入对比；模型识别不代替实际运行及样片审批。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-031",
+      "stage": "proposal",
+      "category": "concept_selection",
+      "subject": "发行用途",
+      "options_considered": [
+        {
+          "option_id": "commercial-possible",
+          "label": "商业发布或保留商业发布可能",
+          "score": 1,
+          "reason": "用户明确确认。"
+        },
+        {
+          "option_id": "noncommercial-only",
+          "label": "仅非商业",
+          "score": 0,
+          "reason": "许可核对时的备选条件。",
+          "rejected_because": "用户希望保留商业发布可能。"
+        }
+      ],
+      "selected": "commercial-possible",
+      "reason": "用户要求保留商业发布可能，具有非商业使用限制的图像模型不用于项目。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-032",
+      "stage": "proposal",
+      "category": "concept_selection",
+      "subject": "傅寒声参考图发型调整",
+      "options_considered": [
+        {
+          "option_id": "natural-fluffy-soft-part",
+          "label": "自然蓬松短发、少油光、柔和侧分",
+          "score": 1,
+          "reason": "用户选择。"
+        },
+        {
+          "option_id": "existing-hair-v3",
+          "label": "现有发型",
+          "score": 0,
+          "reason": "现有两张参考图展示的发型。",
+          "rejected_because": "用户明确要求调整发型。"
+        }
+      ],
+      "selected": "natural-fluffy-soft-part",
+      "reason": "用户要求调整发型，保留现有脸部、鼻梁浅疤、身材和服装为修改基准；现有基准图与西装图均未获批准作为最终参考。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-033",
+      "stage": "proposal",
+      "category": "render_runtime_selection",
+      "subject": "Final composition runtime",
+      "options_considered": [
+        {
+          "option_id": "ffmpeg",
+          "label": "FFmpeg 基础剪辑与音轨合成",
+          "score": 1,
+          "reason": "用户选择优先稳定的基础合成。"
+        },
+        {
+          "option_id": "remotion",
+          "label": "Remotion 字幕和片头包装",
+          "score": 0.7,
+          "reason": "支持可复用动态包装，实测编码音频存在需校验的延迟。",
+          "rejected_because": "用户选择 FFmpeg 作为最终合成运行时。"
+        },
+        {
+          "option_id": "hyperframes",
+          "label": "HyperFrames 定制动态包装",
+          "score": 0.5,
+          "reason": "支持 HTML/CSS 定制动效。",
+          "rejected_because": "用户选择 FFmpeg 作为最终合成运行时。"
+        }
+      ],
+      "selected": "ffmpeg",
+      "reason": "用户明确选择 FFmpeg 作为最终基础合成运行时，三种模型的样片比较保留；Remotion 仅为待确认包装候选。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-034",
+      "stage": "proposal",
+      "category": "composition_mode",
+      "subject": "Composition authoring mode",
+      "options_considered": [
+        {
+          "option_id": "templated",
+          "label": "可复用模板",
+          "score": 1,
+          "reason": "用户选择稳定且便于36集统一的方案。"
+        },
+        {
+          "option_id": "atelier",
+          "label": "逐项定制",
+          "score": 0,
+          "reason": "提供更独特包装但需额外制作与测试。",
+          "rejected_because": "用户选择可复用模板。"
+        }
+      ],
+      "selected": "templated",
+      "reason": "用户明确选择可复用模板。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-035",
+      "stage": "proposal",
+      "category": "provider_selection",
+      "subject": "Local H3 variant",
+      "options_considered": [
+        {
+          "option_id": "sulphur3-10erosmax-singularityv2-triprism-turbofusion-realism-int8-convrot",
+          "label": "Singularity 10Eros — Sulphur3_10ErosMax_SingularityV2_TriPRISM_TurboFusion_realism_int8_convrot (preferred)",
+          "score": 1.0,
+          "reason": "Installed; API workflow ready."
+        },
+        {
+          "option_id": "minimax-h3-dasiwa-hybridv4-int8",
+          "label": "DaSiWa H3 — minimax_h3_dasiwa_hybridv4_int8",
+          "score": 1.0,
+          "reason": "Installed; API workflow ready."
+        },
+        {
+          "option_id": "minimax-h3-singularity-ref2va-v2-int8",
+          "label": "Singularity — Minimax-h3_Singularity_ref2va_v2_int8",
+          "score": 1.0,
+          "reason": "Installed; API workflow ready."
+        }
+      ],
+      "selected": "sulphur3-10erosmax-singularityv2-triprism-turbofusion-realism-int8-convrot",
+      "reason": "用户已审阅并同意本地 10Eros 候选的制作方案；实际运行、授权与样片验证仍待完成。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-036",
+      "stage": "proposal",
+      "category": "reference_conditioning_selection",
+      "subject": "MiniMax H3 reusable-asset conditioning",
+      "options_considered": [
+        {
+          "option_id": "project_refmod",
+          "label": "已审批人物参考组",
+          "score": 1,
+          "reason": "用户选择 identity_refmod。"
+        },
+        {
+          "option_id": "native_ref2va",
+          "label": "仅场景图",
+          "score": 0,
+          "reason": "备选。",
+          "rejected_because": "用户选择 identity_refmod。"
+        }
+      ],
+      "selected": "project_refmod",
+      "reason": "用户已选择 C01 和 C02 的 identity_refmod；参考组仍待审核。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-037",
+      "stage": "assets",
+      "category": "enhancement_selection",
+      "subject": "SeedVR2 usage policy",
+      "options_considered": [
+        {
+          "option_id": "explicit_only",
+          "label": "SeedVR2 仅在用户明确要求时使用",
+          "score": 1,
+          "reason": "用户认为本次测试耗时过长且效果不理想。"
+        },
+        {
+          "option_id": "default_or_fallback",
+          "label": "默认或自动回退使用 SeedVR2",
+          "score": 0,
+          "reason": "曾作为对照技术测试。",
+          "rejected_because": "用户明确排除默认或自动使用。"
+        }
+      ],
+      "selected": "explicit_only",
+      "reason": "此前 SeedVR2 对照耗时约 37 分 54 秒且用户不满意；今后仅在用户针对当前任务明确要求时使用。此偏好不代表批准其他增强路线。",
+      "user_visible": true,
+      "user_approved": true
+    }
+  ]
+}
