@@ -98,6 +98,37 @@
       "reason": "用户在已完成的 SeedVR2 对照后排除默认使用；本次对照结束，不为其他生产选择增强路线。",
       "user_visible": true,
       "user_approved": true
+    },
+    {
+      "decision_id": "d-004",
+      "stage": "assets",
+      "category": "enhancement_selection",
+      "subject": "Post-enhancement route",
+      "options_considered": [
+        {
+          "option_id": "codeformer_video",
+          "label": "CodeFormer 人脸修复",
+          "score": 1,
+          "reason": "用户明确要求在原视频上测试，并保留原音轨。"
+        },
+        {
+          "option_id": "seedvr2_upscale",
+          "label": "SeedVR2",
+          "score": 0,
+          "reason": "此前对照已完成。",
+          "rejected_because": "用户后续排除默认使用，当前明确要求 CodeFormer。"
+        },
+        {
+          "option_id": "none",
+          "label": "保留原片",
+          "score": 1,
+          "reason": "对照基线。"
+        }
+      ],
+      "selected": "codeformer_video",
+      "reason": "用户要求使用 CodeFormer 处理原视频、保留原音轨并比较一致性、清晰度和耗时。",
+      "user_visible": true,
+      "user_approved": true
     }
   ]
 }
