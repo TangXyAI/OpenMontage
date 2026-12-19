@@ -653,8 +653,10 @@ def write_checkpoint(
             from backlot.state import load_board_state
             from lib.shared_resource_catalog import SharedResourceCatalog
             from lib.shared_resource_migration import migrate_project, approve_project_bindings
+            from lib.project_resource_archive import archive_project_history
             project_dir = pipeline_dir / project_id
             catalog = SharedResourceCatalog(pipeline_dir)
+            archive_project_history(project_dir, catalog)
             result = migrate_project(project_dir, catalog, load_board_state(project_dir))
             approve_project_bindings(project_dir, catalog, checkpoint)
             from lib.shared_resource_catalog import _atomic

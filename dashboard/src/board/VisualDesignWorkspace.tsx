@@ -194,8 +194,8 @@ export function VisualDesignWorkspace({ s, stage, projectId, onMaterialDiagnosti
   const cameraReport = cameraReports.find((item:Data)=>item.id===cameraReportId) ?? cameraReports[0];
   const cameraPlanDraft = cameraReport?.details;
   const hasCameraPlanDraft = Array.isArray(cameraPlanDraft?.scenarios) && cameraPlanDraft.scenarios.length > 0;
-  const shotReports:Data[] = (s.resources?.items || []).filter((item:Data)=>item.kind==='shot_review' && item.stage===stage?.name && Array.isArray(item.details?.shots));
-  const shotReport = shotReports.find((item:Data)=>item.id===shotReportId) ?? shotReports[0];
+  const shotReports:Data[] = (s.resources?.items || []).filter((item:Data)=>item.kind==='shot_review' && item.stage===stage?.name && item.availability!=='unavailable' && item.association_origin?.type!=='conflict' && item.association_origin?.report_conflict!==true && Array.isArray(item.details?.shots) && item.details.shots.length>0);
+  const shotReport = shotReportId ? shotReports.find((item:Data)=>item.id===shotReportId) : shotReports[0];
   const shotDemandReview = shotReport?.details;
   const hasShotDemandReview = Array.isArray(shotDemandReview?.shots) && shotDemandReview.shots.length > 0;
   const storyboardDraft = stage?.review_artifacts?.storyboard_draft;
@@ -308,6 +308,7 @@ export function VisualDesignWorkspace({ s, stage, projectId, onMaterialDiagnosti
     else if (item.kind === 'shot_review') { setShotReportId(item.reportId); setReport('shot_demand_review'); }
     else setReport('staging_draft');
   };
+  const openShotReport = (id:string, trigger:HTMLElement) => { reportTrigger.current=trigger; setMaterialTarget(null); setShotReportId(id); setReport('shot_demand_review'); };
   const closeReport = () => setReport(null);
   const restoreReportFocus = () => reportTrigger.current?.focus();
   const reportValue = report === 'staging_draft' ? (hasStagingDraft ? stagingDraft : null) : report === 'camera_plan_draft' ? (hasCameraPlanDraft ? cameraPlanDraft : null) : report === 'shot_demand_review' ? (hasShotDemandReview ? shotDemandReview : null) : report ? stageArtifacts[report] ?? projectArtifacts[report] : null;
@@ -356,7 +357,7 @@ export function VisualDesignWorkspace({ s, stage, projectId, onMaterialDiagnosti
             availableReports={availableReports}
             headingRef={inspectorHeadingRef}
           />
-        : <ShotInspector shot={selectedShot} assets={buildShotAssets({shot:selectedShot,characters:model.characters,scenes:model.scenes,referenceAssets:stageArtifacts.short_drama_reference_assets ?? projectArtifacts.short_drama_reference_assets,resources:s.resources?.items || [],bindings:s.shared_resource_bindings || []})} projectId={projectId} headingRef={inspectorHeadingRef} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} onOpenReport={openReport} availableReports={availableReports} report={report} materials={materials} onOpenMaterial={openMaterial}/>}
+        : <ShotInspector shot={selectedShot} assets={buildShotAssets({shot:selectedShot,characters:model.characters,scenes:model.scenes,referenceAssets:stageArtifacts.short_drama_reference_assets ?? projectArtifacts.short_drama_reference_assets,resources:s.resources?.items || [],bindings:s.shared_resource_bindings || []})} projectId={projectId} headingRef={inspectorHeadingRef} selectedAsset={selectedAsset} onSelectAsset={setSelectedAsset} onOpenReport={openReport} availableReports={availableReports} report={report} materials={materials} onOpenMaterial={openMaterial} shotReports={shotReports.map(item=>({id:item.id,title:item.title||'逐镜素材检查'}))} onOpenShotReport={openShotReport}/>}
       {selectedShot && (s.resources?.items || []).some((item:Data)=>item.associations?.shot_id === selectedShot.id && !['camera_plan_link','staging_link'].includes(item.kind)) && <details className="vd-related-resources" key={`shot:${selectedShot.id}`}><summary>查看当前镜头资源</summary><Resources items={(s.resources?.items || []).filter((item:Data)=>item.associations?.shot_id === selectedShot.id && !['camera_plan_link','staging_link'].includes(item.kind))} project={projectId} title="当前镜头资源"/></details>}
       {selectedAsset && (s.resources?.items || []).some((item:Data)=>item.associations?.[selectedAsset.kind === 'character' ? 'character_id' : selectedAsset.kind === 'scene' ? 'scene_id' : 'asset_id'] === selectedAsset.id) && <details className="vd-related-resources" key={`${selectedAsset.kind}:${selectedAsset.id}`}><summary>查看当前对象资源</summary><Resources items={(s.resources?.items || []).filter((item:Data)=>item.associations?.[selectedAsset.kind === 'character' ? 'character_id' : selectedAsset.kind === 'scene' ? 'scene_id' : 'asset_id'] === selectedAsset.id)} project={projectId} title="当前对象资源"/></details>}
     </div>

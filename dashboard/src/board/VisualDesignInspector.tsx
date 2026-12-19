@@ -99,6 +99,8 @@ interface ShotInspectorProps {
   projectId: string;
   headingRef?: RefObject<HTMLHeadingElement | null>;
   materials: ShotMaterial[];
+  shotReports: Array<{id:string;title:string}>;
+  onOpenShotReport: (id:string, trigger:HTMLElement) => void;
   onOpenMaterial: (item: ShotMaterial, trigger: HTMLElement) => void;
 }
 
@@ -211,17 +213,20 @@ export function ShotInspectorHeader({shot, headingRef}: {shot: VisualDesignShot;
   </header>;
 }
 
-export function ShotInspector({ shot, assets, projectId, headingRef, selectedAsset, onSelectAsset, onOpenReport, availableReports, report, materials, onOpenMaterial }: ShotInspectorProps) {
+export function ShotInspector({ shot, assets, projectId, headingRef, selectedAsset, onSelectAsset, onOpenReport, availableReports, report, materials, onOpenMaterial, shotReports, onOpenShotReport }: ShotInspectorProps) {
+  const localMaterials=materials.filter(item=>item.kind!=='shot_review');
+  const shotChecks=materials.filter(item=>item.kind==='shot_review');
   return <aside className="vd-inspector" aria-label="镜头检视" data-report={report ?? undefined} data-asset={selectedAsset ? `${selectedAsset.kind}:${selectedAsset.id}` : undefined}>
     {shot ? <>
       <ShotAssetCards assets={assets} projectId={projectId} shotId={shot.id} onSelectAsset={onSelectAsset} headingRef={headingRef}/>
       {shot.view ? <ViewBlock view={shot.view} onSelectAsset={onSelectAsset}/> : null}
       <ScriptBlock shot={shot}/>
-      {materials.length > 0 && <section className="vd-block vd-shot-materials" aria-label="本镜资料"><h3>本镜资料</h3>{materials.map(item => <div className="vd-shot-material" key={item.id}><div><b>{item.title}</b><span>{item.status}</span>{item.recordStatus && <span>记录状态（未核验）：{item.recordStatus}</span>}{item.scope && <p>{item.scope}</p>}</div><button type="button" className="vd-report-button" onClick={event => onOpenMaterial(item, event.currentTarget)}>打开{item.title}</button>{item.kind === 'shot_review' && <section aria-label="逐镜素材检查"><ShotDemandFindings findings={item.findings}/></section>}</div>)}</section>}
+      {localMaterials.length > 0 && <section className="vd-block vd-shot-materials" aria-label="本镜资料"><h3>本镜资料</h3>{localMaterials.map(item => <div className="vd-shot-material" key={item.id}><div><b>{item.title}</b><span>{item.status}</span>{item.recordStatus && <span>记录状态（未核验）：{item.recordStatus}</span>}{item.scope && <p>{item.scope}</p>}</div><button type="button" className="vd-report-button" onClick={event => onOpenMaterial(item, event.currentTarget)}>打开{item.title}</button></div>)}</section>}
+      {shotChecks.length > 0 && <section className="vd-block vd-shot-checks" aria-label="本镜检查"><h3>本镜检查</h3>{shotChecks.map(item=><section key={item.id} aria-label="逐镜素材检查"><p className="vd-shot-check-status">检查记录：{item.status}{item.recordStatus ? ` · 记录状态（未核验）：${item.recordStatus}` : ''}</p><ShotDemandFindings findings={item.findings}/></section>)}</section>}
       <GapsBlock gaps={shot.gaps}/>
       <section className="vd-block vd-report-actions" aria-label="完整报告">
         <h3>完整报告</h3>
-        <div className="vd-report-buttons">{fullReports.map(([kind, label]) => <button key={kind} type="button" className="vd-report-button" disabled={!availableReports.has(kind)} onClick={event => onOpenReport(kind, event.currentTarget)}>{label}</button>)}</div>
+        <div className="vd-report-buttons">{fullReports.map(([kind, label]) => <button key={kind} type="button" className="vd-report-button" disabled={!availableReports.has(kind)} onClick={event => onOpenReport(kind, event.currentTarget)}>{label}</button>)}{shotReports.map(item=><button key={item.id} type="button" className="vd-report-button" onClick={event=>onOpenShotReport(item.id,event.currentTarget)}>打开{item.title}</button>)}</div>
       </section>
       <p className="vd-asset-hint" aria-live="polite">{selectedAsset ? `已选择 ${assetKindLabel(selectedAsset.kind)} ${selectedAsset.id}` : '点击资产查看详情'}</p>
     </> : <div className="vd-inspector-empty">

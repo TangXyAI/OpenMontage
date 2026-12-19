@@ -33,6 +33,7 @@ from backlot.shared_resources import build_resource_view
 from lib.shared_resource_catalog import SharedResourceCatalog
 from lib.shared_resource_bindings import bind_project_resource, read_links
 from lib.shared_resource_migration import migrate_project, project_objects
+from lib.project_resource_archive import archive_all_projects, archive_project_history, archive_resource_index, project_resource_history, project_history_media
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 THUMB_CACHE_DIR = REPO_ROOT / ".backlot" / "thumbs"
@@ -209,12 +210,16 @@ async def _lifespan(app: FastAPI):
 
     task = asyncio.create_task(_watch_projects())
     resource_task = asyncio.create_task(_sync_resource_indexes())
+    archive_task = asyncio.create_task(asyncio.to_thread(archive_all_projects, PROJECTS_DIR))
     app.state.watch_task = task
     try:
         yield
     finally:
         task.cancel()
         resource_task.cancel()
+        archive_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await archive_task
         with suppress(asyncio.CancelledError):
             await task
         with suppress(asyncio.CancelledError):
@@ -245,8 +250,22 @@ def create_app() -> FastAPI:
         catalog = SharedResourceCatalog(PROJECTS_DIR)
         state = await asyncio.to_thread(load_board_state, project_dir)
         diagnostics = await asyncio.to_thread(migrate_project, project_dir, catalog, state)
+        archive_diagnostics = await asyncio.to_thread(archive_project_history, project_dir, catalog)
+        try:
+            index_path = project_dir / 'resource-index.json'
+            if index_path.is_symlink():
+                raise ValueError('invalid resource index')
+            index_data = json.loads(index_path.read_text(encoding='utf-8'))
+            if isinstance(index_data, dict):
+                await asyncio.to_thread(archive_resource_index, project_dir, catalog, index_data)
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, TypeError):
+            archive_diagnostics.append({'reason':'资源历史归档不可用'})
         result = await asyncio.to_thread(build_resource_view, project_dir, state, catalog, at)
         result['diagnostics'].extend(diagnostics['diagnostics'])
+        if archive_diagnostics:
+            result['diagnostics'].append({'reason':'部分历史素材不可核验'})
         if not at:
             objects = project_objects(project_dir, state.get('artifacts'))
             seen = set()
@@ -260,6 +279,52 @@ def create_app() -> FastAPI:
                 if category:
                     result[category].append({'id':'conflict:' + key, 'name':ref.get('id', '未命名资源'), 'data':{'records':[data for local, data in objects if local == ref]}, 'media':[], 'linked':False, 'stale':True, 'conflict':True})
         return result
+
+    @app.get("/api/project/{project_id}/resource-library/project-history")
+    async def local_resource_history(project_id: str, kind: str, entity_id: str, character_id: Optional[str] = None) -> dict:
+        project_dir = _safe_project_dir(project_id)
+        catalog = SharedResourceCatalog(PROJECTS_DIR)
+        try:
+            await asyncio.to_thread(archive_project_history, project_dir, catalog)
+            state = await asyncio.to_thread(load_board_state, project_dir)
+            if kind == 'other':
+                try:
+                    index_path = project_dir / 'resource-index.json'
+                    if index_path.is_symlink(): raise ValueError('invalid resource index')
+                    current = json.loads(index_path.read_text(encoding='utf-8'))
+                except (OSError, ValueError):
+                    current = {}
+            else:
+                current = {'artifacts':state.get('artifacts') or {}}
+            history = await asyncio.to_thread(project_resource_history, project_dir, catalog, kind, entity_id, character_id, current)
+        except (ValueError, TypeError, OSError):
+            raise HTTPException(status_code=400, detail='invalid history query')
+        return {'history': history}
+
+    @app.get("/api/project/{project_id}/resource-library/project-history/media/{snapshot_id}/{digest}")
+    async def local_history_media(project_id: str, snapshot_id: str, digest: str, kind: str, entity_id: str, character_id: Optional[str] = None) -> Response:
+        import io
+        from PIL import Image
+        project_dir = _safe_project_dir(project_id)
+        try:
+            content = await asyncio.to_thread(project_history_media, project_dir, SharedResourceCatalog(PROJECTS_DIR), kind, entity_id, character_id, snapshot_id, digest)
+            with Image.open(io.BytesIO(content)) as image:
+                mime = Image.MIME.get(image.format, 'application/octet-stream')
+        except (ValueError, OSError, KeyError, TypeError):
+            raise HTTPException(status_code=404, detail='history media unavailable')
+        return Response(content, media_type=mime)
+
+    @app.get("/api/project/{project_id}/resource-library/{shared_id}/history")
+    async def resource_history(project_id: str, shared_id: str) -> dict:
+        _safe_project_dir(project_id)
+        catalog = SharedResourceCatalog(PROJECTS_DIR)
+        try:
+            if catalog.get_current(shared_id) is None:
+                raise HTTPException(status_code=404, detail='resource not found')
+            history = await asyncio.to_thread(catalog.list_history, shared_id)
+        except (ValueError, TypeError, OSError):
+            raise HTTPException(status_code=404, detail='resource not found')
+        return {'history': history}
 
     @app.post("/api/project/{project_id}/resource-library/bindings")
     async def project_resource_binding(project_id: str, request: Request, body: dict) -> dict:
@@ -344,6 +409,8 @@ def create_app() -> FastAPI:
             import io
             from PIL import Image
             data = await asyncio.to_thread(_verified_media_bytes, target, sha256)
+            if target.suffix.lower() == '.svg':
+                return Response(data, media_type='image/svg+xml', headers={'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", 'X-Content-Type-Options': 'nosniff'})
             try:
                 with Image.open(io.BytesIO(data)) as image:
                     image = image.convert('RGB')
@@ -375,7 +442,11 @@ def create_app() -> FastAPI:
             if not item or not any(m.get('digest') == digest for m in item.get('media', []) if isinstance(m, dict)):
                 raise ValueError('media not associated')
             target = catalog.root / 'media' / digest
-            if target.is_symlink() or not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+            valid = not target.is_symlink() and target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == digest
+            if revision and not valid:
+                target = catalog.root / 'archive' / 'media' / digest
+                valid = not target.is_symlink() and target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == digest
+            if not valid:
                 raise ValueError('media unavailable')
         except (OSError, ValueError, TypeError):
             raise HTTPException(status_code=404, detail='media unavailable')

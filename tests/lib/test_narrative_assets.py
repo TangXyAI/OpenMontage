@@ -675,6 +675,27 @@ def test_shared_pack_resolves_five_views_in_order(tmp_path):
     assert [v['path'] for v in catalog.data['assets'][asset]['reference_images']]==[v['path'] for v in daily]
 
 
+def test_shared_pack_compatibility_requires_exact_approved_images(tmp_path):
+    import hashlib
+    import json
+    from lib.shared_wardrobe import resolve_shared_wardrobe_views
+    record, baseline, variants = _shared_wardrobe_fixture(tmp_path)
+    variant = variants['daily']; variant['visual_style_sha256'] = 'e' * 64
+    images = [{'role':'identity_baseline','path':baseline['path'],'sha256':baseline['sha256']}, {'role':'garment_anchor','path':variant['anchor_path'],'sha256':variant['anchor_sha256']}]
+    images += [{k:view[k] for k in ('role','path','sha256')} for view in resolve_shared_wardrobe_views(record, variant)]
+    def write(name, value):
+        data=json.dumps(value).encode(); (tmp_path/name).write_bytes(data)
+        return {'path':name,'sha256':hashlib.sha256(data).hexdigest()}
+    approval=write('approval.json',{'user_approved':True,'character_id':'C01','outfit_id':'daily','variant_id':'base','version':1,'images':images[1:]})
+    review={'scope':'shared_wardrobe_pack_compatibility','character_id':'C01','outfit_id':'daily','variant_id':'base','version':1,'source_style_sha256':baseline['visual_style_sha256'],'target_style_sha256':variant['visual_style_sha256'],'images':images,'user_approval':approval,'visual_review':{'method':'llm','model':'test','compatible':True,'detail':'reviewed'}}
+    variant['style_compatibility_review']=write('compatibility.json',review)
+    catalog=NarrativeAssets(tmp_path)
+    assert catalog.put_wardrobe_asset('C01','daily',variant,baseline,description='常服',reference_record=record)
+    (tmp_path/'approval.json').write_text('{}')
+    with pytest.raises(ValueError,match='hash differs'):
+        NarrativeAssets(tmp_path).put_wardrobe_asset('C01','daily',variant,baseline,description='常服',reference_record=record)
+
+
 def test_shared_pack_rejects_changed_image(tmp_path):
     record,baseline,variants=_shared_wardrobe_fixture(tmp_path);catalog=NarrativeAssets(tmp_path)
     (tmp_path/record['shared_portraits']['portrait_front']['path']).write_bytes(b'changed')

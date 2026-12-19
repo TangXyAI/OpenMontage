@@ -10,7 +10,7 @@ class ResourceBoundary extends Component<{children:ReactNode;title:string},{fail
   render(){return this.state.failed ? <article className="resource-card" role="alert">{this.props.title}：资源记录无法显示</article> : this.props.children;}
 }
 
-function Resource({item, project, planTitle}:{item:Data;project:string;planTitle?:string}) {
+function Resource({item, project, planTitle, extra}:{item:Data;project:string;planTitle?:string;extra?:ReactNode}) {
   const [failed,setFailed]=useState(false);
   const details=item.details && typeof item.details==='object' ? item.details : {};
   const overlay=details.overlay;
@@ -27,12 +27,13 @@ function Resource({item, project, planTitle}:{item:Data;project:string;planTitle
     {url&&!failed&&item.media_type==='audio'&&<audio src={url} controls preload="none" onError={()=>setFailed(true)}/>}
     {url&&!['image','video','audio'].includes(item.media_type)&&(/\.html?$/i.test(item.path) ? <iframe title={`${item.title||'审阅资料'}预览`} sandbox="" src={url}/> : <a href={url} target="_blank" rel="noreferrer">打开资源</a>)}
     {(failed||item.availability==='unavailable')&&<p role="status">资源不可用：{item.unavailable_reason||'媒体加载失败'}</p>}
+    {extra}
 
   </article>;
 }
 
-export function Resources({items,issues=[],project,title='项目资源'}:{items:Data[];issues?:string[];project:string;title?:string}) {
+export function Resources({items,issues=[],project,title='项目资源',renderExtra}:{items:Data[];issues?:string[];project:string;title?:string;renderExtra?:(item:Data)=>ReactNode}) {
   if(!items.length&&!issues.length)return null;
   const byId=new Map(items.map(item=>[item.id,item]));
-  return <section className="resource-list" aria-label={title}><h2>{title}</h2>{issues.map((issue,index)=><p role="alert" key={index}>{issue}</p>)}<div className="resource-grid">{items.map(item=><ResourceBoundary key={item.id} title={typeof item.title==='string'?item.title:'资源'}><Resource item={item} project={project} planTitle={byId.get(item.associations?.plan_id)?.title}/></ResourceBoundary>)}</div></section>;
+  return <section className="resource-list" aria-label={title}><h2>{title}</h2>{issues.map((issue,index)=><p role="alert" key={index}>{issue}</p>)}<div className="resource-grid">{items.map(item=><ResourceBoundary key={item.id} title={typeof item.title==='string'?item.title:'资源'}><Resource item={item} project={project} planTitle={byId.get(item.associations?.plan_id)?.title} extra={renderExtra?.(item)}/></ResourceBoundary>)}</div></section>;
 }

@@ -209,6 +209,22 @@ class TestBacklotServerApi:
         assert passthrough.status_code == 200
         assert passthrough.content == b"hello"
 
+    def test_verified_svg_thumbnail_preserves_digest_checks_and_restricts_content(self, client, projects_root):
+        import hashlib
+        project = _make_project(projects_root, 'svg-thumb')
+        svg = project / 'assets' / 'images' / 'sketch.svg'
+        svg.parent.mkdir(parents=True, exist_ok=True)
+        svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>')
+        digest = hashlib.sha256(svg.read_bytes()).hexdigest()
+        url = '/thumb/svg-thumb/assets/images/sketch.svg'
+        response = client.get(url, params={'sha256': digest})
+        assert response.status_code == 200
+        assert response.headers['content-type'].startswith('image/svg+xml')
+        assert "default-src 'none'" in response.headers['content-security-policy']
+        assert response.content == svg.read_bytes()
+        svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+        assert client.get(url, params={'sha256': digest}).status_code == 409
+
 
 class TestBacklotHostValidation:
     @pytest.mark.parametrize(
@@ -423,3 +439,29 @@ class TestProjectResourceLibrary:
         _write_png(image,(10,150,80))
         assert client.get(f'/media/changed-image/{url}',params=params).status_code == 409
         assert client.get(f'/thumb/changed-image/{url}',params=params).status_code == 409
+
+    def test_resource_history_shows_archived_revision(self, client, projects_root):
+        from lib.shared_resource_catalog import SharedResourceCatalog
+        p=_make_project(projects_root,'history-demo')
+        _write_json(p/'artifacts'/'short_drama_outline.json',{'scenes':[{'id':'S01','name':'旧场景'}]})
+        current=client.get('/api/project/history-demo/resource-library').json()['scenes'][0]
+        c=SharedResourceCatalog(projects_root); source=c.get_current(current['id'])
+        c.put_current({**source,'data':{'id':'S01','name':'新场景'}},source['revision'])
+        response=client.get(f"/api/project/history-demo/resource-library/{current['id']}/history")
+        assert response.status_code==200
+        assert response.json()['history'][0]['data']['name']=='旧场景'
+        assert (c.root/'archive'/'objects'/current['id']/(source['revision']+'.json')).exists()
+
+    def test_archived_project_history_media_stays_bound_to_character(self, client, projects_root):
+        import hashlib
+        p=_make_project(projects_root,'historical-character'); image=p/'assets/images/characters/C01/front.png'; _write_png(image)
+        digest=hashlib.sha256(image.read_bytes()).hexdigest()
+        snapshot={'stage':'characters','timestamp':'2026-01-01T00:00:00Z','artifacts':{'short_drama_characters':{'characters':[{'id':'C01','name':'旧角色'}]},'short_drama_reference_assets':{'character_references':[{'character_id':'C01','shared_portraits':{'portrait_front':{'path':'assets/images/characters/C01/front.png','sha256':digest}}}]}}}
+        _write_json(p/'history'/'old.json',snapshot)
+        response=client.get('/api/project/historical-character/resource-library/project-history',params={'kind':'character','entity_id':'C01'})
+        assert response.status_code==200
+        record=response.json()['history'][0]; assert record['media'][0]['digest']==digest
+        image.unlink()
+        path=f"/api/project/historical-character/resource-library/project-history/media/{record['snapshot']}/{digest}"
+        assert client.get(path,params={'kind':'character','entity_id':'C01'}).status_code==200
+        assert client.get(path,params={'kind':'character','entity_id':'C02'}).status_code==404

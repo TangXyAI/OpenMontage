@@ -700,7 +700,7 @@ function inventoryByName(entries, label, report) {
   return inventory;
 }
 
-function currentCharacterStyle(proposal, decisionLog) {
+export function currentCharacterStyle(proposal, decisionLog) {
   const decision = (decisionLog.decisions || []).findLast((row) => (
     row.category === "style_selection" && row.subject === "Character reference visual style"
   ));
@@ -780,7 +780,7 @@ async function resolveCharacterImages(projectRoot, record, views, directory) {
   return images;
 }
 
-async function validateSharedWardrobeRecord(projectRoot, record, profile, styleHash, inventoryStyleHash, selectedKeys) {
+export async function validateSharedWardrobeRecord(projectRoot, record, profile, styleHash, inventoryStyleHash, selectedKeys) {
   const id = record.character_id;
   const directory = `assets/images/characters/${id}`;
   const baseline = record.identity_baseline;
@@ -814,7 +814,7 @@ async function validateSharedWardrobeRecord(projectRoot, record, profile, styleH
       if (node.origin_evidence?.kind === 'text_generation') assert(node.origin_evidence.source_tool === baseline.source_tool && node.origin_evidence.prompt_sha256 === baseline.source_prompt_sha256, `Character ${id} origin provenance differs`);
     }
   }
-  async function checkPortraits(requireComplete) {
+  async function checkPortraits(requireComplete, compatible = false) {
     const portraits = record.shared_portraits || {};
     for (const role of ['portrait_front','portrait_side']) {
       const view = portraits[role];
@@ -834,7 +834,7 @@ async function validateSharedWardrobeRecord(projectRoot, record, profile, styleH
         expectedParent = front.lineage_node_id;
       }
       assert(node.inputs?.length === 1 && node.inputs[0].role === 'edit_target' && node.inputs[0].node_id === expectedParent, `Shared portrait ${role} identity target differs`);
-      if (requireComplete) assert(view.status === 'approved' && view.approved === true && view.visual_style_sha256 === styleHash, `Shared portrait ${role} is not approved`);
+      if (requireComplete) assert(view.status === 'approved' && view.approved === true && (view.visual_style_sha256 === styleHash || (compatible && view.visual_style_sha256 === baseline.visual_style_sha256)), `Shared portrait ${role} is not approved`);
     }
   }
   const approved = [], stale = [], errors = [];
@@ -856,11 +856,25 @@ async function validateSharedWardrobeRecord(projectRoot, record, profile, styleH
       assert(ANCHOR_STATUSES.includes(variant.status) && typeof variant.approved === 'boolean' && (variant.status === 'approved') === variant.approved, `Wardrobe ${key} has inconsistent approval`);
       const isFinal = isApproved(variant);
       try {
+        let compatible = false;
+        if (isFinal && baseline.visual_style_sha256 !== styleHash && variant.style_compatibility_review) {
+          const ref = variant.style_compatibility_review;
+          const file = await requireFile(projectRoot, ref.path, 'Pack compatibility review');
+          await verifyReferenceHash(file, ref.sha256, 'Pack compatibility review');
+          const review = JSON.parse(await readFile(file, 'utf8'));
+          const approvalFile = await requireFile(projectRoot, review.user_approval?.path, 'Pack user approval');
+          await verifyReferenceHash(approvalFile, review.user_approval?.sha256, 'Pack user approval');
+          const approval = JSON.parse(await readFile(approvalFile, 'utf8'));
+          const images = [{role:'identity_baseline',path:baseline.path,sha256:baseline.sha256},{role:'garment_anchor',path:variant.anchor_path,sha256:variant.anchor_sha256},...resolveSharedWardrobeViews(record,variant).map(({role,path,sha256})=>({role,path,sha256}))];
+          const visual=review.visual_review;
+          assert(review.scope==='shared_wardrobe_pack_compatibility' && review.character_id===id && review.outfit_id===group.outfit_id && review.variant_id===variant.variant_id && review.version===variant.version && review.source_style_sha256===baseline.visual_style_sha256 && review.target_style_sha256===styleHash && canonicalJson(review.images)===canonicalJson(images) && visual?.method==='llm' && typeof visual.model==='string' && visual.model.trim() && visual.compatible===true && typeof visual.detail==='string' && visual.detail.trim() && approval.user_approved===true && approval.character_id===id && approval.outfit_id===group.outfit_id && approval.variant_id===variant.variant_id && approval.version===variant.version && canonicalJson(approval.images)===canonicalJson(images.slice(1)), `Wardrobe ${key} compatibility evidence differs`);
+          compatible = true;
+        }
         const views = variant.views || [];
         const hasImages = baseline.status !== 'planned' || variant.anchor_path || views.length || Object.keys(record.shared_portraits || {}).length;
         if (!hasImages && !isFinal) continue;
         await checkBaseline();
-        await checkPortraits(isFinal);
+        await checkPortraits(isFinal, compatible);
         assert(!hasStaleMarker(variant, views), `Wardrobe ${key} is stale`);
         if (variant.anchor_path || isFinal) {
           requireImageProvenance(variant, `Wardrobe ${key} anchor`, 'anchor_');
@@ -882,8 +896,8 @@ async function validateSharedWardrobeRecord(projectRoot, record, profile, styleH
         assert(baseline.status === 'approved' && profile.visual_identity?.approval === 'approved' && outfit.approval === 'approved', `Wardrobe ${key} requires approved identity and outfit`);
         assert(variant.anchor_status === 'approved' && approvedGhostReview(variant), `Wardrobe ${key} requires image-specific garment review`);
         assert(variant.identity_sha256 === visualIdentityDigest(profile) && baseline.identity_sha256 === variant.identity_sha256 && variant.outfit_sha256 === outfitDigest(outfit) && variant.variant_sha256 === variantDigest(variant), `Wardrobe ${key} identity or outfit differs`);
-        assert(variant.identity_baseline_sha256 === baseline.sha256 && baseline.visual_style_sha256 === styleHash && styleHash === inventoryStyleHash && variant.visual_style_sha256 === styleHash && variant.anchor_visual_style_sha256 === styleHash, `Wardrobe ${key} baseline or style differs`);
-        assert(resolved.every(view => view.status === 'approved' && view.approved === true && view.visual_style_sha256 === styleHash), `Wardrobe ${key} requires approved current views`);
+        assert(variant.identity_baseline_sha256 === baseline.sha256 && (baseline.visual_style_sha256 === styleHash || compatible) && styleHash === inventoryStyleHash && variant.visual_style_sha256 === styleHash && variant.anchor_visual_style_sha256 === styleHash, `Wardrobe ${key} baseline or style differs`);
+        assert(resolved.every(view => view.status === 'approved' && view.approved === true && (view.visual_style_sha256 === styleHash || (compatible && ['portrait_front','portrait_side'].includes(view.role) && view.visual_style_sha256 === baseline.visual_style_sha256))), `Wardrobe ${key} requires approved current views`);
         approved.push({character_id:id,outfit_id:group.outfit_id,variant_id:variant.variant_id,version:variant.version});
       } catch (error) {
         if (selectedKeys) throw error;

@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from functools import lru_cache
 from backlot.resource_shot_links import derive_shot_links
+from backlot.resource_wardrobe_links import derive_wardrobe_groups
 
 INDEX = 'resource-index.json'
 
@@ -128,29 +129,41 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
                 review_bindings.update({(name, key): (ref.get('path'), ref.get('sha256')) for key, ref in refs.items() if isinstance(ref, dict) and isinstance(ref.get('path'), str) and isinstance(ref.get('sha256'), str)})
         except (OSError, ValueError, UnicodeError, AttributeError):
             pass
-    decisions: dict[str, list[tuple[bool, datetime | None]]] = {}
+    decisions: dict[tuple[str | None, str], list[tuple[bool, datetime | None]]] = {}
     for evidence in reviews.values():
         decision = evidence.get('user_approved')
-        image = evidence.get('image')
-        if not isinstance(decision, bool) or not isinstance(image, dict) or not isinstance(image.get('sha256'), str):
+        if not isinstance(decision, bool):
             continue
-        timestamp = evidence.get('approved_at') if decision else evidence.get('rejected_at')
+        image = evidence.get('image')
+        images = [image] if isinstance(image, dict) else []
+        if isinstance(evidence.get('images'), list):
+            images.extend(row for row in evidence['images'] if isinstance(row, dict))
+        if isinstance(evidence.get('image_path'), str) and isinstance(evidence.get('sha256'), str):
+            images.append({'path': evidence['image_path'], 'sha256': evidence['sha256']})
+        if isinstance(evidence.get('image_path'), str) and isinstance(evidence.get('image_sha256'), str):
+            images.append({'path': evidence['image_path'], 'sha256': evidence['image_sha256']})
+        timestamp = (evidence.get('approved_at') if decision else evidence.get('rejected_at')) or evidence.get('recorded_at')
         try:
             moment = datetime.fromisoformat(timestamp.replace('Z', '+00:00')) if isinstance(timestamp, str) else None
             if moment is not None and moment.utcoffset() is None:
                 moment = None
         except ValueError:
             moment = None
-        decisions.setdefault(image['sha256'], []).append((decision, moment))
-    approved_hashes = set()
-    for digest, values in decisions.items():
+        for row in images:
+            digest, path = row.get('sha256'), row.get('path')
+            if isinstance(digest, str) and (path is None or isinstance(path, str)):
+                decisions.setdefault((path, digest), []).append((decision, moment))
+    def approved(values):
+        if not values:
+            return False
         if all(value for value, _ in values):
-            approved_hashes.add(digest)
-        elif all(moment is not None for _, moment in values):
+            return True
+        if all(moment is not None for _, moment in values):
             latest = max(moment for _, moment in values if moment is not None)
             latest_values = {value for value, moment in values if moment == latest}
-            if latest_values == {True}:
-                approved_hashes.add(digest)
+            return latest_values == {True}
+        return False
+    approved_hashes = {digest for (path, digest), values in decisions.items() if path is None and approved(values)}
     mapped_reviews = set()
     index = root / INDEX
     if index.exists():
@@ -277,7 +290,15 @@ def read_resources(project_dir: Path, stages: list[dict], artifacts: dict) -> di
             item['details'] = data if isinstance(data, dict) else {'value': data}
         except (OSError, ValueError, UnicodeError) as exc:
             item.update(availability='unavailable', unavailable_reason=str(exc), status='未知（资源不可验证）', approval_verified=False)
+    for item in items:
+        path, digest = item.get('path'), item.get('sha256')
+        if item.get('availability') != 'available' or not isinstance(path, str) or not isinstance(digest, str):
+            continue
+        values = decisions.get((path, digest), []) + decisions.get((None, digest), [])
+        if values:
+            item['approval_verified'] = approved(values)
     derive_shot_links(root, items, artifacts)
+    derive_wardrobe_groups(items, root)
     # Explicit records have the authoritative title, relationships, and review
     # bindings; do not show the automatic discovery of the same file twice.
     recorded_paths = {item.get('path') for item in items if not item.get('automatically_discovered') and item.get('path') and item.get('availability') == 'available'}
@@ -363,6 +384,10 @@ def sync_generated_resources(project_dir: Path) -> bool:
         automatic = sorted(discovered.values(), key=lambda item: item['path'])
         if current == automatic:
             return False
+        from lib.project_resource_archive import archive_resource_index
+        from lib.shared_resource_catalog import SharedResourceCatalog
+        catalog = SharedResourceCatalog(root.parent)
+        archive_resource_index(root, catalog, data)
         data['items'] = manual + automatic
         temporary = None
         try:
@@ -373,6 +398,7 @@ def sync_generated_resources(project_dir: Path) -> bool:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, path)
+            archive_resource_index(root, catalog, data)
         finally:
             if temporary and os.path.exists(temporary):
                 os.unlink(temporary)
@@ -389,6 +415,10 @@ def upsert_resource(project_dir: Path, record: dict) -> None:
         data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {'version': 1, 'items': []}
         if not isinstance(data, dict) or data.get('version') != 1 or not isinstance(data.get('items'), list):
             raise ValueError('unsupported resource index')
+        from lib.project_resource_archive import archive_resource_index
+        from lib.shared_resource_catalog import SharedResourceCatalog
+        catalog = SharedResourceCatalog(root.parent)
+        archive_resource_index(root, catalog, data)
         items = data['items']
         for i, old in enumerate(items):
             if isinstance(old, dict) and old.get('id') == record['id']:
@@ -405,6 +435,7 @@ def upsert_resource(project_dir: Path, record: dict) -> None:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temp, path)
+            archive_resource_index(root, catalog, data)
         finally:
             if temp and os.path.exists(temp):
                 os.unlink(temp)

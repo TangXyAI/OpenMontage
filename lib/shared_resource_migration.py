@@ -119,7 +119,7 @@ def migrate_project(project_dir: Path, catalog: SharedResourceCatalog, project_s
                     # Only a change in this project's own structured source may update the catalog.
                     try:
                         updated = catalog.put_current({'id': link['shared_id'], 'kind': ref['kind'], 'data': data, 'media': media}, link['revision'])
-                    except (RevisionConflict, ValueError):
+                    except (RevisionConflict, ValueError, OSError):
                         diagnostics.append({'local_ref': ref, 'reason': '资源更新冲突，待确认'})
                     else:
                         link.update(revision=updated['revision'], source_digest=digest)

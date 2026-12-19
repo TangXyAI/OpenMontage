@@ -180,6 +180,17 @@ def derive_shot_links(root: Path, items: list[dict], artifacts: dict) -> None:
         associations = item.get('associations')
         if not isinstance(details, dict) or not isinstance(associations, dict):
             continue
+        shots = details.get('shots') if isinstance(details.get('shots'), list) else []
+        references = details.get('reference_assets') if isinstance(details.get('reference_assets'), list) else []
+        projected = []
+        for shot in shots:
+            if not isinstance(shot, dict) or not isinstance(shot.get('shot_id'), str) or not isinstance(shot.get('asset_ids'), list) or sum(isinstance(row, dict) and row.get('shot_id') == shot['shot_id'] for row in shots) != 1:
+                continue
+            for ref in references:
+                if isinstance(ref, dict) and isinstance(ref.get('id'), str) and ref['id'] in shot['asset_ids'] and isinstance(ref.get('path'), str) and isinstance(ref.get('sha256'), str):
+                    projected.append({'shot_id': shot['shot_id'], 'id': ref['id'], 'path': ref['path'], 'sha256': ref['sha256']})
+        if projected:
+            item['shot_scene_references'] = projected
         report = associations.get('report_id')
         if not isinstance(report, (str, int)) or isinstance(report, bool):
             continue

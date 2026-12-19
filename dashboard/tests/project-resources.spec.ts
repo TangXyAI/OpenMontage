@@ -55,3 +55,23 @@ test('道具状态资料在缺图时仍可查看', async ({page}) => {
   await expect(dialog.locator('figcaption').getByText('破损',{exact:true})).toBeVisible();
   await expect(dialog.getByText('暂无图片')).toBeVisible();
 });
+
+test('资源详情查看归档历史且当前列表只显示当前版本', async ({page})=>{
+  const library={characters:[],scenes:[{id:'resource-id',name:'周宅',data:{name:'当前场景'},revision:'new',media:[],linked:true}],props:[],wardrobe:[],other:[],diagnostics:[]};
+  await page.route('**/api/project/demo/resource-library',route=>route.fulfill({json:library}));
+  await page.route('**/api/project/demo/resource-library/resource-id/history',route=>route.fulfill({json:{history:[{revision:'old',at:'2026-12-18T01:00:00Z',available:true,data:{name:'原场景'},media:[]}]}}));
+  await page.goto('/p/demo/resources?static=1'); await page.getByRole('button',{name:/场景/}).click();
+  await expect(page.getByRole('button',{name:/周宅/})).toHaveCount(1); await page.getByRole('button',{name:/周宅/}).click();
+  await page.getByRole('button',{name:'查看历史'}).click();
+  await expect(page.locator('.library-history-entry > strong').getByText('原场景')).toBeVisible();
+});
+
+test('人物与普通素材可查看项目归档历史', async ({page})=>{
+  const library:any={characters:[{id:'C01',name:'甲',type:'主角',outfits:[]}],scenes:[],props:[],wardrobe:[],other:[{id:'asset-1',title:'旧式素材',kind:'asset',availability:'metadata',associations:{}}],diagnostics:[]};
+  await page.route('**/api/project/demo/resource-library',route=>route.fulfill({json:library}));
+  await page.route('**/api/project/demo/resource-library/project-history?*',route=>{const kind=new URL(route.request().url()).searchParams.get('kind');return route.fulfill({json:{history:[{revision:'old',snapshot:'snap',at:null,available:true,data:{name:kind==='character'?'旧人物':'旧素材'},media:[]}]}});});
+  await page.goto('/p/demo/resources?static=1'); await page.getByRole('button',{name:/甲/}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'查看历史'}).click(); await expect(page.getByRole('dialog').locator('.library-history-entry > strong')).toHaveText('旧人物');
+  await page.keyboard.press('Escape'); await page.getByRole('button',{name:/其他/}).click();
+  const asset=page.getByRole('article').filter({hasText:'旧式素材'}); await asset.getByRole('button',{name:'查看历史'}).click(); await expect(asset.locator('.library-history-entry > strong')).toHaveText('旧素材');
+});

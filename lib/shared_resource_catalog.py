@@ -100,6 +100,8 @@ class SharedResourceCatalog:
                 previous = self.get_revision(resource_id, expected_revision)
                 if previous is None or previous['kind'] != record['kind']:
                     raise ValueError('resource kind cannot change')
+                if revision != expected_revision:
+                    self._archive_revision(resource_id, expected_revision)
             path = self.root / 'objects' / resource_id / 'revisions' / (revision + '.json')
             if path.exists():
                 if path.read_bytes() != data:
@@ -112,17 +114,31 @@ class SharedResourceCatalog:
         return {**payload, 'revision': revision}
 
     def get_revision(self, shared_id: str, digest: str) -> dict | None:
-        path = self.root / 'objects' / _id(shared_id) / 'revisions' / (_digest(digest) + '.json')
-        try:
-            data = path.read_bytes()
-            if hashlib.sha256(data).hexdigest() != digest:
-                raise ValueError('corrupt revision')
-            value = json.loads(data)
-            if value.get('id') != shared_id:
-                raise ValueError('revision id mismatch')
-            return {**value, 'revision': digest}
-        except FileNotFoundError:
-            return None
+        resource_id = _id(shared_id)
+        digest = _digest(digest)
+        paths = [self.root / 'objects' / resource_id / 'revisions' / (digest + '.json'), self.root / 'archive' / 'objects' / resource_id / (digest + '.json')]
+        corrupt = False
+        for path in paths:
+            try:
+                if path.is_symlink():
+                    corrupt = True
+                    continue
+                data = path.read_bytes()
+                if hashlib.sha256(data).hexdigest() != digest:
+                    corrupt = True
+                    continue
+                value = json.loads(data)
+                if value.get('id') != shared_id:
+                    corrupt = True
+                    continue
+                return {**value, 'revision': digest}
+            except FileNotFoundError:
+                continue
+            except (ValueError, TypeError, AttributeError):
+                corrupt = True
+        if corrupt:
+            raise ValueError('corrupt revision')
+        return None
 
     def get_current(self, shared_id: str) -> dict | None:
         revision = self._index().get(_id(shared_id))
@@ -130,6 +146,79 @@ class SharedResourceCatalog:
 
     def list_current(self) -> list[dict]:
         return [item for key in self._index() if (item := self.get_current(key)) is not None]
+
+    def _archive_revision(self, shared_id: str, digest: str) -> None:
+        item = self.get_revision(shared_id, digest)
+        if item is None:
+            raise ValueError('historical revision unavailable')
+        source = self.root / 'objects' / _id(shared_id) / 'revisions' / (_digest(digest) + '.json')
+        target = self.root / 'archive' / 'objects' / shared_id / (digest + '.json')
+        data = source.read_bytes() if source.exists() and not source.is_symlink() else b''
+        if hashlib.sha256(data).hexdigest() != digest and target.exists() and not target.is_symlink():
+            data = target.read_bytes()
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError('historical revision corrupt')
+        if target.is_symlink():
+            raise ValueError('invalid archive path')
+        if target.exists() and target.read_bytes() != data:
+            raise ValueError('archive revision conflict')
+        if not target.exists():
+            _atomic(target, data)
+        for media in item.get('media', []):
+            media_digest = _digest(media['digest'])
+            original = self.root / 'media' / media_digest
+            archived = self.root / 'archive' / 'media' / media_digest
+            media_data = original.read_bytes() if original.exists() and not original.is_symlink() else b''
+            if hashlib.sha256(media_data).hexdigest() != media_digest and archived.exists() and not archived.is_symlink():
+                media_data = archived.read_bytes()
+            if hashlib.sha256(media_data).hexdigest() != media_digest:
+                raise ValueError('historical media corrupt')
+            if archived.is_symlink():
+                raise ValueError('invalid archive path')
+            if archived.exists() and archived.read_bytes() != media_data:
+                raise ValueError('archive media conflict')
+            if not archived.exists():
+                _atomic(archived, media_data)
+
+    def archive_existing_history(self) -> list[dict]:
+        """Idempotently copy recorded superseded revisions, preserving originals."""
+        index = self._index()
+        events = _history(self.root / 'history.jsonl') or []
+        diagnostics = []
+        seen = set()
+        for event in events:
+            resource_id, digest = event.get('id'), event.get('revision')
+            if (resource_id, digest) in seen or index.get(resource_id) == digest:
+                continue
+            seen.add((resource_id, digest))
+            try:
+                self._archive_revision(resource_id, digest)
+            except (OSError, ValueError, KeyError, TypeError):
+                diagnostics.append({'id':resource_id, 'revision':digest, 'reason':'历史素材不可核验'})
+        return diagnostics
+
+    def list_history(self, shared_id: str) -> list[dict]:
+        shared_id = _id(shared_id)
+        current = self._index().get(shared_id)
+        events = _history(self.root / 'history.jsonl') or []
+        result = []
+        seen = set()
+        for event in reversed(events):
+            digest = event.get('revision')
+            if event.get('id') != shared_id or digest == current or digest in seen:
+                continue
+            seen.add(digest)
+            try:
+                self._archive_revision(shared_id, digest)
+                item = self.get_revision(shared_id, digest)
+                result.append({'revision':digest,'at':event.get('at'),'available':True,'data':item.get('data',{}),'media':item.get('media',[])})
+            except (OSError, ValueError, KeyError, TypeError):
+                try:
+                    item = self.get_revision(shared_id, digest) or {}
+                except (OSError, ValueError, KeyError, TypeError):
+                    item = {}
+                result.append({'revision':digest,'at':event.get('at'),'available':False,'data':item.get('data',{}),'media':[]})
+        return result
 
     def list_at(self, at: str) -> list[dict] | None:
         try:

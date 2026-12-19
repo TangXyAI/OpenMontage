@@ -332,7 +332,7 @@ test('多个项目报告按各自的数据关联显示资料', async ({ page }) 
   await expect(dialog.getByRole('heading',{name:'甲资料'})).toHaveCount(0);
 });
 
-test('多份逐镜报告分别从本镜资料打开', async ({page}) => {
+test('多份逐镜报告分别从完整报告打开', async ({page}) => {
   const state:any=visualDesignState();
   const report=(id:string)=>({id,kind:'shot_review',stage:'visual_design',availability:'metadata',title:`报告${id}`,details:{scope:`范围${id}`,shots:[{shot_id:'E01-01-C01',number:1,title:`镜头${id}`,findings:[{category:'场景',status:'待确认',detail:`结果${id}`}]}]},associations:{report_id:id}});
   state.resources={items:[report('甲'),report('乙'),{id:'other',kind:'review',title:'仅乙资料',stage:'visual_design',details:{note:'乙关联'},associations:{report_id:'乙'}}]};
@@ -459,6 +459,7 @@ test('shot inspector collapses the H3 prompt, shows gaps, and selects assets', a
   await expect(inspector.locator('.vd-status')).toHaveCSS('color', 'rgb(47, 107, 79)');
   await expect(inspector.locator('.vd-asset-hint')).toHaveText('点击资产查看详情');
   await inspector.getByRole('button', { name: '人物 沈知微' }).click();
+  await page.getByRole('dialog',{name:'沈知微 · 人物参考'}).getByRole('button',{name:'查看人物档案'}).click();
   await expect(inspector).toHaveAttribute('data-asset', 'character:C01');
   await expect(inspector.getByText('已选择 人物 C01')).toBeVisible();
   await inspector.getByRole('button', { name: '返回镜头' }).click();
@@ -571,6 +572,7 @@ test('asset mode report buttons open the matching artifact', async ({ page }) =>
   await page.locator('.vd-shot-card').nth(1).click();
   const inspector = page.locator('.vd-inspector');
   await inspector.getByRole('button', { name: '人物 沈知微' }).click();
+  await page.getByRole('dialog',{name:'沈知微 · 人物参考'}).getByRole('button',{name:'查看人物档案'}).click();
   await inspector.getByRole('button', { name: '打开完整角色档案' }).click();
   await expect(page.getByRole('dialog').getByText('CAST STATUS')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -651,6 +653,7 @@ test('character and scene asset modes render from the model', async ({ page }) =
   await page.locator('.vd-shot-card').nth(1).click();
   const inspector = page.locator('.vd-inspector');
   await inspector.getByRole('button', { name: '人物 沈知微' }).click();
+  await page.getByRole('dialog',{name:'沈知微 · 人物参考'}).getByRole('button',{name:'查看人物档案'}).click();
   await expect(inspector.locator('.vd-asset-mode')).toContainText('主角');
   await expect(inspector.locator('.vd-asset-mode')).toContainText('outfit 包');
   await expect(inspector.locator('.vd-asset-mode')).toContainText('纯文本');
@@ -715,6 +718,7 @@ test('keyboard selection moves focus into the inspector', async ({ page }) => {
   await expect(page.locator('p.vd-sr-only[role="status"]')).toContainText('已选择镜头 02');
   await page.locator('.vd-inspector').getByRole('button', { name: '人物 沈知微' }).focus();
   await page.keyboard.press('Enter');
+  await page.getByRole('dialog',{name:'沈知微 · 人物参考'}).getByRole('button',{name:'查看人物档案'}).click();
   await expect(page.locator('.vd-asset-head h2')).toBeFocused();
   await page.getByRole('button', { name: '返回镜头' }).focus();
   await page.keyboard.press('Enter');
@@ -861,4 +865,79 @@ test('打开原图后素材失效时关闭旧预览', async ({page}) => {
   await page.getByRole('button',{name:'放大S01-V1图片'}).first().click(); const dialog=page.getByRole('dialog',{name:'S01-V1 · 原图'}); await expect(dialog).toBeVisible();
   state.resources.items[0].availability='unavailable';
   await expect(dialog).toBeHidden({timeout:12000});
+});
+
+test('场景与锚图合为一个资产卡，机位单独显示', async ({page})=>{
+  await open(page); await page.locator('.vd-shot-card').first().click();
+  const assets=page.getByLabel('本镜资产');
+  await expect(assets.getByRole('button',{name:'场景 渡船'})).toBeVisible();
+  await expect(assets.getByRole('button',{name:'锚图 S01-V1'})).toBeVisible();
+  const sceneCard=assets.locator('.vd-shot-asset').filter({has:page.getByRole('button',{name:'场景 渡船'})});
+  await expect(sceneCard.getByRole('button',{name:'锚图 S01-V1'})).toBeVisible();
+  await expect(assets.getByText('机位视图')).toBeVisible();
+});
+
+test('同套服装以全屏原图展示多视角', async ({page})=>{
+  const state:any=visualDesignState(); const digest='a'.repeat(64);
+  state.resources={items:['anchor','front','side'].map(id=>({id,title:id,kind:'review',path:`assets/images/characters/C01/${id}.png`,sha256:digest,media_type:'image',availability:'available',status:'待核验',associations:{shot_id:'E01-01-C01',character_id:'C01'},wardrobe_group:{character_id:'C01',outfit_id:'coat'},wardrobe_group_role:id==='anchor'?'anchor':'view'})),issues:[]};
+  await open(page,state); await page.locator('.vd-shot-card').first().click(); const url=page.url();
+  const toggle=page.getByRole('button',{name:'服装 coat',exact:true}); await toggle.click();
+  const dialog=page.getByRole('dialog',{name:'coat · 服装资料'}); await expect(dialog).toBeVisible(); expect(page.url()).toBe(url); const frame=await dialog.boundingBox(); expect(frame!.width).toBe(page.viewportSize()!.width); expect(frame!.height).toBe(page.viewportSize()!.height);
+  await expect(dialog.getByRole('img')).toHaveCount(3); await expect(dialog.getByRole('img').nth(1)).toHaveAttribute('src',/\/media\/fixture\//);
+  await page.keyboard.press('Escape'); await expect(dialog).toBeHidden(); await expect(toggle).toBeFocused();
+});
+
+test('服装只有一张图片时直接展示全屏原图', async ({page})=>{
+  const state:any=visualDesignState(); state.resources={items:[{id:'only',title:'唯一参考图',kind:'review',path:'assets/images/characters/C01/one.png',sha256:'a'.repeat(64),media_type:'image',availability:'available',status:'待核验',associations:{shot_id:'E01-01-C01',character_id:'C01'},wardrobe_group:{character_id:'C01',outfit_id:'coat'},wardrobe_group_role:'anchor'}],issues:[]};
+  await open(page,state); await page.locator('.vd-shot-card').first().click(); await page.getByRole('button',{name:'服装 coat',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'唯一参考图 · 原图'}); await expect(dialog).toBeVisible(); await expect(dialog.getByRole('img')).toHaveAttribute('src',/\/media\/fixture\//); await expect(page.getByRole('dialog',{name:'coat · 服装资料'})).toHaveCount(0);
+});
+
+test('人物全屏展示基准与五视图的原图', async ({page})=>{
+  const state:any=visualDesignState(), sha='a'.repeat(64), root='assets/images/characters/C01/';
+  const roles=['full_body_front_headless','full_body_side_headless','full_body_back_headed'];
+  const ref={character_id:'C01',reference_layout:'shared_identity_ghost_v1',identity_baseline:{path:root+'body.png',sha256:sha},shared_portraits:{portrait_front:{path:root+'front.png',sha256:sha},portrait_side:{path:root+'side.png',sha256:sha}},outfits:[{outfit_id:'coat',variants:[{views:roles.map(role=>({role,path:root+role+'.png',sha256:sha}))}]}]};
+  ref.outfits.push({outfit_id:'jacket',variants:[{views:roles.map(role=>({role,path:root+'jacket-'+role+'.png',sha256:sha}))}]});
+  ref.outfits.push({outfit_id:'missing',variants:[{views:[]}]});
+  state.stages[0].artifacts.short_drama_reference_assets.character_references=[ref];
+  const images=[ref.identity_baseline,...Object.values(ref.shared_portraits),...ref.outfits.flatMap(outfit=>outfit.variants[0].views)] as any[];
+  state.resources={items:images.map((v:any)=>({id:v.path,path:v.path,sha256:sha,media_type:'image',availability:'available',associations:{}})),issues:[]};
+  await open(page,state); await page.locator('.vd-shot-card').first().click(); await page.getByRole('button',{name:'人物 沈知微'}).click();
+  const dialog=page.getByRole('dialog',{name:'沈知微 · 人物参考'}); await expect(dialog).toBeVisible(); await expect(dialog.getByRole('img')).toHaveCount(9); await expect(dialog.getByRole('combobox')).toHaveCount(0);
+  await expect(dialog.getByRole('region',{name:'coat'})).toBeVisible(); await expect(dialog.getByRole('region',{name:'jacket'})).toBeVisible();
+  const front=await dialog.getByRole('img',{name:'正面肖像'}).boundingBox(), side=await dialog.getByRole('img',{name:'侧面肖像'}).boundingBox(), body=await dialog.getByRole('img',{name:'全身基准图'}).boundingBox(), outfit=await dialog.getByRole('region',{name:'coat'}).boundingBox();
+  expect(front!.x).toBeLessThan(body!.x); expect(side!.x).toBe(front!.x); expect(side!.y).toBeGreaterThan(front!.y); expect(outfit!.y).toBeGreaterThan(body!.y);
+  const generated=dialog.getByRole('button',{name:'全身基准图 生成状态：图片已生成'}); await expect(generated).toHaveAttribute('data-tone','approved');
+  const status=dialog.getByRole('button',{name:'全身基准图 审批状态：待核验'}); await expect(status).toHaveAttribute('data-tone','pending');
+  await status.focus(); await expect(status.getByRole('tooltip')).toBeVisible(); await expect(status.getByRole('tooltip')).toHaveText('审批状态：待核验');
+  const missing=dialog.getByRole('region',{name:'missing'});
+  await expect(missing.getByRole('button',{name:'正面无头全身 生成状态：暂无已登记图片'})).toHaveAttribute('data-tone','unknown');
+  await expect(missing.getByRole('button',{name:'正面无头全身 审批状态：暂无审批记录'})).toHaveAttribute('data-tone','unknown');
+  for(const image of await dialog.getByRole('img').all())await expect(image).toHaveAttribute('src',/\/media\/fixture\//);
+  await expect(dialog.getByText('全身基准图',{exact:true})).toBeVisible(); await expect(dialog.getByText('含头背面全身').first()).toBeVisible();
+});
+
+test('服装对话框在窄屏可滚动且不越界', async ({page})=>{
+  await page.setViewportSize({width:375,height:700}); const state:any=visualDesignState();
+  state.resources={items:['anchor','front','side'].map(id=>({id,title:id,kind:'review',path:`assets/images/characters/C01/${id}.png`,sha256:'a'.repeat(64),media_type:'image',availability:'available',associations:{shot_id:'E01-01-C01',character_id:'C01'},wardrobe_group:{character_id:'C01',outfit_id:'coat'},wardrobe_group_role:id==='anchor'?'anchor':'view'})),issues:[]};
+  await open(page,state); await page.locator('.vd-shot-card').first().click();
+  await page.getByRole('button',{name:'服装 coat',exact:true}).click(); const dialog=page.getByRole('dialog',{name:'coat · 服装资料'}); await expect(dialog).toBeVisible();
+  const box=await dialog.boundingBox(); expect(box!.width).toBeLessThanOrEqual(375); await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(1);
+  await expect(dialog.getByRole('button',{name:'关闭服装资料'})).toBeVisible();
+});
+
+test('本镜只显示对应检查结论，跨镜报告从完整报告打开', async ({page})=>{
+  const state:any=visualDesignState();
+  const report={id:'report-all',kind:'shot_review',stage:'visual_design',availability:'metadata',title:'第 1 集镜头 01—02 检查',status:'未知（未验证审批）',details:{scope:'跨镜检查',shots:[{shot_id:'E01-01-C01',number:1,title:'镜头一',findings:[{category:'人物',status:'待确认',detail:'仅镜头一结论'}]},{shot_id:'E01-01-C02',number:2,title:'镜头二',findings:[{category:'场景',status:'待确认',detail:'仅镜头二结论'}]}]},associations:{report_id:'report-all'}};
+  state.resources={items:[report],issues:[]}; await open(page,state);
+  await page.locator('.vd-shot-card').first().click();
+  const inspector=page.getByLabel('镜头检视'); const check=inspector.getByLabel('逐镜素材检查');
+  await expect(check).toContainText('仅镜头一结论'); await expect(check).not.toContainText('仅镜头二结论');
+  await expect(inspector.getByLabel('本镜资料')).toHaveCount(0);
+  const trigger=inspector.getByRole('region',{name:'完整报告'}).getByRole('button',{name:'打开第 1 集镜头 01—02 检查'});
+  await trigger.click(); const dialog=page.getByRole('dialog',{name:'第 1 集镜头 01—02 检查'});
+  await expect(dialog).toContainText('仅镜头一结论'); await expect(dialog).toContainText('仅镜头二结论');
+  await dialog.getByRole('button',{name:'关闭完整报告'}).click(); await expect(trigger).toBeFocused();
+  await page.locator('.vd-shot-card').nth(1).click(); await expect(inspector.getByLabel('逐镜素材检查')).toContainText('仅镜头二结论');
+  await expect(inspector.getByLabel('逐镜素材检查')).not.toContainText('仅镜头一结论');
 });

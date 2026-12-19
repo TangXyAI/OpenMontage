@@ -85,6 +85,44 @@ def test_rejected_digest_does_not_inherit_approval(tmp_path):
     assert read_resources(tmp_path, [stage], {})['items'][0]['approval_verified'] is True
 
 
+def test_historical_approval_formats_match_path_digest_and_resolve_conflicts(tmp_path):
+    for name in ('body.png', 'front.png', 'other.png'):
+        (tmp_path / name).write_bytes(b'image')
+    digest = hashlib.sha256(b'image').hexdigest()
+    for name in ('body.png', 'front.png', 'other.png'):
+        upsert_resource(tmp_path, {'id': name, 'path': name, 'sha256': digest, 'media_type': 'image'})
+    stage = {'name': 'visual_design', 'review_artifacts': {
+        'body': {'user_approved': True, 'image_path': 'body.png', 'sha256': digest, 'recorded_at': '2026-12-08T07:42:40Z'},
+        'portraits': {'user_approved': True, 'images': [{'path': 'front.png', 'sha256': digest}], 'recorded_at': '2026-12-08T08:12:14Z'},
+        'scene': {'user_approved': True, 'image_path': 'other.png', 'image_sha256': digest},
+    }}
+    def items(): return {item['id']: item for item in read_resources(tmp_path, [stage], {})['items']}
+    assert items()['body.png']['approval_verified'] is True
+    assert items()['front.png']['approval_verified'] is True
+    assert items()['other.png']['approval_verified'] is True
+    stage['review_artifacts']['scene']['image_sha256'] = 'a' * 64
+    assert items()['other.png']['approval_verified'] is False
+    stage['review_artifacts']['rejection'] = {'user_approved': False, 'images': [{'path': 'front.png', 'sha256': digest}], 'recorded_at': '2026-12-09T00:00:00Z'}
+    assert items()['front.png']['approval_verified'] is False
+    assert items()['body.png']['approval_verified'] is True
+    (tmp_path / 'body.png').write_bytes(b'changed')
+    assert items()['body.png']['approval_verified'] is False
+
+
+def test_shot_review_projects_only_explicit_asset_references(tmp_path):
+    digest = hashlib.sha256(b'image').hexdigest()
+    stage = {'name': 'visual_design', 'review_artifacts': {'report': {
+        'shots': [{'shot_id': 'shot-1', 'asset_ids': ['S04-V2']}, {'shot_id': 'shot-2', 'asset_ids': []}],
+        'reference_assets': [{'id': 'S04-V2', 'path': 'car.png', 'sha256': digest}, {'id': 'S04-V1', 'path': 'exterior.png', 'sha256': digest}],
+    }}}
+    upsert_resource(tmp_path, {'id': 'report', 'kind': 'shot_review', 'review_ref': {'stage': 'visual_design', 'key': 'report'}})
+    report = next(item for item in read_resources(tmp_path, [stage], {})['items'] if item['id'] == 'report')
+    assert report['shot_scene_references'] == [{'shot_id': 'shot-1', 'id': 'S04-V2', 'path': 'car.png', 'sha256': digest}]
+    stage['review_artifacts']['report']['shots'].append({'shot_id': 'shot-1', 'asset_ids': ['S04-V1']})
+    report = next(item for item in read_resources(tmp_path, [stage], {})['items'] if item['id'] == 'report')
+    assert not report.get('shot_scene_references')
+
+
 def test_new_generated_media_is_registered_without_producer_changes(tmp_path):
     media = tmp_path / 'assets' / 'images' / 'new' / 'fresh.png'
     media.parent.mkdir(parents=True)
@@ -170,3 +208,41 @@ def test_conflicting_character_identity_is_not_promoted(tmp_path):
     record=next(x for x in state['items'] if x['id']=='sample')
     assert 'character_id' not in record['associations']
     assert any('关联冲突' in issue for issue in state['issues'])
+
+
+def test_wardrobe_views_group_only_by_verified_explicit_lineage(tmp_path):
+    image_dir=tmp_path/'assets/images/characters/C01'; image_dir.mkdir(parents=True)
+    images={'anchor.png':b'anchor','front.png':b'front','other.png':b'other','identity.png':b'identity'}
+    for name,raw in images.items(): (image_dir/name).write_bytes(raw)
+    sha=lambda name:hashlib.sha256(images[name]).hexdigest()
+    anchor_path='assets/images/characters/C01/anchor.png'
+    edit={'role':'edit_target','path':'assets/images/characters/C01/identity.png','sha256':sha('identity.png')}
+    refs={'sample':{'title':'锚点','path':anchor_path,'sha256':sha('anchor.png'),'character_id':'C01','outfit_id':'coat','input':edit},'front':{'title':'正面','path':'assets/images/characters/C01/front.png','sha256':sha('front.png'),'inputs':[edit,{'role':'garment_reference','path':anchor_path,'sha256':sha('anchor.png')}]},'other':{'title':'其他','path':'assets/images/characters/C01/other.png','sha256':sha('other.png'),'inputs':[edit,{'role':'garment_reference','path':anchor_path,'sha256':'f'*64}]}}
+    stage={'name':'visual_design','review_artifacts':refs}
+    for key in refs: upsert_resource(tmp_path,{'id':key,'media_type':'image','review_ref':{'stage':'visual_design','key':key},'associations':{'shot_id':'shot-1'}})
+    records={r['id']:r for r in read_resources(tmp_path,[stage],{})['items']}
+    assert records['sample']['wardrobe_group']['outfit_id']=='coat'
+    assert records['front']['wardrobe_group']==records['sample']['wardrobe_group']
+    assert records['front']['associations']['character_id']=='C01'
+    assert 'wardrobe_group' not in records['other']
+    (image_dir/'identity.png').write_bytes(b'changed')
+    records={r['id']:r for r in read_resources(tmp_path,[stage],{})['items']}
+    assert 'wardrobe_group' not in records['front']
+
+
+def test_unverified_wardrobe_group_metadata_is_not_trusted(tmp_path):
+    image=tmp_path/'image.png'; image.write_bytes(b'image'); digest=hashlib.sha256(b'image').hexdigest()
+    upsert_resource(tmp_path,{'id':'fake','kind':'asset','path':'image.png','sha256':digest,'media_type':'image','associations':{'shot_id':'s','character_id':'C01'},'wardrobe_group':{'character_id':'C01','outfit_id':'coat'},'wardrobe_group_role':'anchor'})
+    item=next(x for x in read_resources(tmp_path,[],{})['items'] if x['id']=='fake')
+    assert 'wardrobe_group' not in item and 'wardrobe_group_role' not in item
+
+
+def test_conflicting_wardrobe_identity_never_merges_views(tmp_path):
+    image_dir=tmp_path/'assets/images/characters/C01'; image_dir.mkdir(parents=True)
+    (image_dir/'anchor.png').write_bytes(b'anchor'); (image_dir/'front.png').write_bytes(b'front'); (image_dir/'identity.png').write_bytes(b'identity')
+    h=lambda raw:hashlib.sha256(raw).hexdigest(); anchor='assets/images/characters/C01/anchor.png'; identity={'role':'edit_target','path':'assets/images/characters/C01/identity.png','sha256':h(b'identity')}
+    same={'path':anchor,'sha256':h(b'anchor'),'character_id':'C01','input':identity}
+    refs={'a':{**same,'outfit_id':'coat'},'b':{**same,'outfit_id':'dress'},'view':{'path':'assets/images/characters/C01/front.png','sha256':h(b'front'),'inputs':[identity,{'role':'garment_reference','path':anchor,'sha256':h(b'anchor')}]}}
+    for key in refs: upsert_resource(tmp_path,{'id':key,'media_type':'image','review_ref':{'stage':'visual_design','key':key},'associations':{'shot_id':'s'}})
+    rows={x['id']:x for x in read_resources(tmp_path,[{'name':'visual_design','review_artifacts':refs}],{})['items']}
+    assert all('wardrobe_group' not in rows[key] for key in refs)
