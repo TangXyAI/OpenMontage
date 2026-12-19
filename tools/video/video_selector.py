@@ -89,6 +89,14 @@ class VideoSelector(BaseTool):
                 "type": "object",
                 "description": "Required by MiniMax H3 routes; pass the hash-bound review report through unchanged.",
             },
+            "latent_upscale": {
+                "type": "object",
+                "description": "Structured latent two-stage configuration; route only to providers that explicitly support it.",
+            },
+            "spectral": {
+                "type": "string", "enum": ["off", "on", "speed"],
+                "description": "Tela Spectral mode; route only to providers explicitly supporting it.",
+            },
             "shot_policy": {
                 "type": "string",
                 "enum": ["multi_shot", "single_shot"],
@@ -622,6 +630,10 @@ class VideoSelector(BaseTool):
         from tools.provider_routing import filter_explicit_route
 
         candidates = filter_explicit_route(inputs, candidates)
+        if inputs.get("spectral") is not None:
+            candidates = [tool for tool in candidates if "spectral" in getattr(tool, "input_schema", {}).get("properties", {})]
+        if inputs.get("latent_upscale") is not None:
+            candidates = [tool for tool in candidates if "latent_upscale" in getattr(tool, "input_schema", {}).get("properties", {})]
         exact_model = inputs.get("model")
         if exact_model:
             model_matches = [

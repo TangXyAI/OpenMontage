@@ -5,6 +5,7 @@ import os
 import math
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,6 +18,10 @@ from tools.base_tool import BaseTool, ToolResult, ToolRuntime, ToolStability, To
 DEFAULT_CHECKPOINT = "Sulphur3_10ErosMax_SingularityV2_TriPRISM_TurboFusion_realism_int8_convrot.safetensors"
 PI_H3_CHECKPOINT = "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
 PI_H3_ADAPTER = "pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors"
+LATENT_MODELS = {
+    "3d_conv_v1": "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors",
+    "lms_v01": "h3_upscaler_lms_v0.1.safetensors",
+}
 
 
 def _executable() -> str | None:
@@ -69,6 +74,64 @@ def _adapter(name: str) -> Path | None:
     return None
 
 
+def _latent_upscale_spec(inputs: dict[str, Any], *, pi_mode: bool, facefix: bool) -> tuple[str, dict[str, Any]]:
+    config = inputs.get("latent_upscale")
+    if config is None: return "", {}
+    if not isinstance(config, dict): raise ValueError("latent_upscale must be an object")
+    if facefix or inputs.get("operation") in {"video_edit", "create_refmod"}:
+        raise ValueError("latent_upscale cannot be combined with FaceFix or this operation")
+    allowed = {"model", "mode", "target_width", "target_height", "stage1_steps", "stage2_steps", "denoise"}
+    if set(config) - allowed: raise ValueError("latent_upscale contains unsupported fields")
+    model = config.get("model")
+    if not isinstance(model, str) or not model.strip(): raise ValueError("latent_upscale.model is required")
+    model_name = LATENT_MODELS.get(model, model)
+    if 'taomate' in model_name.lower() or 'refvsr' in model_name.lower() or Path(model_name).name.lower() == 'upsampler.safetensors':
+        raise ValueError("TaoMate-RefVSR requires a distinct adapter and is not supported by this latent_upscale contract")
+    model_path = Path(model_name).expanduser()
+    if model_path.is_absolute() or model_path.parent != Path('.'):
+        found = model_path if model_path.is_file() else None
+    else:
+        found = next((root / 'latent_upscale_models' / model_name for root in _roots() if (root / 'latent_upscale_models' / model_name).is_file()), None)
+    if found is None or found.suffix.lower() != '.safetensors': raise ValueError(f"latent upscaler model not found or unsupported: {model_name}")
+    found = found.resolve()
+    width, height = config.get('target_width'), config.get('target_height')
+    if any(isinstance(v, bool) or not isinstance(v, int) or v <= 0 or v % 32 for v in (width, height)):
+        raise ValueError("latent target width and height must be positive multiples of 32")
+    base_width, base_height = inputs.get('width'), inputs.get('height')
+    if any(isinstance(v, bool) or not isinstance(v, int) or v <= 0 or v % 32 for v in (base_width, base_height)):
+        raise ValueError("base width and height must be positive multiples of 32")
+    if not base_width or not base_height or width <= base_width or height <= base_height:
+        raise ValueError("latent target dimensions must exceed explicitly supplied base width and height")
+    mode = config.get('mode', 'split')
+    parts = [str(found)]
+    if mode == 'split':
+        s1, s2 = config.get('stage1_steps'), config.get('stage2_steps')
+        if any(isinstance(v, bool) or not isinstance(v, int) or v <= 0 for v in (s1, s2)):
+            raise ValueError("split stage steps must be positive integers")
+        steps = inputs.get('num_inference_steps', 4 if pi_mode else None)
+        if not steps or s1 + s2 != steps: raise ValueError("split stage steps must sum to num_inference_steps")
+        if config.get('denoise') is not None: raise ValueError("split mode does not accept denoise")
+        parts.append(f"{s1}+{s2}")
+    elif mode == 'refine':
+        if config.get('stage1_steps') is not None or config.get('stage2_steps') is not None:
+            raise ValueError("refine mode derives stage steps; do not supply split steps")
+        denoise = config.get('denoise')
+        if isinstance(denoise, bool) or not isinstance(denoise, (float, int)) or not math.isfinite(denoise) or not 0 < denoise <= 1:
+            raise ValueError("refine denoise must be in (0, 1]")
+        parts.append(f"denoise={denoise:g}")
+    elif mode == 'upscale_only':
+        if pi_mode: raise ValueError("upscale_only cannot be combined with pi-H3 DWD")
+        if any(config.get(key) is not None for key in ('stage1_steps', 'stage2_steps', 'denoise')):
+            raise ValueError("upscale_only does not accept sampling steps or denoise")
+    else:
+        raise ValueError("latent_upscale.mode must be split, refine or upscale_only")
+    parts.append(f"size={width}x{height}")
+    digest = hashlib.sha256()
+    with found.open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''): digest.update(block)
+    return ':'.join(parts), {**config, 'model_path': str(found), 'model_sha256': digest.hexdigest()}
+
+
 def _video_has_audio(path: str) -> bool:
     probe = shutil.which("ffprobe")
     if not probe: raise ValueError("ffprobe is required to inspect reference video audio")
@@ -91,6 +154,17 @@ def _video_info(path: str) -> dict[str, Any]:
         return {'width': int(stream['width']), 'height': int(stream['height']), 'frames': int(stream['nb_frames']), 'fps': int(numerator) / int(denominator)}
     except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, KeyError, IndexError, TypeError, ZeroDivisionError) as exc:
         raise ValueError(f"Cannot inspect FaceFix canvas: {exc}") from exc
+
+
+def _supports_spectral(executable: str, mode: str) -> bool:
+    try:
+        result = subprocess.run([executable, '--help'], capture_output=True, text=True, errors='replace', timeout=10, check=False)
+        help_text = result.stdout + result.stderr
+        if result.returncode != 0 or '--spectral' not in help_text:
+            return False
+        return mode == 'on' or bool(re.search(r'--spectral[^\r\n]*\bspeed\b', help_text))
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 class TelaVideo(BaseTool):
@@ -126,6 +200,8 @@ class TelaVideo(BaseTool):
         "audio_mode": {"type": "string", "enum": ["none", "generate", "forced"]},
         "facefix": {"type": "boolean"}, "canvas_path": {"type": "string"},
         "facefix_mask_path": {"type": "string"}, "facefix_denoise": {"type": "number", "default": 0.65},
+        "latent_upscale": {"type": "object", "description": "Structured H3 split/refine/upscale-only latent upscaler configuration."},
+        "spectral": {"type": "string", "enum": ["off", "on", "speed"], "default": "off"},
         "output_path": {"type": "string"}, "h3_prompt_review": {"type": "object"},
     }}
 
@@ -147,6 +223,13 @@ class TelaVideo(BaseTool):
             return ToolResult(success=False, error=f"Unsupported tela_mode: {mode}")
         pi_mode = mode == "pi_h3_1_5_dwd"
         facefix = operation == "video_edit" and inputs.get("facefix") is True
+        spectral = inputs.get("spectral", "off")
+        if spectral not in ("off", "on", "speed"):
+            return ToolResult(success=False, error="spectral must be off, on or speed")
+        if spectral != "off" and (inputs.get("latent_upscale") is not None or facefix or operation in {"video_edit", "create_refmod"}):
+            return ToolResult(success=False, error="spectral cannot be combined with latent upscaling, FaceFix or this operation")
+        if spectral != "off" and not _supports_spectral(exe, spectral):
+            return ToolResult(success=False, error="spectral is unavailable in the selected tela executable")
         if inputs.get("facefix") and not facefix:
             return ToolResult(success=False, error="FaceFix requires operation=video_edit")
         if not facefix and any(inputs.get(key) is not None for key in ("canvas_path", "facefix_mask_path", "facefix_denoise")):
@@ -163,6 +246,10 @@ class TelaVideo(BaseTool):
             return ToolResult(success=False, error="Experimental pi-H3 reference_to_video requires at least one image reference")
         if pi_mode and inputs.get("num_inference_steps", 4) != 4:
             return ToolResult(success=False, error="pi-H3 1.5 uses the 4-step adapter; num_inference_steps must be 4")
+        try:
+            latent_spec, latent_meta = _latent_upscale_spec(inputs, pi_mode=pi_mode, facefix=facefix)
+        except (ValueError, OSError) as exc:
+            return ToolResult(success=False, error=f"Invalid latent upscaler: {exc}")
         if operation not in {"text_to_video", "image_to_video", "reference_to_video", "video_to_video_reference", "video_edit", "create_refmod"}:
             return ToolResult(success=False, error=f"Unsupported tela operation: {operation}")
         if operation == "video_edit" and not facefix:
@@ -291,6 +378,8 @@ class TelaVideo(BaseTool):
         if pi_mode:
             if inputs.get("num_inference_steps") is None: args += ["--steps", "4"]
             args += ["--sampler", "piflow", "--shift", "12/3", "--cfg", "1.0", "--lora", "none", "--dwd-adapter", str(adapter)]
+        if latent_spec: args += ["--latent-upscaler", latent_spec]
+        if spectral != "off": args += ["--spectral", spectral]
         args += ["-o", str(target)]
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -302,16 +391,28 @@ class TelaVideo(BaseTool):
             return ToolResult(success=False, error=f"tela exited {completed.returncode}: {(completed.stderr or completed.stdout)[-3000:]}")
         if not target.is_file() or target.stat().st_size == 0:
             return ToolResult(success=False, error="tela did not produce a non-empty output file")
+        if latent_meta:
+            try:
+                output_info = _video_info(str(target))
+            except ValueError as exc:
+                return ToolResult(success=False, error=f"Cannot validate latent upscaler output {target}: {exc}")
+            expected_frames = inputs.get('num_frames') or round(float(inputs['duration']) * 24)
+            if (output_info['width'], output_info['height'], output_info['frames'], output_info['fps']) != (latent_meta['target_width'], latent_meta['target_height'], expected_frames, 24.0):
+                return ToolResult(success=False, error=f"Latent upscaler output geometry or timing does not match the request: {target}")
+        latent_evidence = [line for line in (completed.stderr + '\n' + completed.stdout).splitlines()
+                           if '[tela:latent_upscaler]' in line or ('[tela:perf]' in line and 'latent_upscal' in line)][:40] if latent_spec else []
         actual_seed = (inputs.get("seed") if inputs.get("seed") is not None else 42) if checkpoint else None
         return ToolResult(success=True, artifacts=[str(target)], model=checkpoint_name if checkpoint else None,
             seed=actual_seed, duration_seconds=round(time.monotonic() - started, 2),
             data={"output": str(target), "output_path": str(target), "model": checkpoint_name if checkpoint else None,
                   "checkpoint_path": str(checkpoint) if checkpoint else None, "executable": str(exe),
-                  "operation": operation, "seed": actual_seed, "tela_mode": mode,
+                  "operation": operation, "seed": actual_seed, "tela_mode": mode, "spectral": spectral,
                   "dwd_adapter": str(adapter) if adapter else None, "experimental": bool(pi_mode and operation in {"reference_to_video", "video_edit"}),
                   "facefix": facefix, "canvas_path": str(inputs["canvas_path"]) if facefix else None,
                   "facefix_mask_path": str(inputs["facefix_mask_path"]) if facefix else None,
                   "facefix_denoise": inputs.get("facefix_denoise", 0.65) if facefix else None,
+                  "latent_upscale": latent_meta or None,
+                  "latent_runtime_evidence": latent_evidence,
                   "num_frames": inputs.get("num_frames"), "duration": inputs.get("duration"),
                   "width": inputs.get("width"), "height": inputs.get("height"),
                   "num_inference_steps": inputs.get("num_inference_steps"), "audio_mode": inputs.get("audio_mode")})

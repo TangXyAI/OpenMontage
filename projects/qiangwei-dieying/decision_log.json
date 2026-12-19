@@ -827,6 +827,42 @@
       "reason": "此前 SeedVR2 对照耗时约 37 分 54 秒且用户不满意；今后仅在用户针对当前任务明确要求时使用。此偏好不代表批准其他增强路线。",
       "user_visible": true,
       "user_approved": true
+    },
+    {
+      "decision_id": "d-fullbody-face-reduced-approval",
+      "stage": "assets",
+      "category": "approval_policy",
+      "subject": "全身人脸自然度精简技术测试批次",
+      "options_considered": [
+        {
+          "option_id": "bounded_batch",
+          "label": "本次已列明的精简批次",
+          "score": 1.0,
+          "reason": "复用 C/D，最多新增 A/B/E/F/G/H/I/J 八条；不做人脸修复或 SeedVR2。"
+        }
+      ],
+      "selected": "bounded_batch",
+      "reason": "用户确认精简测试设计，并选择在当前会话逐项执行已列明的批次；授权仅适用于本次技术测试，不覆盖正式剧集或计划外重试。",
+      "user_visible": true,
+      "user_approved": true
+    },
+    {
+      "decision_id": "d-fullbody-face-reduced-routes",
+      "stage": "assets",
+      "category": "provider_selection",
+      "subject": "全身人脸自然度精简测试路线",
+      "options_considered": [
+        {
+          "option_id": "approved_routes",
+          "label": "本地 tela：一采、pi-H3、3D/LMS 二采、Spectral 和 RelayVSR 对照",
+          "score": 1.0,
+          "reason": "按已确认设计逐项测试，遇不兼容或缺依赖报告阻塞。"
+        }
+      ],
+      "selected": "approved_routes",
+      "reason": "用户确认精简设计和执行方式；各路线为对照选择，不改变项目正式生产方案。",
+      "user_visible": true,
+      "user_approved": true
     }
   ]
 }
