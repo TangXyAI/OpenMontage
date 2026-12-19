@@ -46,6 +46,10 @@ This is a first-class workflow in OpenMontage.
 
 If a model misses this distinction, it will often fall back to plain search + guesswork. That is incorrect for OpenMontage.
 
+## Production Preference — SeedVR2
+
+The user has excluded SeedVR2 from default use because the tested route was too slow and the result was unsatisfactory. Do not select, recommend as an automatic fallback, or run any SeedVR2 variant in any pipeline, tool, or tela route unless the user explicitly requests SeedVR2 for the current task. Keep the capability installed and discoverable for such explicit requests. Earlier approval of a past comparison does not authorize future runs. This preference does not select an alternative or approve any other enhancement.
+
 ## Rule Zero — All Production Goes Through a Pipeline
 
 **Every video production request MUST go through the pipeline system. No exceptions.**

@@ -41,6 +41,17 @@ def test_menu_order_and_none_always_available():
     assert menu[2]["available"] is False
 
 
+def test_seedvr2_is_available_only_as_an_explicit_user_request():
+    rows = {row["route_id"]: row for row in build_menu(
+        FakeRegistry({"comfyui_enhance": FakeTool()}), _readiness(), duration_seconds=3.0
+    )}
+    assert rows["seedvr2_upscale"]["available"] is True
+    assert rows["seedvr2_upscale"]["requires_explicit_request"] is True
+    assert rows["seedvr2_upscale"]["recommended"] is False
+    assert "explicit" in rows["seedvr2_upscale"]["label"].lower()
+    assert rows["face_refine"]["requires_explicit_request"] is False
+
+
 def test_missing_tool_marks_routes_unavailable():
     menu = build_menu(FakeRegistry({}), _readiness(), duration_seconds=7.0)
     assert menu[1]["available"] is False
