@@ -226,6 +226,12 @@ At pipeline initialization, before any stage runs:
 
 All tools and agents must write outputs to these paths — **always pass an explicit `output_path` under `projects/<project-id>/`**. Assets written to the repo root, cwd, or temp dirs are invisible to the user's board and violate the workspace contract.
 
+Backlot automatically registers files in the project `assets/` and `renders/` directories for Dashboard display. Add explicit resource relationships to the versioned project resource index as documented in `backlot/README.md` when known; never infer them from filenames or natural language. Preserve canonical artifacts, checkpoint bindings and approval evidence; do not edit Dashboard source code to add individual resources. The index is a display aid, not an approval record.
+
+For shot-specific output, carry the exact shot ID and output path in the applicable structured plan or manifest, or bind the plan to the shot through the resource index. Backlot derives the display association from these recorded links; a planned path is not proof that a file was generated from the plan or approved. If records conflict or do not identify a shot, leave the resource unassociated.
+
+**Production boundary:** During project production, never change Dashboard source, styles, tests, or renderer rules merely to show a new resource, its fields, labels, or an existing project report. Write the structured data and explicit associations instead; the generic resource renderer displays unknown fields. Use the data-driven overlay format for annotated images. Dashboard code changes are authorized only when the user explicitly requests a Dashboard software change, not as a step in generating or presenting an asset. The development server, `npm run build`, the resource-contract test and CI enforce the renderer boundary.
+
 **This applies to atelier and HyperFrames-skill runs too**: hand-authored compositions still write the canonical artifacts they have (script or beats-plan, scene_plan-equivalent, asset manifest) plus checkpoints into `projects/<project-id>/`. The board is runtime-agnostic; only runs that skip the artifacts get a degraded board.
 
 ## Music Library

@@ -486,6 +486,10 @@ class ComfyUIRefMod(BaseTool):
             asset = catalog.data.get("assets", {}).get(asset_id)
             if not isinstance(asset, dict) or asset.get("kind") not in _APPROVED_ASSET_KINDS:
                 return ToolResult(success=False, error=f"Unknown RefMod source asset: {asset_id}")
+            try:
+                catalog.assert_asset_current(asset)
+            except ValueError as exc:
+                return ToolResult(success=False, error=str(exc))
             reference_mode = character_reference_mode(asset)
             if reference_mode == "invalid":
                 return ToolResult(

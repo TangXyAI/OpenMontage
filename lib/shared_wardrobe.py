@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -10,6 +11,48 @@ from typing import Any
 PORTRAIT_ROLES = ('portrait_front', 'portrait_side')
 GARMENT_ROLES = ('full_body_front_headless', 'full_body_side_headless', 'full_body_back_headed')
 SHARED_LAYOUT = 'shared_identity_ghost_v1'
+
+
+def validate_pack_style_compatibility(root: Path, record: Mapping[str, Any], variant: Mapping[str, Any]) -> bool:
+    """Check a visual review and user approval bound to this exact seven-image pack."""
+    ref = variant.get('style_compatibility_review')
+    if not isinstance(ref, Mapping):
+        return False
+    def read_bound(reference: Mapping[str, Any]) -> dict:
+        path, digest = reference.get('path'), reference.get('sha256')
+        if not isinstance(path, str) or not isinstance(digest, str) or Path(path).is_absolute():
+            raise ValueError('Compatibility evidence reference invalid')
+        file = (root / path).resolve()
+        if not file.is_relative_to(root.resolve()) or not file.is_file():
+            raise ValueError('Compatibility evidence path invalid')
+        data = file.read_bytes()
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError('Compatibility evidence hash differs')
+        value = json.loads(data)
+        if not isinstance(value, dict):
+            raise ValueError('Compatibility evidence invalid')
+        return value
+    review = read_bound(ref)
+    approval = read_bound(review.get('user_approval') or {})
+    baseline = record['identity_baseline']
+    expected = [{'role':'identity_baseline','path':baseline['path'],'sha256':baseline['sha256']},
+                {'role':'garment_anchor','path':variant['anchor_path'],'sha256':variant['anchor_sha256']}]
+    expected += [{key: view[key] for key in ('role','path','sha256')} for view in resolve_shared_wardrobe_views(record, variant)]
+    visual = review.get('visual_review') or {}
+    if not (review.get('scope') == 'shared_wardrobe_pack_compatibility' and review.get('character_id') == record.get('character_id')
+            and review.get('variant_id') == variant.get('variant_id') and review.get('version') == variant.get('version')
+            and review.get('source_style_sha256') == baseline.get('visual_style_sha256')
+            and review.get('target_style_sha256') == variant.get('visual_style_sha256') and review.get('images') == expected
+            and visual.get('method') == 'llm' and isinstance(visual.get('model'), str) and visual['model']
+            and visual.get('compatible') is True and isinstance(visual.get('detail'), str) and visual['detail']
+            and approval.get('user_approved') is True and approval.get('character_id') == record.get('character_id')
+            and approval.get('outfit_id') == review.get('outfit_id') and approval.get('variant_id') == variant.get('variant_id')
+            and approval.get('version') == variant.get('version') and approval.get('images') == expected[1:]):
+        raise ValueError('Compatibility evidence does not match this approved pack')
+    groups = [group for group in record.get('outfits', []) if group.get('outfit_id') == review.get('outfit_id') and variant in group.get('variants', [])]
+    if len(groups) != 1:
+        raise ValueError('Compatibility outfit differs')
+    return True
 
 
 def resolve_shared_wardrobe_views(record: Mapping[str, Any], variant: Mapping[str, Any]) -> list[dict]:
@@ -115,7 +158,7 @@ def validate_shared_wardrobe_lineage(root: Path, record: Mapping[str, Any], vari
         raise ValueError('Shared wardrobe identity or anchor is stale')
     if baseline.get('status') != 'approved' or baseline.get('identity_sha256') != variant.get('identity_sha256'):
         raise ValueError('Shared wardrobe identity digest differs')
-    if baseline.get('visual_style_sha256') != variant.get('visual_style_sha256'):
+    if baseline.get('visual_style_sha256') != variant.get('visual_style_sha256') and not validate_pack_style_compatibility(root, record, variant):
         raise ValueError('Shared wardrobe visual style differs')
     base_id = baseline.get('lineage_node_id')
     base_node = check(baseline, base_id)

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reusable resource record",
+  "type": "object",
+  "required": ["id", "kind"],
+  "properties": {
+    "id": {"type": "string", "format": "uuid"},
+    "kind": {"enum": ["scene", "prop", "wardrobe"]},
+    "name": {"type": "string"}
+  },
+  "additionalProperties": true
+}

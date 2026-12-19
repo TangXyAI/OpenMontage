@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "demo": "node scripts/dev.mjs --demo",
+    "prebuild": "node scripts/check-resource-contract.mjs",
     "build": "tsc -b && vite build",
     "test": "node --test scripts/*.test.mjs",
     "test:model": "node --test tests/visual-design-model.test.mjs",

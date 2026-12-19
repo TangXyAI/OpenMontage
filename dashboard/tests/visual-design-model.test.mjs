@@ -37,6 +37,16 @@ function fixture({ identity = "text_only" } = {}) {
   };
 }
 
+test('保留原始场次序号而不是物理场景', () => {
+  const data = fixture();
+  data.storyboard.episodes[0].segments[1].sceneIndex = 2;
+  delete data.storyboard.episodes[0].segments[2].sceneIndex;
+  const shots = buildVisualDesignModel(data).shots;
+  assert.equal(shots[0].sceneIndex, 1);
+  assert.equal(shots[4].sceneIndex, 2);
+  assert.equal(shots[7].sceneIndex, null);
+});
+
 test("counts 34 shots / 10 segments and one unbound shot", () => {
   const model = buildVisualDesignModel(fixture());
   assert.equal(model.coverage.shots, 34);

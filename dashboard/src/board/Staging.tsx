@@ -21,17 +21,17 @@ function LocationImage({path,project,items,hover}:{path:string;project:string;it
   return <div className="staging-image"><img src={mediaURL(project,path)} alt="场景参考图" onError={()=>setMissing(true)}/>{items.map((item,i)=>Array.isArray(item.box)&&item.box.length===4&&<span key={item.name||i} className={hover===item.name?'staging-highlight':''} style={{left:`${item.box[0]*100}%`,top:`${item.box[1]*100}%`,width:`${(item.box[2]-item.box[0])*100}%`,height:`${(item.box[3]-item.box[1])*100}%`}}/>)}</div>;
 }
 
-export function Staging({value,project,storageScope}:{value:Data;project:string;storageScope?:string}) {
-  return <StagingEditor key={`${project}:${storageScope??''}:${JSON.stringify(value)}`} initial={value} project={project} storageScope={storageScope}/>;
+export function Staging({value,project,storageScope,initialScene}:{value:Data;project:string;storageScope?:string;initialScene?:{episode:number;sceneIndex:number}}) {
+  return <StagingEditor key={`${project}:${storageScope??''}:${JSON.stringify(value)}:${initialScene?.episode ?? ''}:${initialScene?.sceneIndex ?? ''}`} initial={value} project={project} storageScope={storageScope} initialScene={initialScene}/>;
 }
-function StagingEditor({initial,project,storageScope}:{initial:Data;project:string;storageScope?:string}) {
+function StagingEditor({initial,project,storageScope,initialScene}:{initial:Data;project:string;storageScope?:string;initialScene?:{episode:number;sceneIndex:number}}) {
   const source=JSON.stringify(initial);
   const storageProject=storageScope?`${project}::${storageScope}`:project;
   const [stored]=useState(()=>loadDraft(storage(),storageProject,source));
   const [draft,setDraft]=useState<Data>(()=>stored.draft&&!stored.stale?stored.draft:structuredClone(initial));
   const [stale,setStale]=useState(stored.stale);
   const [storageError,setStorageError]=useState(stored.error);
-  const [selected,setSelected]=useState(0);
+  const [selected,setSelected]=useState(()=>{const matches=arr(draft.scenes).map((scene,index)=>({scene,index})).filter(({scene})=>scene.ep===initialScene?.episode&&scene.scene===initialScene?.sceneIndex);return matches.length===1?matches[0].index:0;});
   const drag=useRef<number|null>(null);
   const [hover,setHover]=useState<string|null>(null);
   const scenes=arr(draft.scenes), scene=scenes[selected], locations=arr(draft.locations);

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Dashboard resource index",
+  "type": "object",
+  "required": ["version", "items"],
+  "properties": {
+    "version": {"const": 1},
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "kind": {"type": "string"},
+          "title": {"type": "string"},
+          "stage": {"type": "string"},
+          "media_type": {"type": "string"},
+          "path": {"type": "string"},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "details": {"type": "object"},
+          "field_labels": {"type": "object", "additionalProperties": {"type": "string"}},
+          "field_order": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+          "associations": {"type": "object", "additionalProperties": {"type": ["string", "integer"]}},
+          "review_ref": {"type": "object", "required": ["stage", "key"], "properties": {"stage": {"type": "string"}, "key": {"type": "string"}}}
+        }
+      }
+    }
+  }
+}

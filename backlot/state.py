@@ -16,6 +16,7 @@ from typing import Any, Optional
 
 from lib.events import read_events
 from lib.paths import PROJECTS_DIR, REPO_ROOT  # single source of truth (env-overridable)
+from backlot.resources import read_resources, ReviewFile, ReviewValue
 
 MEDIA_IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}
 MEDIA_VIDEO_EXT = {".mp4", ".webm", ".mov"}
@@ -159,8 +160,13 @@ def _resolve_review_artifact(project_dir: Path, reference: Any) -> Optional[dict
         raw = candidate.read_bytes()
         if hashlib.sha256(raw).hexdigest() != digest:
             return None
+        suffix = candidate.suffix.lower()
+        if suffix in {'.md', '.txt', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.html', '.htm', '.pdf'}:
+            relative = candidate.relative_to(project_dir.resolve()).as_posix()
+            media_type = 'image' if suffix in MEDIA_IMAGE_EXT else 'document'
+            return ReviewFile({'_review_file': {'path': relative, 'sha256': digest, 'media_type': media_type}})
         result = json.loads(raw)
-        return result if isinstance(result, dict) else None
+        return result if isinstance(result, dict) else ReviewValue({'_review_container': 'json-value', '_review_value': result})
     except (OSError, ValueError, UnicodeError):
         return None
 
@@ -282,7 +288,7 @@ def _build_stage_rail(
                 else:
                     if name == 'drama_script' and key == 'quality_checks' and isinstance(resolved.get('checks'), list):
                         resolved = {**resolved, 'checks': [check for check in resolved['checks'] if not isinstance(check, dict) or check.get('id') != 'refs-scenes']}
-                    if name == 'visual_design' and key == 'quality_checks':
+                    if name == 'visual_design' and key == 'quality_checks' and not isinstance(resolved, (ReviewFile, ReviewValue)):
                         resolved = {k: v for k, v in resolved.items() if k != 'bindings'}
                         if isinstance(resolved.get('script_art'), dict):
                             resolved['script_art'] = {k: v for k, v in resolved['script_art'].items() if k != 'bindings'}
@@ -714,6 +720,29 @@ def _last_activity(project_dir: Path) -> float:
 # Public API
 # ---------------------------------------------------------------------------
 
+def _shared_binding_states(project_dir: Path) -> list[dict]:
+    """Read only explicit links; never infer approval from source text."""
+    from lib.shared_resource_bindings import read_links
+    from lib.shared_resource_catalog import SharedResourceCatalog
+    try:
+        links = read_links(project_dir)
+        catalog = SharedResourceCatalog(project_dir.parent)
+        result = []
+        for link in links:
+            ref = link.get('local_ref')
+            if not isinstance(ref, dict):
+                continue
+            try:
+                current = catalog.get_current(link.get('shared_id'))
+                stale = not current or current.get('revision') != link.get('approved_revision')
+            except (OSError, ValueError, TypeError, KeyError):
+                stale = True
+            result.append({'local_ref': ref, 'stale': stale})
+        return result
+    except (OSError, ValueError, TypeError):
+        return []
+
+
 def load_board_state(project_dir: Path) -> dict[str, Any]:
     """Full BoardState for one project. Never raises."""
     project_dir = Path(project_dir)
@@ -794,6 +823,8 @@ def load_board_state(project_dir: Path) -> dict[str, Any]:
         "character_images": character_images,
         "storyboard": storyboard,
         "media": media,
+        "resources": read_resources(project_dir, stages, artifacts),
+        "shared_resource_bindings": _shared_binding_states(project_dir),
         "events": events,
         "cost": cost,
         "last_activity": last_activity,

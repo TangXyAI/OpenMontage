@@ -16,6 +16,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  dashboard-resources:
+    name: Validate Dashboard resources
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Install Dashboard dependencies
+        run: npm ci
+
+      - name: Build and enforce resource contract
+        run: npm run build
+
+      - name: Test resource contract
+        run: node --test scripts/resource-contract.test.mjs
+
+      - name: Install browser dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Test resource and visual-design views
+        run: npx playwright test tests/resources.spec.ts tests/visual-design-workspace.spec.ts
+
   validate:
     name: Validate Python
     runs-on: ubuntu-latest

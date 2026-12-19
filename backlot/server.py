@@ -2,7 +2,7 @@
 
 The watcher observes ``projects/`` with watchfiles; on any change it bumps a
 per-project version and wakes SSE subscribers, who tell the browser to
-refetch state. The server never writes to project directories.
+refetch state. The server maintains a display-only resource index for generated files.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from backlot.state import (
@@ -28,6 +28,12 @@ from backlot.state import (
     series_from_disk,
     summarize_project,
 )
+from backlot.resources import sync_generated_resources
+from backlot.shared_resources import build_resource_view
+from lib.shared_resource_catalog import SharedResourceCatalog
+from lib.shared_resource_bindings import bind_project_resource, read_links
+from lib.shared_resource_migration import migrate_project, project_objects
+from lib.project_resource_archive import archive_all_projects, archive_project_history, archive_resource_index, project_resource_history, project_history_media
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 THUMB_CACHE_DIR = REPO_ROOT / ".backlot" / "thumbs"
@@ -147,15 +153,55 @@ async def _watch_projects() -> None:
         return  # watcher unavailable → board still works via manual refresh
     if not PROJECTS_DIR.is_dir():
         return
+    catalog = SharedResourceCatalog(PROJECTS_DIR)
+    try:
+        old_index = catalog._index()
+    except (OSError, ValueError):
+        old_index = {}
     async for changes in awatch(PROJECTS_DIR, recursive=True, step=400):
         touched: set[str] = set()
+        shared_changed = False
         for _change, path_str in changes:
             pid = _project_of_change(path_str)
-            if pid:
+            if pid == '_shared_resources':
+                shared_changed = True
+            elif pid:
                 touched.add(pid)
+        if shared_changed:
+            try:
+                new_index = catalog._index()
+                changed_ids = {key for key in old_index.keys() | new_index.keys() if old_index.get(key) != new_index.get(key)}
+                old_index = new_index
+                for project in PROJECTS_DIR.iterdir():
+                    if project.is_dir() and not project.is_symlink() and not project.name.startswith(('.', '_')):
+                        if any(link.get('shared_id') in changed_ids for link in read_links(project)):
+                            touched.add(project.name)
+            except (OSError, ValueError):
+                pass
         for pid in touched:
             _invalidate_summary(pid)
             hub.publish(pid)
+
+
+async def _sync_resource_indexes() -> None:
+    """Reconcile generated files even when a producer bypasses Backlot tools."""
+    while True:
+        if PROJECTS_DIR.is_dir():
+            try:
+                projects = [p for p in PROJECTS_DIR.iterdir() if p.is_dir() and not p.name.startswith(('.', '_')) and not p.is_symlink()]
+            except OSError:
+                projects = []
+            for project in projects:
+                try:
+                    changed = await asyncio.to_thread(sync_generated_resources, project)
+                    state = await asyncio.to_thread(load_board_state, project)
+                    await asyncio.to_thread(migrate_project, project, SharedResourceCatalog(PROJECTS_DIR), state)
+                except (OSError, ValueError):
+                    continue
+                if changed:
+                    _invalidate_summary(project.name)
+                    hub.publish(project.name)
+        await asyncio.sleep(3)
 
 
 @asynccontextmanager
@@ -163,13 +209,21 @@ async def _lifespan(app: FastAPI):
     """Own and cleanly stop the project watcher with FastAPI's lifespan API."""
 
     task = asyncio.create_task(_watch_projects())
+    resource_task = asyncio.create_task(_sync_resource_indexes())
+    archive_task = asyncio.create_task(asyncio.to_thread(archive_all_projects, PROJECTS_DIR))
     app.state.watch_task = task
     try:
         yield
     finally:
         task.cancel()
+        resource_task.cancel()
+        archive_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await archive_task
         with suppress(asyncio.CancelledError):
             await task
+        with suppress(asyncio.CancelledError):
+            await resource_task
 
 
 def create_app() -> FastAPI:
@@ -189,6 +243,102 @@ def create_app() -> FastAPI:
     async def project_state(project_id: str) -> dict:
         project_dir = _safe_project_dir(project_id)
         return await asyncio.to_thread(load_board_state, project_dir)
+
+    @app.get("/api/project/{project_id}/resource-library")
+    async def project_resources(project_id: str, at: Optional[str] = None) -> dict:
+        project_dir = _safe_project_dir(project_id)
+        catalog = SharedResourceCatalog(PROJECTS_DIR)
+        state = await asyncio.to_thread(load_board_state, project_dir)
+        diagnostics = await asyncio.to_thread(migrate_project, project_dir, catalog, state)
+        archive_diagnostics = await asyncio.to_thread(archive_project_history, project_dir, catalog)
+        try:
+            index_path = project_dir / 'resource-index.json'
+            if index_path.is_symlink():
+                raise ValueError('invalid resource index')
+            index_data = json.loads(index_path.read_text(encoding='utf-8'))
+            if isinstance(index_data, dict):
+                await asyncio.to_thread(archive_resource_index, project_dir, catalog, index_data)
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, TypeError):
+            archive_diagnostics.append({'reason':'资源历史归档不可用'})
+        result = await asyncio.to_thread(build_resource_view, project_dir, state, catalog, at)
+        result['diagnostics'].extend(diagnostics['diagnostics'])
+        if archive_diagnostics:
+            result['diagnostics'].append({'reason':'部分历史素材不可核验'})
+        if not at:
+            objects = project_objects(project_dir, state.get('artifacts'))
+            seen = set()
+            for diagnostic in diagnostics['diagnostics']:
+                ref = diagnostic.get('local_ref') or {}
+                key = json.dumps(ref, sort_keys=True)
+                if diagnostic.get('reason') != '资源登记冲突，待确认' or key in seen:
+                    continue
+                seen.add(key)
+                category = {'scene':'scenes', 'prop':'props', 'wardrobe':'wardrobe'}.get(ref.get('kind'))
+                if category:
+                    result[category].append({'id':'conflict:' + key, 'name':ref.get('id', '未命名资源'), 'data':{'records':[data for local, data in objects if local == ref]}, 'media':[], 'linked':False, 'stale':True, 'conflict':True})
+        return result
+
+    @app.get("/api/project/{project_id}/resource-library/project-history")
+    async def local_resource_history(project_id: str, kind: str, entity_id: str, character_id: Optional[str] = None) -> dict:
+        project_dir = _safe_project_dir(project_id)
+        catalog = SharedResourceCatalog(PROJECTS_DIR)
+        try:
+            await asyncio.to_thread(archive_project_history, project_dir, catalog)
+            state = await asyncio.to_thread(load_board_state, project_dir)
+            if kind == 'other':
+                try:
+                    index_path = project_dir / 'resource-index.json'
+                    if index_path.is_symlink(): raise ValueError('invalid resource index')
+                    current = json.loads(index_path.read_text(encoding='utf-8'))
+                except (OSError, ValueError):
+                    current = {}
+            else:
+                current = {'artifacts':state.get('artifacts') or {}}
+            history = await asyncio.to_thread(project_resource_history, project_dir, catalog, kind, entity_id, character_id, current)
+        except (ValueError, TypeError, OSError):
+            raise HTTPException(status_code=400, detail='invalid history query')
+        return {'history': history}
+
+    @app.get("/api/project/{project_id}/resource-library/project-history/media/{snapshot_id}/{digest}")
+    async def local_history_media(project_id: str, snapshot_id: str, digest: str, kind: str, entity_id: str, character_id: Optional[str] = None) -> Response:
+        import io
+        from PIL import Image
+        project_dir = _safe_project_dir(project_id)
+        try:
+            content = await asyncio.to_thread(project_history_media, project_dir, SharedResourceCatalog(PROJECTS_DIR), kind, entity_id, character_id, snapshot_id, digest)
+            with Image.open(io.BytesIO(content)) as image:
+                mime = Image.MIME.get(image.format, 'application/octet-stream')
+        except (ValueError, OSError, KeyError, TypeError):
+            raise HTTPException(status_code=404, detail='history media unavailable')
+        return Response(content, media_type=mime)
+
+    @app.get("/api/project/{project_id}/resource-library/{shared_id}/history")
+    async def resource_history(project_id: str, shared_id: str) -> dict:
+        _safe_project_dir(project_id)
+        catalog = SharedResourceCatalog(PROJECTS_DIR)
+        try:
+            if catalog.get_current(shared_id) is None:
+                raise HTTPException(status_code=404, detail='resource not found')
+            history = await asyncio.to_thread(catalog.list_history, shared_id)
+        except (ValueError, TypeError, OSError):
+            raise HTTPException(status_code=404, detail='resource not found')
+        return {'history': history}
+
+    @app.post("/api/project/{project_id}/resource-library/bindings")
+    async def project_resource_binding(project_id: str, request: Request, body: dict) -> dict:
+        from urllib.parse import urlsplit
+        origin = request.headers.get('origin')
+        if origin and (urlsplit(origin).scheme not in ('http', 'https') or urlsplit(origin).hostname not in ('localhost', '127.0.0.1')):
+            raise HTTPException(status_code=403, detail='invalid origin')
+        project_dir = _safe_project_dir(project_id)
+        try:
+            result = await asyncio.to_thread(bind_project_resource, project_dir, body.get('local_ref'), body.get('shared_id'), body.get('expected_revision'), SharedResourceCatalog(PROJECTS_DIR))
+        except (ValueError, TypeError, KeyError):
+            raise HTTPException(status_code=409, detail='资源关联无效或已变更')
+        hub.publish(project_id)
+        return result
 
     @app.get("/api/project/{project_id}/events")
     async def project_events(project_id: str, request: Request) -> StreamingResponse:
@@ -252,16 +402,24 @@ def create_app() -> FastAPI:
     # ---- Thumbnails (downscaled, cached on disk) ------------------------
 
     @app.get("/thumb/{project_id}/{file_path:path}")
-    async def thumb(project_id: str, file_path: str, w: int = 640) -> FileResponse:
-        project_dir = _safe_project_dir(project_id)
-        target = (project_dir / file_path).resolve()
-        try:
-            target.relative_to(project_dir.resolve())
-        except ValueError:
-            raise HTTPException(status_code=403, detail="path escapes project")
-        if not target.is_file():
-            raise HTTPException(status_code=404, detail="media not found")
+    async def thumb(project_id: str, file_path: str, w: int = 640, character_id: Optional[str] = None, sha256: Optional[str] = None) -> Response:
+        target = _safe_media_path(project_id, file_path, character_id)
         width = min(THUMB_WIDTHS, key=lambda x: abs(x - w))
+        if sha256 is not None:
+            import io
+            from PIL import Image
+            data = await asyncio.to_thread(_verified_media_bytes, target, sha256)
+            if target.suffix.lower() == '.svg':
+                return Response(data, media_type='image/svg+xml', headers={'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", 'X-Content-Type-Options': 'nosniff'})
+            try:
+                with Image.open(io.BytesIO(data)) as image:
+                    image = image.convert('RGB')
+                    image.thumbnail((width, width * 3))
+                    out = io.BytesIO()
+                    image.save(out, 'JPEG', quality=82)
+            except (OSError, ValueError):
+                raise HTTPException(status_code=404, detail='image unavailable')
+            return Response(out.getvalue(), media_type='image/jpeg')
         cached = await asyncio.to_thread(_thumbnail_for, target, width)
         if cached is None:
             # Never fall back to raw video bytes for an <img> consumer (F-03);
@@ -273,27 +431,40 @@ def create_app() -> FastAPI:
 
     # ---- Media (range requests handled by FileResponse) ---------------
 
-    @app.get("/media/{project_id}/{file_path:path}")
-    async def media(project_id: str, file_path: str, character_id: Optional[str] = None) -> FileResponse:
-        project_dir = _safe_project_dir(project_id).resolve()
-        boundary = project_dir
-        if character_id is not None:
-            file_path = file_path.replace("\\", "/")
-            parts = file_path.split("/")
-            prefix = ["assets", "images", "characters", character_id]
-            if (not re.fullmatch(r"C[0-9]{2}", character_id) or parts[:4] != prefix
-                    or len(parts) <= 4 or "." in parts or ".." in parts or ":" in file_path):
-                raise HTTPException(status_code=403, detail="invalid character media path")
-            # Keep the expected directory literal even when a directory is a symlink.
-            boundary = project_dir.joinpath(*prefix)
+    @app.get("/media/_shared/{shared_id}/{digest}")
+    async def shared_media(shared_id: str, digest: str, revision: Optional[str] = None) -> FileResponse:
+        import hashlib
+        from lib.shared_resource_catalog import _digest
+        catalog = SharedResourceCatalog(PROJECTS_DIR)
         try:
-            target = (project_dir / file_path).resolve()
-            target.relative_to(boundary)
-        except (OSError, RuntimeError, ValueError):
-            detail = "path escapes project" if character_id is None else "path escapes character directory"
-            raise HTTPException(status_code=403, detail=detail)
-        if not target.is_file():
-            raise HTTPException(status_code=404, detail="media not found")
+            item = catalog.get_revision(shared_id, revision) if revision else catalog.get_current(shared_id)
+            _digest(digest)
+            if not item or not any(m.get('digest') == digest for m in item.get('media', []) if isinstance(m, dict)):
+                raise ValueError('media not associated')
+            target = catalog.root / 'media' / digest
+            valid = not target.is_symlink() and target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == digest
+            if revision and not valid:
+                target = catalog.root / 'archive' / 'media' / digest
+                valid = not target.is_symlink() and target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == digest
+            if not valid:
+                raise ValueError('media unavailable')
+        except (OSError, ValueError, TypeError):
+            raise HTTPException(status_code=404, detail='media unavailable')
+        try:
+            from PIL import Image
+            with Image.open(target) as image:
+                media_type = Image.MIME.get(image.format, 'application/octet-stream')
+        except (OSError, ValueError):
+            media_type = 'application/octet-stream'
+        return FileResponse(target, media_type=media_type)
+
+    @app.get("/media/{project_id}/{file_path:path}")
+    async def media(project_id: str, file_path: str, character_id: Optional[str] = None, sha256: Optional[str] = None) -> Response:
+        target = _safe_media_path(project_id, file_path, character_id)
+        if sha256 is not None:
+            import mimetypes
+            data = await asyncio.to_thread(_verified_media_bytes, target, sha256)
+            return Response(data, media_type=mimetypes.guess_type(target.name)[0] or 'application/octet-stream')
         return FileResponse(target)
 
     # ---- UI ------------------------------------------------------------
@@ -331,6 +502,42 @@ def create_app() -> FastAPI:
     )
     return app
 
+
+
+def _verified_media_bytes(target: Path, digest: str) -> bytes:
+    import hashlib
+    if not re.fullmatch(r'[0-9a-f]{64}', digest):
+        raise HTTPException(status_code=400, detail='invalid media digest')
+    try:
+        data = target.read_bytes()
+    except OSError:
+        raise HTTPException(status_code=404, detail='media not found')
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise HTTPException(status_code=409, detail='media digest mismatch')
+    return data
+
+
+def _safe_media_path(project_id: str, file_path: str, character_id: Optional[str] = None) -> Path:
+    project_dir = _safe_project_dir(project_id).resolve()
+    boundary = project_dir
+    if character_id is not None:
+        file_path = file_path.replace("\\", "/")
+        parts = file_path.split("/")
+        prefix = ["assets", "images", "characters", character_id]
+        if (not re.fullmatch(r"C[0-9]{2}", character_id) or parts[:4] != prefix
+                or len(parts) <= 4 or "." in parts or ".." in parts or ":" in file_path):
+            raise HTTPException(status_code=403, detail="invalid character media path")
+        # Keep the expected directory literal even when a directory is a symlink.
+        boundary = project_dir.joinpath(*prefix)
+    try:
+        target = (project_dir / file_path).resolve()
+        target.relative_to(boundary)
+    except (OSError, RuntimeError, ValueError):
+        detail = "path escapes project" if character_id is None else "path escapes character directory"
+        raise HTTPException(status_code=403, detail=detail)
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="media not found")
+    return target
 
 def _safe_project_dir(project_id: str) -> Path:
     # ':' rejects Windows drive-relative ids like "C:" (PROJECTS_DIR / "C:"

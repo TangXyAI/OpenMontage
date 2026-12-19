@@ -86,6 +86,24 @@ def _write_png(path: Path, color: tuple[int, int, int] = (200, 40, 80)) -> None:
 
 
 class TestBacklotServerApi:
+    def test_generated_file_is_registered_without_producer_changes(self, client, projects_root):
+        project = _make_project(projects_root, 'auto-registration')
+        image = project / 'assets' / 'images' / 'new-sample.png'
+        _write_png(image)
+        deadline = time.monotonic() + 8
+        records = []
+        while time.monotonic() < deadline:
+            response = client.get('/api/project/auto-registration/state')
+            records = response.json()['resources']['items']
+            if any(item.get('path') == 'assets/images/new-sample.png' for item in records):
+                break
+            time.sleep(.1)
+        record = next(item for item in records if item.get('path') == 'assets/images/new-sample.png')
+        assert record['availability'] == 'available'
+        assert record['status'] == '未知（未验证审批）'
+        assert record['associations'] == {}
+        assert any(item['id'] == record['id'] for item in json.loads((project / 'resource-index.json').read_text())['items'])
+
     def test_health(self, client):
         response = client.get("/api/health")
         assert response.status_code == 200
@@ -191,6 +209,22 @@ class TestBacklotServerApi:
         assert passthrough.status_code == 200
         assert passthrough.content == b"hello"
 
+    def test_verified_svg_thumbnail_preserves_digest_checks_and_restricts_content(self, client, projects_root):
+        import hashlib
+        project = _make_project(projects_root, 'svg-thumb')
+        svg = project / 'assets' / 'images' / 'sketch.svg'
+        svg.parent.mkdir(parents=True, exist_ok=True)
+        svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>')
+        digest = hashlib.sha256(svg.read_bytes()).hexdigest()
+        url = '/thumb/svg-thumb/assets/images/sketch.svg'
+        response = client.get(url, params={'sha256': digest})
+        assert response.status_code == 200
+        assert response.headers['content-type'].startswith('image/svg+xml')
+        assert "default-src 'none'" in response.headers['content-security-policy']
+        assert response.content == svg.read_bytes()
+        svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+        assert client.get(url, params={'sha256': digest}).status_code == 409
+
 
 class TestBacklotHostValidation:
     @pytest.mark.parametrize(
@@ -293,3 +327,141 @@ class TestFindingsFixes:
         fake_video.write_bytes(b"\x00" * 4096)
         res = client.get("/thumb/vid/renders/final.mp4")
         assert res.status_code == 404  # never the raw video bytes (F-03)
+
+class TestProjectResourceLibrary:
+    def test_project_resource_binding_and_refresh(self, client, projects_root):
+        a = _make_project(projects_root, 'a')
+        b = _make_project(projects_root, 'b')
+        for p in (a, b):
+            _write_json(p / 'artifacts' / 'short_drama_outline.json', {'scenes':[{'id':'S01','name':'庭院'}], 'props':[]})
+        av = client.get('/api/project/a/resource-library').json()
+        bv = client.get('/api/project/b/resource-library').json()
+        source = next(x for x in av['scenes'] if x['linked'])
+        dest = next(x for x in bv['scenes'] if x['linked'])
+        assert source['id'] != dest['id']
+        response = client.post('/api/project/b/resource-library/bindings', json={'local_ref':{'kind':'scene','id':'S01'},'shared_id':source['id'],'expected_revision':dest['revision']})
+        assert response.status_code == 200
+        from lib.shared_resource_catalog import SharedResourceCatalog
+        catalog = SharedResourceCatalog(projects_root)
+        current = catalog.get_current(source['id'])
+        catalog.put_current({**current, 'data':{'id':'S01','name':'新庭院'}}, current['revision'])
+        updated = client.get('/api/project/b/resource-library').json()
+        bound = next(x for x in updated['scenes'] if x['id'] == source['id'])
+        assert bound['linked'] and bound['stale'] and bound['name'] == '新庭院'
+
+    def test_invalid_binding_rejected(self, client, projects_root):
+        _make_project(projects_root, 'a')
+        response = client.post('/api/project/a/resource-library/bindings', json={'local_ref':{'kind':'prop','id':'P01'},'shared_id':'../bad','expected_revision':None})
+        assert response.status_code in (400, 409)
+
+    def test_shared_media_only_serves_declared_verified_content(self, client, projects_root):
+        import hashlib
+        project = _make_project(projects_root, 'media-source')
+        file = project / 'assets' / 'images' / 'scene.png'
+        _write_png(file)
+        digest = hashlib.sha256(file.read_bytes()).hexdigest()
+        _write_json(project / 'artifacts' / 'short_drama_outline.json', {'scenes':[{'id':'S01','name':'房间'}]})
+        _write_json(project / 'artifacts' / 'short_drama_reference_assets.json', {'scene_images':[{'scene_id':'S01','path':'assets/images/scene.png','sha256':digest, 'view_id':'S01-V1'}]})
+        view=client.get('/api/project/media-source/resource-library').json()
+        item=next(x for x in view['scenes'] if x['linked'])
+        assert item['media'][0]['digest'] == digest
+        assert client.get(f"/media/_shared/{item['id']}/{digest}").content == file.read_bytes()
+        assert client.get(f"/media/_shared/{item['id']}/{'a'*64}").status_code == 404
+
+    def test_shared_watcher_notifies_only_bound_projects(self, projects_root):
+        import asyncio
+        from contextlib import suppress
+        from lib.shared_resource_catalog import SharedResourceCatalog
+        from lib.shared_resource_migration import migrate_project
+        from lib.shared_resource_bindings import bind_project_resource, read_links
+        a=_make_project(projects_root,'a'); b=_make_project(projects_root,'b'); c=_make_project(projects_root,'c')
+        for p in (a,b,c):
+            _write_json(p/'artifacts'/'short_drama_outline.json', {'scenes':[{'id':'S01','name':'房间'}]})
+        catalog=SharedResourceCatalog(projects_root)
+        for p in (a,b,c): migrate_project(p,catalog)
+        left=read_links(a)[0]; right=read_links(b)[0]
+        bind_project_resource(b,right['local_ref'],left['shared_id'],right['revision'],catalog)
+        async def run():
+            queues=[server_mod.hub.subscribe(name) for name in ('a','b','c')]
+            task=asyncio.create_task(server_mod._watch_projects())
+            try:
+                await asyncio.sleep(1.2)
+                for queue in queues:
+                    while not queue.empty(): queue.get_nowait()
+                value=catalog.get_current(left['shared_id'])
+                catalog.put_current({**value,'data':{'id':'S01','name':'更新'}},value['revision'])
+                assert await asyncio.wait_for(queues[0].get(), 4) == 'a'
+                assert await asyncio.wait_for(queues[1].get(), 4) == 'b'
+                await asyncio.sleep(.8)
+                assert queues[2].empty()
+            finally:
+                task.cancel()
+                with suppress(asyncio.CancelledError): await task
+                for q in queues: server_mod.hub.unsubscribe(q)
+        asyncio.run(run())
+
+    def test_conflicting_registered_scene_remains_visible(self, client, projects_root):
+        project=_make_project(projects_root,'conflict')
+        _write_json(project/'artifacts'/'short_drama_art.json', {'scenes':[{'id':'S01','name':'甲'},{'id':'S01','name':'乙'}], 'props':[]})
+        result=client.get('/api/project/conflict/resource-library').json()
+        item=next(x for x in result['scenes'] if x.get('conflict'))
+        assert item['name']=='S01'
+        assert len(item['data']['records'])==2
+
+    def test_character_thumbnail_respects_character_boundary(self, client, projects_root):
+        project = _make_project(projects_root, 'thumbscope')
+        first = project/'assets/images/characters/C01/a.png'; second = project/'assets/images/characters/C02/b.png'
+        _write_png(first); _write_png(second)
+        assert client.get('/thumb/thumbscope/assets/images/characters/C01/a.png', params={'character_id':'C01'}).status_code == 200
+        assert client.get('/thumb/thumbscope/assets/images/characters/C02/b.png', params={'character_id':'C01'}).status_code == 403
+        assert client.get('/thumb/thumbscope/assets/images/characters/C01/missing.png', params={'character_id':'C01'}).status_code == 404
+        alias = first.parent/'alias.png'; alias.symlink_to(second)
+        assert client.get('/thumb/thumbscope/assets/images/characters/C01/alias.png', params={'character_id':'C01'}).status_code == 403
+
+    def test_board_state_marks_updated_shared_wardrobe_stale(self, client, projects_root):
+        from lib.shared_resource_catalog import SharedResourceCatalog
+        from lib.shared_resource_migration import migrate_project
+        from lib.shared_resource_bindings import read_links
+        p=_make_project(projects_root,'bindingstate')
+        _write_json(p/'artifacts'/'short_drama_characters.json', {'characters':[{'id':'C01','name':'甲','outfits':[{'outfit_id':'coat','label':'外套'}]}]})
+        c=SharedResourceCatalog(projects_root); migrate_project(p,c); link=read_links(p)[0]
+        item=c.get_current(link['shared_id']); c.put_current({**item,'data':{'outfit_id':'coat','label':'新外套'}},item['revision'])
+        state=client.get('/api/project/bindingstate/state').json()
+        assert state['shared_resource_bindings'][0]['stale'] is True
+
+    def test_media_and_thumbnail_reject_changed_bytes_after_state_read(self, client, projects_root):
+        import hashlib
+        p=_make_project(projects_root,'changed-image'); image=p/'assets/images/characters/C01/a.png'; _write_png(image)
+        digest=hashlib.sha256(image.read_bytes()).hexdigest()
+        url='assets/images/characters/C01/a.png'; params={'character_id':'C01','sha256':digest}
+        assert client.get(f'/media/changed-image/{url}',params=params).status_code == 200
+        assert client.get(f'/thumb/changed-image/{url}',params=params).status_code == 200
+        _write_png(image,(10,150,80))
+        assert client.get(f'/media/changed-image/{url}',params=params).status_code == 409
+        assert client.get(f'/thumb/changed-image/{url}',params=params).status_code == 409
+
+    def test_resource_history_shows_archived_revision(self, client, projects_root):
+        from lib.shared_resource_catalog import SharedResourceCatalog
+        p=_make_project(projects_root,'history-demo')
+        _write_json(p/'artifacts'/'short_drama_outline.json',{'scenes':[{'id':'S01','name':'旧场景'}]})
+        current=client.get('/api/project/history-demo/resource-library').json()['scenes'][0]
+        c=SharedResourceCatalog(projects_root); source=c.get_current(current['id'])
+        c.put_current({**source,'data':{'id':'S01','name':'新场景'}},source['revision'])
+        response=client.get(f"/api/project/history-demo/resource-library/{current['id']}/history")
+        assert response.status_code==200
+        assert response.json()['history'][0]['data']['name']=='旧场景'
+        assert (c.root/'archive'/'objects'/current['id']/(source['revision']+'.json')).exists()
+
+    def test_archived_project_history_media_stays_bound_to_character(self, client, projects_root):
+        import hashlib
+        p=_make_project(projects_root,'historical-character'); image=p/'assets/images/characters/C01/front.png'; _write_png(image)
+        digest=hashlib.sha256(image.read_bytes()).hexdigest()
+        snapshot={'stage':'characters','timestamp':'2026-01-01T00:00:00Z','artifacts':{'short_drama_characters':{'characters':[{'id':'C01','name':'旧角色'}]},'short_drama_reference_assets':{'character_references':[{'character_id':'C01','shared_portraits':{'portrait_front':{'path':'assets/images/characters/C01/front.png','sha256':digest}}}]}}}
+        _write_json(p/'history'/'old.json',snapshot)
+        response=client.get('/api/project/historical-character/resource-library/project-history',params={'kind':'character','entity_id':'C01'})
+        assert response.status_code==200
+        record=response.json()['history'][0]; assert record['media'][0]['digest']==digest
+        image.unlink()
+        path=f"/api/project/historical-character/resource-library/project-history/media/{record['snapshot']}/{digest}"
+        assert client.get(path,params={'kind':'character','entity_id':'C01'}).status_code==200
+        assert client.get(path,params={'kind':'character','entity_id':'C02'}).status_code==404

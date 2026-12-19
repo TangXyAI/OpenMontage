@@ -15,6 +15,14 @@ test('replay bounds and historical visibility follow event timestamps',()=>{
 });
 test('insufficient timestamps do not offer replay',()=>assert.equal(replayBounds({stages:[],events:[]}),null));
 
+test('replay does not expose current resource index',()=>{
+  const current={...state,resources:{version:1,items:[{id:'future'}],issues:[]},shared_resource_bindings:[{local_ref:{kind:'prop',id:'P01'},stale:true}]};
+  assert.deepEqual(stateAt(current,Date.parse('2026-01-01T00:00:09Z')).resources.items,[]);
+  assert.equal(current.resources.items.length,1);
+  assert.deepEqual(stateAt(current,Date.parse('2026-01-01T00:00:09Z')).shared_resource_bindings,[]);
+  assert.equal(current.shared_resource_bindings.length,1);
+});
+
 test('short drama masters appear only after drama_compose completes',()=>{
   const drama={stages:[{name:'drama_compose',history_entries:[{timestamp:'2026-01-01T00:00:20Z',status:'completed'}]}],events:[],storyboard:null,artifacts:{},media:{renders:[{path:'episode.mp4'}]}};
   assert.deepEqual(stateAt(drama,Date.parse('2026-01-01T00:00:10Z')).media.renders,[]);

@@ -306,6 +306,27 @@ class NarrativeAssets:
         shot["asset_ids"] = list(dict.fromkeys(asset_ids))
         self._save()
 
+    def assert_asset_current(self, asset: Mapping[str, Any]) -> None:
+        """Reject stale explicit project bindings before a source enters production."""
+        from lib.shared_resource_bindings import read_links, assert_current_shared_bindings
+        from lib.shared_resource_catalog import SharedResourceCatalog
+        if (self.root / 'shared-resource-links.json').exists():
+            from lib.shared_resource_migration import migrate_project
+            from backlot.state import load_board_state
+            migrate_project(self.root, SharedResourceCatalog(self.root.parent), load_board_state(self.root))
+        metadata = asset.get('metadata') or {}
+        wardrobe = metadata.get('wardrobe') if isinstance(metadata, Mapping) else None
+        local = None
+        if asset.get('kind') == 'character' and isinstance(wardrobe, Mapping):
+            local = {'kind': 'wardrobe', 'character_id': wardrobe.get('character_id'), 'id': wardrobe.get('outfit_id')}
+        elif asset.get('kind') in ('location', 'prop') and asset.get('entity_id'):
+            local = {'kind': 'scene' if asset['kind'] == 'location' else 'prop', 'id': asset['entity_id']}
+        if local is not None:
+            matches = [link for link in read_links(self.root) if link.get('local_ref') == local]
+            if len(matches) > 1:
+                raise ValueError('资源关联不唯一')
+            assert_current_shared_bindings(self.root, matches, SharedResourceCatalog(self.root.parent))
+
     def register_refmod_asset(
         self,
         asset_id: str,
@@ -324,6 +345,7 @@ class NarrativeAssets:
             raise ValueError(f"Unknown RefMod source asset: {asset_id}")
         if asset.get("kind") not in {"character", "location", "prop"}:
             raise ValueError(f"RefMod source asset has an unsupported kind: {asset_id}")
+        self.assert_asset_current(asset)
         reference_mode = character_reference_mode(asset)
         if reference_mode == "invalid":
             raise ValueError(f"Character reference set is malformed: {asset_id}")
@@ -474,6 +496,7 @@ class NarrativeAssets:
     def _refmod_is_current(self, asset_id: str, record: Mapping[str, Any]) -> bool:
         try:
             asset = self.data["assets"][asset_id]
+            self.assert_asset_current(asset)
             source_path = self._media(asset["path"])
             mod_path = self._media(record["project_path"])
         except (KeyError, TypeError, ValueError):
@@ -746,6 +769,7 @@ class NarrativeAssets:
             continuity_shots[shot_id] = continuity_record
             for asset_id in shot.get("asset_ids", []):
                 item = self.data["assets"][asset_id]
+                self.assert_asset_current(item)
                 assets.append({"id": f"asset:{quote(shot_id, safe='')}:{quote(asset_id, safe='')}", "type": "image", "path": self._media(item["path"]), "source_tool": item["metadata"].get("source_tool", "provided"), "scene_id": scene_id, "subtype": item["kind"], "generation_summary": item["description"]})
             if shot.get("selected"):
                 take_id = shot["selected"]
